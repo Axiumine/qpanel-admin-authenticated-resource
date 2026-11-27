@@ -1,0 +1,100 @@
+# qPanel's own Semgrep rules for qpanel-admin-authenticated-resource. The registry packs (p/typescript, p/secrets)
+# are vendored next to this file in vendor/, and the yarn scripts load the whole directory with `--config semgrep/`.
+#
+# This service sits on the auth boundary and will hold the one code path that decrypts a credential (`revealSecret`),
+# so the rules guard what a log, an error, a Redis key, a SQL string and a decrypt call may carry. The scan covers
+# src/ only: a finding here is a finding in shipped code.
+rules:
+  # What reaches a log reaches a file, a journal and, later, Sentry. The request context holds the session, the Redis
+  # client, the database and the master key ring; the config holds the connection string; a header holds the token.
+  - id: qpanel-no-log-sensitive
+    languages: [javascript, typescript]
+    severity: ERROR
+    message: >-
+      Do not log a connection URL, a password, a token, a header, a key ring, the request context or the config. Log a fixed message and, at most, an error's name and code; the logger of this service is `src/errors/report.mts`.
+    metadata:
+      category: security
+      confidence: MEDIUM
+    # metavariable-regex is anchored at the start of the matched text, hence the leading `.*`.
+    patterns:
+      - pattern-either:
+          - pattern: console.$M(..., $ARG, ...)
+          - patterns:
+              - pattern: $L.$M(..., $ARG, ...)
+              - metavariable-regex:
+                  metavariable: $L
+                  regex: (?i)^(logger|log)$
+      - metavariable-regex:
+          metavariable: $ARG
+          regex: (?i).*(\b(ctx|context|config|session|ring|headers|authorization|token|password|passwd|secret)\b|database_?url|connection_?string|master_?key|process\.env)
+
+  # An error's `.stack` starts with its message and lists internal file paths. Nothing in this service has a reason to read one.
+  - id: qpanel-no-stack-property
+    languages: [javascript, typescript]
+    severity: ERROR
+    message: >-
+      Do not read `.stack`: it repeats the error's message and lists internal paths, and what is read here ends up in a log or a response. GraphQL errors leave this service as a code and a fixed message only (src/errors/format.mts).
+    metadata:
+      category: security
+      confidence: HIGH
+    pattern: $E.stack
+
+  # A Redis key is built by qpanel-common's keyspace and nowhere else: digests of prefixed tokens, one key per command,
+  # hash tags where keys move together. A key written by hand is a raw-token key, which the services do not use.
+  - id: qpanel-no-hand-built-redis-key
+    languages: [javascript, typescript]
+    severity: ERROR
+    message: >-
+      Do not build a Redis key by hand. Ask the keyspace (`createKeyspace` of @thedoctorweb_agency/qpanel-common/session/keyspace): its keys are digests of prefixed tokens, and a raw `access:<uuid>` key is a bug.
+    metadata:
+      category: security
+      confidence: MEDIUM
+    patterns:
+      - pattern-either:
+          - pattern: $R.$CMD(`...${$X}...`, ...)
+          - pattern: $R.$CMD($A + $B, ...)
+      - metavariable-regex:
+          metavariable: $R
+          regex: (?i)^(redis|redisClient|cluster|store|ctx\.redis|context\.redis)$
+      - metavariable-regex:
+          metavariable: $CMD
+          regex: ^(get|set|del|hGet|hGetAll|hSet|hDel|hKeys|hExpire|sAdd|sMembers|expire|ttl|incr)$
+
+  # Every value reaches SQL as a parameter. `sql.raw` writes its argument into the statement as text.
+  - id: qpanel-no-sql-raw
+    languages: [javascript, typescript]
+    severity: ERROR
+    message: >-
+      Do not use `sql.raw`: it puts its argument into the statement as text, which is an injection. Use the query builder, or the `sql` tag with `${value}` parameters.
+    metadata:
+      category: security
+      confidence: HIGH
+    pattern: sql.raw(...)
+
+  # No query returns plaintext except `revealSecret(id)` (docs/security.md). The decrypt call lives in the secret module
+  # and nowhere else, so a list or detail resolver cannot grow a plaintext field by an import.
+  - id: qpanel-decrypt-only-in-secret-module
+    languages: [javascript, typescript]
+    severity: ERROR
+    message: >-
+      `decryptSecret` is called by the `revealSecret` resolver and by nothing else (docs/security.md): list and detail queries return `hasSecret` or a masked value. Keep the call under src/modules/secret/.
+    metadata:
+      category: security
+      confidence: HIGH
+    paths:
+      exclude:
+        - /src/modules/secret/
+    pattern-either:
+      - pattern: decryptSecret(...)
+      - pattern: $M.decryptSecret(...)
+
+  # Session tokens, one-shot tokens and ids come from node:crypto (randomUUID, randomBytes).
+  - id: qpanel-no-math-random
+    languages: [typescript, javascript]
+    severity: ERROR
+    message: >-
+      Math.random is not a source of secrets. Tokens, ids and keys come from node:crypto (randomBytes, randomUUID).
+    metadata:
+      category: security
+      confidence: HIGH
+    pattern: Math.random()
