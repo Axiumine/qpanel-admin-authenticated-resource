@@ -1,0 +1,59 @@
+# qpanel-admin-authenticated-resource
+
+qPanel's domain service (port 4143): every domain query and mutation, `revealSecret`, statistics. Koa 3 + Apollo Server 5, Kysely over PostgreSQL, Redis cluster.
+Not published, not imported by anyone.
+
+**Read the parent first**: `../../CLAUDE.md` (workspace rules: stack, git flow, secrets, registry, CI). This file holds only the traps of this repo. The reference
+project is the blueprint's `marketplace-dev-admin-authenticated-resource`; when this file is silent, do what it does.
+
+| Need | File |
+|---|---|
+| layout, how to add a domain module, the auth contract, the error codes, env, CI | [`README.md`](./README.md) |
+| why secrets are encrypted in the application | parent `docs/adr/ADR-007-envelope-encryption-in-the-application.md`, `docs/security.md` |
+| tables and Redis keys | parent `docs/data-model.md` |
+
+## Hard rules
+
+⚠️ **The error codes are a contract with the SPA** (`src/errors/codes.mts`, README table). Never rename one; add one in the file and the table together.
+Every error that leaves the service is a code and its fixed message. `AppError` takes a code and nothing else, so no data can ride in a message. Never put
+`error.message`, a stack, a SQL fragment or a value in a response, a log line or a thrown message. `src/errors/report.mts` logs a name and a code, nothing more.
+
+⚠️ **Every request is authenticated before its body is read, and every Redis key comes from the keyspace.** `src/auth/` reads the access hash through
+qpanel-common's `readAccessSession`; a raw `access:<uuid>` key, or a key built by hand, is a bug (semgrep rule `qpanel-no-hand-built-redis-key`). One command,
+one key: no `DEL a b`, no `MULTI`, no Lua (CROSSSLOT on the cluster).
+
+⚠️ **A resolver never touches the `admin` row for authentication.** The session is in Redis. The integration tests never read or write `admin`: other suites do.
+
+⚠️ **Plaintext secrets exist only in `src/modules/secret/`**, and only `revealSecret` returns one (semgrep rule `qpanel-decrypt-only-in-secret-module`).
+The master key ring is read once at boot (`QPANEL_MASTER_KEY_PATH`); the service refuses to start without it, with a fixed message that quotes neither the path
+nor the file.
+
+⚠️ **The `.mts` sources run as they are** (Node type stripping): imports end in `.mts`, `erasableSyntaxOnly` bans `enum`, namespaces and parameter properties,
+type-only imports are `import type`. Vitest runs them through Vite, which hides a mistake Node would not, and `src/index.mts` is exempt from coverage: start the
+service once by hand after changing an import.
+
+⚠️ **`graphql` has two copies under test.** `graphql` 16 has no `exports` map: Node loads its CommonJS build (what Apollo and graphql-tools use), Vite loads the ES
+module one. A `GraphQLError` or `graphql()` imported in a test is not `instanceof` Apollo's: use `test/support/graphql.mts`. The service imports `graphql` for types only.
+
+⚠️ **`@axiumine/koa-utils`' Redis client is a singleton** built from `REDIS_*` when the module first loads. `src/datastores.mts` imports it dynamically, after the
+environment is loaded, and a test file boots the real service at most once.
+
+⚠️ **Integration tests**: Redis only as `qpanel_dev` under `qpanel_dev:test:<run id>:` (the helper refuses anything else and deletes exactly the keys it saw: the ACL has
+no `SCAN`); PostgreSQL only as `qpanel_test_app` on `qpanel_test`, never DDL, never a migrator. Stryker runs these suites once per mutant: a unique run id per file,
+explicit cleanup, tolerate leftovers.
+
+⚠️ **Never run `yarn test:mutation` / `stryker` by hand.** `pre-push` and CI are its callers. To reproduce a survivor, apply the mutant to the source by hand and run
+`yarn test`. Never lower a threshold in `vitest.config.mts` or `stryker.config.mjs`, never exclude a file, never write `ignoreStatic`. An equivalent mutant gets
+`// Stryker disable next-line <Mutator>: <why>` with the argument next to it, or better, code restructured so the mutant does not exist.
+
+⚠️ **The Qodana gate needs `QODANA_TOKEN` in this repo's env file** (see `env.example`). Without it `pre-commit` and `pre-push` block; `SKIP_QODANA=1` skips that gate
+only, and says so. Never read or print that file.
+
+⚠️ **`qpanel-common` reaches this repo only by being published.** Never `yarn link`, `file:` or `portal:`. A missing helper is implemented locally and marked
+`// TODO(common):` (today: `ADMIN_ID` in `src/context.mts`).
+
+## Version control
+
+Parent rules apply: never commit on `main`, branch `git switch -c <type>/<slug>`, commit with `<type>(<scope>): <subject>` (AI commits start with 🤖, no `Co-Authored-By`
+trailer), merge `--ff-only`, push `main` over HTTPS with `gh` as the credential helper, delete the branch. Two spaces, no semicolons, single quotes, `printWidth` 129,
+`trailingComma` none; shell scripts and hooks stay tab-indented. Everything is English. Node `^26.13.1`, Yarn 4.18.1.
