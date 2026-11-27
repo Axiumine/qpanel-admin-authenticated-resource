@@ -9,3 +9,8 @@
 # Exact paths only, never globs. A directory glob exempts whatever lands in that directory next, in silence, with the
 # run still green, which is the failure this file exists to close. One line per file is the cost, and it is the
 # point: an untestable source file becomes a visible decision.
+
+# The process entry: it loads the env files, calls main(), and installs the signal handlers. Everything it decides lives in
+# src/main.mts, src/boot.mts and src/server.mts, which ARE covered and ARE mutated. Covering the entry takes a test that
+# spawns the process only to assert on its exit code. stryker.config.mjs leaves it out for the same reason.
+src/index.mts

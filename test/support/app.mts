@@ -1,0 +1,84 @@
+import { createServer, type Server } from 'node:http'
+import type { AddressInfo } from 'node:net'
+
+import { type App, type AppOptions, createApp } from '../../src/app.mts'
+import type { AppDeps } from '../../src/context.mts'
+import type { GraphQLModule } from '../../src/graphql/module.mts'
+import { MODULES } from '../../src/graphql/modules.mts'
+import { createFakeDb, type FakeDb } from './fakeDb.mts'
+import { createFakeRedis, type FakeRedis, type FakeRedisOptions } from './fakeRedis.mts'
+import { KEYS, liveSession, NOW, TOKEN } from './session.mts'
+
+export interface TestApp {
+  readonly app: App
+  readonly url: string
+  readonly redis: FakeRedis
+  readonly fakeDb: FakeDb
+  readonly reported: unknown[]
+  /** POSTs a body (an object is sent as JSON) with the access token of `TOKEN` unless told otherwise. */
+  post(
+    body: unknown,
+    headers?: Record<string, string>
+  ): Promise<{ status: number; headers: Headers; text: string; json: () => unknown }>
+  stop(): Promise<void>
+}
+
+export interface TestAppOptions {
+  readonly redis?: FakeRedisOptions
+  readonly dbFails?: boolean
+  readonly modules?: readonly GraphQLModule[]
+  readonly options?: Partial<AppOptions>
+}
+
+/** The real Koa and Apollo stack over fakes of the two datastores, listening on an ephemeral port. */
+export async function startTestApp(config: TestAppOptions = {}): Promise<TestApp> {
+  const redis = createFakeRedis(config.redis ?? liveSession(1800))
+  const fakeDb = createFakeDb({ fails: config.dbFails === true })
+  const reported: unknown[] = []
+  const deps: AppDeps = {
+    redis,
+    db: fakeDb.db,
+    keys: KEYS,
+    masterKeyRing: { current: 1, keys: new Map() },
+    now: () => NOW,
+    report: (error) => reported.push(error)
+  }
+  const app = await createApp(deps, {
+    modules: config.modules ?? MODULES,
+    production: false,
+    trustProxy: false,
+    healthTimeoutMs: 200,
+    ...config.options
+  })
+  const server: Server = createServer(app.koa.callback())
+
+  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve))
+
+  const url = `http://127.0.0.1:${(server.address() as AddressInfo).port}`
+
+  return {
+    app,
+    url,
+    redis,
+    fakeDb,
+    reported,
+    async post(body, headers = {}) {
+      const response = await fetch(`${url}/admin-authenticated-resource`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', authorization: `Bearer ${TOKEN}`, ...headers },
+        body: typeof body === 'string' ? body : JSON.stringify(body)
+      })
+      const text = await response.text()
+
+      return { status: response.status, headers: response.headers, text, json: () => JSON.parse(text) as unknown }
+    },
+    async stop() {
+      await new Promise<void>((resolve) => {
+        server.close(() => resolve())
+        server.closeAllConnections()
+      })
+      await app.apollo.stop()
+      await fakeDb.db.destroy()
+    }
+  }
+}
