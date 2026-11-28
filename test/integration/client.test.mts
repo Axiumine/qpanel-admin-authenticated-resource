@@ -300,6 +300,20 @@ describe('clients', () => {
     expect(await names({ sort: { field: 'LEGAL_NAME' } })).toEqual({ names: ['Alpha', 'bravo', 'charlie'], total: 3 })
   })
 
+  it('takes a blank search for no search at all', async () => {
+    await seed([{ name: 'a' }, { name: 'b' }, { name: 'c' }])
+
+    // whatever other runs left is in the table too: this file's three are among the matches
+    const blank = await gql(service, authorization, LIST, { search: '   ', limit: 100, includeArchived: true })
+    const noSearch = await gql(service, authorization, LIST, { limit: 100, includeArchived: true })
+
+    for (const answer of [blank, noSearch]) {
+      const page = answer.data?.['clients'] as { total: number }
+
+      expect(page.total).toBeGreaterThanOrEqual(3)
+    }
+  })
+
   it('leaves archived clients out unless asked, in the page and in the total', async () => {
     await seed([{ name: 'a-active' }, { name: 'b-archived', archivedAt: new Date('2026-01-01T00:00:00Z') }])
 

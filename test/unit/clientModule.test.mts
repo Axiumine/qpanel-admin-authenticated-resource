@@ -90,6 +90,9 @@ describe('client operations over a fake PostgreSQL', () => {
 
     expect(items).toContain('"archived_at" is null')
     expect(items).toContain('order by lower("legal_name") asc nulls last, "id" asc')
+    expect(items).not.toContain('ilike')
+    expect(app.fakeDb.queries.every((query) => !query.sql.includes('ilike'))).toBe(true)
+    expect(app.fakeDb.queries.find((query) => query.sql.includes(' order by '))?.parameters).toEqual([25, 0])
 
     await app.post({ query: '{ clients(includeArchived: true, sort: { field: CITY, direction: DESC }) { total } }' })
 
@@ -97,6 +100,20 @@ describe('client operations over a fake PostgreSQL', () => {
 
     expect(all).not.toContain('archived_at')
     expect(all).toContain('order by lower("city") desc nulls last, "id" desc')
+
+    await app.post({ query: '{ clients(sort: { field: TRADING_NAME }) { total } }' })
+    await app.post({ query: '{ clients(sort: { field: CREATED_AT, direction: DESC }) { total } }' })
+    await app.post({ query: '{ clients(sort: { field: UPDATED_AT }) { total } }' })
+
+    const ordered = app.fakeDb.statements
+      .filter((sql) => sql.includes(' order by '))
+      .map((sql) => /order by .*? limit/u.exec(sql)?.[0])
+
+    expect(ordered.slice(-3)).toEqual([
+      'order by lower("trading_name") asc nulls last, "id" asc limit',
+      'order by "created_at" desc nulls last, "id" desc limit',
+      'order by "updated_at" asc nulls last, "id" asc limit'
+    ])
   })
 
   it('searches the nine columns with one escaped parameter each', async () => {
