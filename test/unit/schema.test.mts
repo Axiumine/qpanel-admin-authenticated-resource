@@ -6,6 +6,7 @@ import { buildSchema } from '../../src/graphql/schema.mts'
 import { accountModule } from '../../src/modules/account/index.mts'
 import { CLIENT_FIELD_NAMES } from '../../src/modules/client/fields.mts'
 import { clientModule } from '../../src/modules/client/index.mts'
+import { datacenterModule } from '../../src/modules/datacenter/index.mts'
 import { domainModule } from '../../src/modules/domain/index.mts'
 import { registrarModule } from '../../src/modules/registrar/index.mts'
 import { serviceModule } from '../../src/modules/service/index.mts'
@@ -53,7 +54,10 @@ describe('buildSchema', () => {
       'deleteSubdomain',
       'createService',
       'updateService',
-      'deleteService'
+      'deleteService',
+      'createDatacenter',
+      'updateDatacenter',
+      'deleteDatacenter'
     ])
   })
 
@@ -64,7 +68,7 @@ describe('buildSchema', () => {
     expect(result.errors?.map((error) => error.message)).toEqual(['Type Mutation must define one or more fields.'])
   })
 
-  it('registers the session, account, registrar, client, domain, subdomain and service modules', () => {
+  it('registers the session, account, registrar, client, domain, subdomain, service and datacenter modules', () => {
     expect(MODULES).toEqual([
       sessionModule,
       accountModule,
@@ -72,7 +76,8 @@ describe('buildSchema', () => {
       clientModule,
       domainModule,
       subdomainModule,
-      serviceModule
+      serviceModule,
+      datacenterModule
     ])
     expect(sessionModule.name).toBe('session')
     expect(accountModule.name).toBe('account')
@@ -81,6 +86,7 @@ describe('buildSchema', () => {
     expect(domainModule.name).toBe('domain')
     expect(subdomainModule.name).toBe('subdomain')
     expect(serviceModule.name).toBe('service')
+    expect(datacenterModule.name).toBe('datacenter')
     expect(Object.keys(buildSchema(MODULES).getQueryType()?.getFields() ?? {})).toEqual([
       'session',
       'me',
@@ -89,7 +95,9 @@ describe('buildSchema', () => {
       'clients',
       'client',
       'domains',
-      'domain'
+      'domain',
+      'datacenters',
+      'datacenter'
     ])
   })
 
@@ -366,5 +374,52 @@ describe('the subdomain and service schema', () => {
       paymentTermsDays: 'Int',
       notes: 'String'
     })
+  })
+})
+
+describe('the datacenter schema', () => {
+  const schema = buildSchema(MODULES)
+  const typesOf = (name: string) =>
+    Object.fromEntries(
+      Object.entries(
+        (schema.getType(name) as { getFields(): Record<string, { type: { toString(): string } }> }).getFields()
+      ).map(([field, definition]) => [field, definition.type.toString()])
+    )
+
+  it('answers the name, the provider, the region and the notes, and takes them as one input', () => {
+    expect(typesOf('Datacenter')).toEqual({
+      id: 'ID!',
+      name: 'String!',
+      provider: 'String',
+      region: 'String',
+      notes: 'String',
+      createdAt: 'String!',
+      updatedAt: 'String!'
+    })
+    expect(typesOf('DatacenterInput')).toEqual({ name: 'String!', provider: 'String', region: 'String', notes: 'String' })
+    expect(typesOf('DatacenterUpdateInput')).toEqual({ name: 'String', provider: 'String', region: 'String', notes: 'String' })
+  })
+
+  it('lists with the arguments every list has, the sort of its own and a page', () => {
+    const args = Object.fromEntries(
+      (schema.getQueryType()?.getFields()['datacenters']?.args ?? []).map((argument) => [
+        argument.name,
+        { type: argument.type.toString(), default: argument.defaultValue as unknown }
+      ])
+    )
+
+    expect(args).toEqual({
+      search: { type: 'String', default: undefined },
+      sort: { type: 'DatacenterSort', default: undefined },
+      limit: { type: 'Int', default: 25 },
+      offset: { type: 'Int', default: 0 }
+    })
+    expect(typesOf('DatacenterSort')).toEqual({ field: 'DatacenterSortField!', direction: 'SortDirection!' })
+    expect(typesOf('DatacenterPage')).toEqual({ items: '[Datacenter!]!', total: 'Int!' })
+    expect(
+      (schema.getType('DatacenterSortField') as unknown as { getValues(): { name: string }[] })
+        .getValues()
+        .map((value) => value.name)
+    ).toEqual(['NAME', 'CREATED_AT', 'UPDATED_AT'])
   })
 })

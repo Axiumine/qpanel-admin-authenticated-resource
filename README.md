@@ -5,7 +5,7 @@ authenticated GraphQL endpoint, plus a health endpoint. Port **4143**. Koa 3 + A
 `@thedoctorweb_agency/qpanel-common`) and the Redis cluster. One tier, one admin, no roles (ADR-004, ADR-008).
 
 > **Status:** the wiring, the auth middleware, the error model, the health endpoint, the account operations (`session`, `me`, `changePassword`,
-> `requestEmailChange`) and the registrar, client, domain, subdomain and service modules (below) are in. Datacenters, secrets and statistics do not exist yet. The
+> `requestEmailChange`) and the registrar, client, domain, subdomain, service and datacenter modules (below) are in. Database instances, secrets and statistics do not exist yet. The
 > authorization service (4142) mints the tokens; this service only reads them.
 
 | Endpoint | What |
@@ -36,7 +36,7 @@ src/
   input/                 what every module reads its arguments with: text (trim, blank is null, caps, no NUL), ids (a UUID or NOT_FOUND / BAD_USER_INPUT), IBAN,
                          DNS names (IDN, FQDN), calendar dates and the clock's dates, billing (price, payment terms)
   lists/                 what every list shares: paging (limit 1-100, offset), the escaped ILIKE pattern, the `sort` argument
-  modules/<domain>/      one folder per domain: typeDefs.mts, resolvers.mts, index.mts   (today: session, account, registrar, client, domain, subdomain, service)
+  modules/<domain>/      one folder per domain: typeDefs.mts, resolvers.mts, index.mts   (today: session, account, registrar, client, domain, subdomain, service, datacenter)
 test/
   unit/                  the whole Koa + Apollo stack over small fakes of Redis and PostgreSQL, on an ephemeral port
   integration/           the real service against `qpanel_test` and the Redis cluster
@@ -104,6 +104,7 @@ Authentication runs before the body is read. A Redis failure is a 500 `INTERNAL_
 | `domains`, `domain`, `createDomain`, `updateDomain`, `deleteDomain`, `Client.domains` | `domain` | [Domains](#domains) |
 | `createSubdomain`, `updateSubdomain`, `deleteSubdomain`, `Domain.subdomains` | `subdomain` | [Subdomains and services](#subdomains-and-services) |
 | `createService`, `updateService`, `deleteService`, `Subdomain.services` | `service` | [Subdomains and services](#subdomains-and-services) |
+| `datacenters`, `datacenter`, `createDatacenter`, `updateDatacenter`, `deleteDatacenter` | `datacenter` | [Datacenters, database instances and accounts](#datacenters-database-instances-and-accounts) |
 
 ### `changePassword`
 
@@ -248,6 +249,15 @@ subdomain to another domain. Deleting a subdomain deletes its services and its l
 the subdomain (`CONFLICT`). `port` is 1 to 65535 or `null`. **The three billing fields are one group** (ADR-019: `service_billing_all_or_none`): all `null`, a service that is not invoiced on its own, or all set
 (`priceCents` at least 0, `invoiceFrequency`, `paymentTermsDays` 0 to 365). On a create, name none of them or all three. On an update, **name none and nothing changes; name any and the three are written together**, an
 absent one counting as `null`, so `priceCents: null` alone clears the group, and a price with no frequency is `BAD_USER_INPUT` (never the database's check, which would be a masked failure). `notes` as for a domain.
+
+## Datacenters, database instances and accounts
+
+The rules of [Registrars and clients](#registrars-and-clients) hold here too (session, **no audit row** for the CRUD, lists, patches, trimmed text, the error codes). The SDL: `src/modules/datacenter/typeDefs.mts`.
+
+**Datacenters.** `datacenters(search, sort, limit, offset)`, `datacenter(id)`, `createDatacenter(input: { name, provider, region, notes })`, `updateDatacenter(id, input)`, `deleteDatacenter(id)`. `name` is 1 to 100
+characters and unique (`CONFLICT`); `provider` and `region` are up to 100 characters, `notes` up to 10000; a blank text or `null` clears an optional field, and `name` cannot be cleared. `search` matches the
+name, the provider and the region; the sort fields are `NAME`, `CREATED_AT`, `UPDATED_AT` (default `NAME ASC`). A datacenter that a database instance still has a node in cannot be deleted: `CONFLICT`
+(`db_instance_node.id_datacenter` is `ON DELETE RESTRICT`).
 
 ## Errors
 

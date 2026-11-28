@@ -1,5 +1,6 @@
 import { accountModule } from '../modules/account/index.mts'
 import { clientModule } from '../modules/client/index.mts'
+import { datacenterModule } from '../modules/datacenter/index.mts'
 import { domainModule } from '../modules/domain/index.mts'
 import { registrarModule } from '../modules/registrar/index.mts'
 import { serviceModule } from '../modules/service/index.mts'
@@ -18,5 +19,6 @@ export const MODULES: readonly GraphQLModule[] = [
   clientModule,
   domainModule,
   subdomainModule,
-  serviceModule
+  serviceModule,
+  datacenterModule
 ]
