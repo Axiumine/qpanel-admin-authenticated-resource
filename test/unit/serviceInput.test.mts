@@ -91,9 +91,9 @@ describe('readServiceBilling', () => {
 
 describe('readServiceFields', () => {
   it('writes only the columns the input names', () => {
-    expect(readServiceFields({})).toEqual({})
-    expect(readServiceFields({ port: 443 })).toEqual({ port: 443 })
-    expect(readServiceFields({ notes: 'n' })).toEqual({ notes: 'n' })
+    expect(readServiceFields({})).toStrictEqual({})
+    expect(readServiceFields({ port: 443 })).toStrictEqual({ port: 443 })
+    expect(readServiceFields({ notes: 'n' })).toStrictEqual({ notes: 'n' })
   })
 
   it('clears the port and the notes with null, and the notes with a blank text', () => {

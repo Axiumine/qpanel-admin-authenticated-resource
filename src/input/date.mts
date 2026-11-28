@@ -1,20 +1,25 @@
 /** Milliseconds in a day: every day is 24 hours long in UTC. */
 const DAY_MS = 86_400_000
 
-/** `YYYY-MM-DD` of a year from 1000 (PostgreSQL has no year 0, and no domain expires before 1000). */
-const CALENDAR_DATE = /^[1-9]\d{3}-\d{2}-\d{2}$/u
+/** `YYYY-MM-DD` of a year from 1000 (PostgreSQL has no year 0, and no domain expires before 1000), in three groups. */
+const CALENDAR_DATE = /^([1-9]\d{3})-(\d{2})-(\d{2})$/u
 
 /**
  * The text if it is a real calendar date written `YYYY-MM-DD` (`2028-02-29`, not `2026-02-29` or `2026-13-01`), else `null`.
  * A date is kept as that text end to end (qpanel-common types a `date` column as `string`): it never becomes a `Date` that a
- * time zone could shift by a day. `Date` is only the calendar: `2026-02-30` rolls over to `2026-03-02`, which differs.
+ * time zone could shift by a day. `Date` is only the calendar: `2026-02-30` rolls over to `2026-03-02`, which differs. The answer is
+ * built from the three groups of the match, not from the text, so a text with anything around the date is refused by the anchors
+ * and by nothing else.
  */
 export function readCalendarDate(text: string): string | null {
-  if (!CALENDAR_DATE.test(text)) return null
+  const match = CALENDAR_DATE.exec(text)
 
-  const time = Date.parse(text)
+  if (match === null) return null
 
-  return !Number.isNaN(time) && new Date(time).toISOString().slice(0, 10) === text ? text : null
+  const [, year, month, day] = match
+  const date = `${year}-${month}-${day}`
+
+  return new Date(Date.UTC(Number(year), Number(month) - 1, Number(day))).toISOString().slice(0, 10) === date ? date : null
 }
 
 /** The UTC date of an instant, `YYYY-MM-DD`. `now` is epoch milliseconds from the injected clock. */

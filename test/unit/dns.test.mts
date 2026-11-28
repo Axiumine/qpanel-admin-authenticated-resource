@@ -71,6 +71,9 @@ describe('normalizeDomainName', () => {
     ['an IPv4 address in short form', '127.1'],
     ['a top-level domain of digits', 'example.123'],
     ['a top-level domain of one digit', 'example.1'],
+    ['an IPv4 address whose last number has three digits', '1.2.3.255'],
+    ['an IPv4 address whose last number has two digits', '10.0.0.42'],
+    ['an IPv4 address in hexadecimal form', '0x7f.0.0.1'],
     ['an ideographic full stop', 'example。com'],
     ['a soft hyphen that would be dropped', 'a­b.com'],
     ['a zero-width joiner', 'a‍b.com'],
@@ -87,6 +90,16 @@ describe('normalizeDomainName', () => {
 
   it('accepts the top-level domain of an IDN, which is not all digits', () => {
     expect(normalizeDomainName('example.xn--zckzah')).toBe('example.xn--zckzah')
+  })
+
+  it.each([
+    ['digits after letters', 'example.co1', 'example.co1'],
+    ['letters after digits', 'example.1a', 'example.1a'],
+    ['digits between letters', 'example.c0m', 'example.c0m'],
+    ['letters around digits', 'example.a1b', 'example.a1b'],
+    ['digits and a hyphen', 'example.1-1', 'example.1-1']
+  ])('accepts a top-level domain with %s, which is not all digits', (_label, raw, expected) => {
+    expect(normalizeDomainName(raw)).toBe(expected)
   })
 })
 
@@ -159,6 +172,9 @@ describe('toAsciiSearch', () => {
   it.each([
     ['plain text', 'exam'],
     ['plain text with punctuation, as typed', ' 100%_x\\ '],
+    ['capitals, which the conversion would lower', 'Example.COM'],
+    ['blanks around a name, which the conversion would trim', ' example.com '],
+    ['a trailing dot that the conversion would keep', 'example.com.'],
     ['nothing', '']
   ])('leaves %s as it is', (_label, raw) => {
     expect(toAsciiSearch(raw)).toBe(raw)
@@ -168,7 +184,9 @@ describe('toAsciiSearch', () => {
     ['a whole IDN name', 'müller.de', 'xn--mller-kva.de'],
     ['a whole IDN label', 'müller', 'xn--mller-kva'],
     ['an IDN name with blanks around', '  müller.de  ', 'xn--mller-kva.de'],
-    ['capitals', 'MÜLLER.DE', 'xn--mller-kva.de']
+    ['capitals', 'MÜLLER.DE', 'xn--mller-kva.de'],
+    ['one character, and no ASCII character with it', 'ü', 'xn--tda'],
+    ['a name with no ASCII character at all', 'бюро.рф', 'xn--90a0af9c.xn--p1ai']
   ])('converts %s to its A-label form', (_label, raw, expected) => {
     expect(toAsciiSearch(raw)).toBe(expected)
   })

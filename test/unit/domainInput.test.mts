@@ -48,9 +48,12 @@ describe('readExpiresOn', () => {
 
 describe('readDomainFields', () => {
   it('writes only the columns the input names', () => {
-    expect(readDomainFields({})).toEqual({})
-    expect(readDomainFields({ autoRenew: true })).toEqual({ autoRenew: true })
-    expect(readDomainFields({ notes: null })).toEqual({ notes: null })
+    expect(readDomainFields({})).toStrictEqual({})
+    expect(readDomainFields({ autoRenew: true })).toStrictEqual({ autoRenew: true })
+    expect(readDomainFields({ notes: null })).toStrictEqual({ notes: null })
+    expect(readDomainFields({ priceCents: 0 })).toStrictEqual({ priceCents: 0 })
+    expect(readDomainFields({ invoiceFrequency: 'annual' })).toStrictEqual({ invoiceFrequency: 'annual' })
+    expect(readDomainFields({ paymentTermsDays: 0 })).toStrictEqual({ paymentTermsDays: 0 })
   })
 
   it('validates and normalises every field', () => {

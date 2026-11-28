@@ -39,9 +39,9 @@ describe('readSubdomainLabel', () => {
 
 describe('readSubdomainFields', () => {
   it('writes only the columns the input names', () => {
-    expect(readSubdomainFields({})).toEqual({})
-    expect(readSubdomainFields({ environment: 'staging' })).toEqual({ environment: 'staging' })
-    expect(readSubdomainFields({ notes: ' n ' })).toEqual({ notes: 'n' })
+    expect(readSubdomainFields({})).toStrictEqual({})
+    expect(readSubdomainFields({ environment: 'staging' })).toStrictEqual({ environment: 'staging' })
+    expect(readSubdomainFields({ notes: ' n ' })).toStrictEqual({ notes: 'n' })
   })
 
   it('clears the environment with null, and the notes with null or a blank text', () => {
