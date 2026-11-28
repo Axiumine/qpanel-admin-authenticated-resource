@@ -33,6 +33,16 @@ the raw rejection can hold recipients and a receipt. The sender is koa-utils' en
 reaches SocketLabs: `startLiveService` blanks or makes up the mail variables whatever the environment holds, and injects `sendMail`. `requestEmailChange` audits before it
 sends, and answers `MAIL_UNAVAILABLE` only after the password check.
 
+⚠️ **A list takes the same arguments in every module, and a sort is an enum mapped to a column in code** (`src/lists/lists.mts`, README "Registrars and clients"). Search
+text goes through `readSearchPattern` (it escapes `%`, `_` and `\`) and reaches SQL as a parameter, never in a string. Ties are broken by `id`. Never take a column name,
+a direction or a SQL fragment from input.
+
+⚠️ **PostgreSQL errors are read in one place, `classifyError`, by SQLSTATE.** `ON DELETE RESTRICT` raises `23001`, not `23503`; both are `CONFLICT`. A resolver lets the
+statement run and never inspects a driver error. A new constraint a client can break (a unique name, a check) is a validation in the module first, and the SQLSTATE map is the net.
+
+⚠️ **`BODY_LIMIT` is 256 KB because a registrar's icon travels as base64 in the JSON** (128 KB of file is about 171 KB of text). Lowering it breaks the icon upload; the icon's own
+128 KB cap and its magic-byte check (`src/modules/registrar/icon.mts`) are what bound it. SVG is never accepted.
+
 ⚠️ **Plaintext secrets exist only in `src/modules/secret/`**, and only `revealSecret` returns one (semgrep rule `qpanel-decrypt-only-in-secret-module`).
 The master key ring is read once at boot (`QPANEL_MASTER_KEY_PATH`); the service refuses to start without it, with a fixed message that quotes neither the path
 nor the file.

@@ -4,6 +4,8 @@ import type { GraphQLModule } from '../../src/graphql/module.mts'
 import { MODULES } from '../../src/graphql/modules.mts'
 import { buildSchema } from '../../src/graphql/schema.mts'
 import { accountModule } from '../../src/modules/account/index.mts'
+import { CLIENT_FIELD_NAMES } from '../../src/modules/client/fields.mts'
+import { clientModule } from '../../src/modules/client/index.mts'
 import { registrarModule } from '../../src/modules/registrar/index.mts'
 import { sessionModule } from '../../src/modules/session/index.mts'
 import { graphql } from '../support/graphql.mts'
@@ -31,7 +33,15 @@ describe('buildSchema', () => {
       'requestEmailChange',
       'createRegistrar',
       'updateRegistrar',
-      'deleteRegistrar'
+      'deleteRegistrar',
+      'createClient',
+      'updateClient',
+      'archiveClient',
+      'unarchiveClient',
+      'deleteClient',
+      'addClientNote',
+      'updateClientNote',
+      'deleteClientNote'
     ])
   })
 
@@ -42,16 +52,19 @@ describe('buildSchema', () => {
     expect(result.errors?.map((error) => error.message)).toEqual(['Type Mutation must define one or more fields.'])
   })
 
-  it('registers the session, account and registrar modules', () => {
-    expect(MODULES).toEqual([sessionModule, accountModule, registrarModule])
+  it('registers the session, account, registrar and client modules', () => {
+    expect(MODULES).toEqual([sessionModule, accountModule, registrarModule, clientModule])
     expect(sessionModule.name).toBe('session')
     expect(accountModule.name).toBe('account')
     expect(registrarModule.name).toBe('registrar')
+    expect(clientModule.name).toBe('client')
     expect(Object.keys(buildSchema(MODULES).getQueryType()?.getFields() ?? {})).toEqual([
       'session',
       'me',
       'registrars',
-      'registrar'
+      'registrar',
+      'clients',
+      'client'
     ])
   })
 
@@ -72,8 +85,9 @@ describe('buildSchema', () => {
   })
 })
 
-describe('the registrar schema', () => {
+describe('the registrar and client schema', () => {
   const schema = buildSchema(MODULES)
+  const fieldsOf = (name: string) => Object.keys((schema.getType(name) as { getFields(): Record<string, unknown> }).getFields())
   const typesOf = (name: string) =>
     Object.fromEntries(
       Object.entries(
@@ -87,6 +101,30 @@ describe('the registrar schema', () => {
         { type: argument.type.toString(), default: argument.defaultValue as unknown }
       ])
     )
+
+  it('has an optional text field in the client output and in both inputs for every field the readers know', () => {
+    expect(fieldsOf('Client')).toEqual([
+      'id',
+      'legalName',
+      ...CLIENT_FIELD_NAMES,
+      'archivedAt',
+      'notes',
+      'createdAt',
+      'updatedAt'
+    ])
+    expect(fieldsOf('ClientInput')).toEqual(['legalName', ...CLIENT_FIELD_NAMES])
+    expect(fieldsOf('ClientUpdateInput')).toEqual(['legalName', ...CLIENT_FIELD_NAMES])
+
+    for (const name of CLIENT_FIELD_NAMES) {
+      expect(typesOf('Client')[name], name).toBe('String')
+      expect(typesOf('ClientInput')[name], name).toBe('String')
+      expect(typesOf('ClientUpdateInput')[name], name).toBe('String')
+    }
+
+    expect(typesOf('Client')['legalName']).toBe('String!')
+    expect(typesOf('ClientInput')['legalName']).toBe('String!')
+    expect(typesOf('ClientUpdateInput')['legalName']).toBe('String')
+  })
 
   it('requires a registrar name on create only, and takes the icon as JSON', () => {
     expect(typesOf('RegistrarInput')).toEqual({ name: 'String!', websiteUrl: 'String', icon: 'IconInput' })
@@ -109,8 +147,17 @@ describe('the registrar schema', () => {
       limit: { type: 'Int', default: 25 },
       offset: { type: 'Int', default: 0 }
     })
+    expect(argsOf('clients')).toEqual({
+      search: { type: 'String', default: undefined },
+      sort: { type: 'ClientSort', default: undefined },
+      limit: { type: 'Int', default: 25 },
+      offset: { type: 'Int', default: 0 },
+      includeArchived: { type: 'Boolean', default: false }
+    })
     expect(typesOf('RegistrarSort')).toEqual({ field: 'RegistrarSortField!', direction: 'SortDirection!' })
+    expect(typesOf('ClientSort')).toEqual({ field: 'ClientSortField!', direction: 'SortDirection!' })
     expect(typesOf('RegistrarPage')).toEqual({ items: '[Registrar!]!', total: 'Int!' })
+    expect(typesOf('ClientPage')).toEqual({ items: '[Client!]!', total: 'Int!' })
   })
 
   it('names the sortable fields, and the one SortDirection every list shares', () => {
@@ -119,5 +166,6 @@ describe('the registrar schema', () => {
 
     expect(values('SortDirection')).toEqual(['ASC', 'DESC'])
     expect(values('RegistrarSortField')).toEqual(['NAME', 'CREATED_AT', 'UPDATED_AT'])
+    expect(values('ClientSortField')).toEqual(['LEGAL_NAME', 'TRADING_NAME', 'CITY', 'CREATED_AT', 'UPDATED_AT'])
   })
 })

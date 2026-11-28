@@ -4,8 +4,9 @@ qPanel's domain service: **every domain query and mutation** (clients, domains, 
 authenticated GraphQL endpoint, plus a health endpoint. Port **4143**. Koa 3 + Apollo Server 5 over PostgreSQL (Kysely, through
 `@thedoctorweb_agency/qpanel-common`) and the Redis cluster. One tier, one admin, no roles (ADR-004, ADR-008).
 
-> **Status:** the wiring, the auth middleware, the error model, the health endpoint and the account operations (`session`, `me`; below) are in.
-> No domain module (clients, domains, ...) exists yet. The authorization service (4142) mints the tokens; this service only reads them.
+> **Status:** the wiring, the auth middleware, the error model, the health endpoint, the account operations (`session`, `me`, `changePassword`,
+> `requestEmailChange`) and the registrar and client modules (below) are in. Domains, datacenters, secrets and statistics do not exist yet. The
+> authorization service (4142) mints the tokens; this service only reads them.
 
 | Endpoint | What |
 |---|---|
@@ -31,8 +32,10 @@ src/
   health/health.mts      checkHealth and the /health middleware
   http/graphqlRoute.mts  POST-only route: method check, auth, JSON body, Apollo, and buildContext
   http/client.mts        who is calling (`ctx.ip` and the `User-Agent`), as the audit trail keeps them
-  graphql/               GraphQLModule, the base root types, buildSchema, MODULES (the registry)
-  modules/<domain>/      one folder per domain: typeDefs.mts, resolvers.mts, index.mts   (today: session, account)
+  graphql/               GraphQLModule, the base root types (and the `SortDirection` enum every list shares), buildSchema, MODULES (the registry)
+  input/                 what every module reads its arguments with: text (trim, blank is null, caps, no NUL), ids (a UUID or NOT_FOUND), IBAN
+  lists/                 what every list shares: paging (limit 1-100, offset), the escaped ILIKE pattern, the `sort` argument
+  modules/<domain>/      one folder per domain: typeDefs.mts, resolvers.mts, index.mts   (today: session, account, registrar, client)
 test/
   unit/                  the whole Koa + Apollo stack over small fakes of Redis and PostgreSQL, on an ephemeral port
   integration/           the real service against `qpanel_test` and the Redis cluster
@@ -95,6 +98,8 @@ Authentication runs before the body is read. A Redis failure is a 500 `INTERNAL_
 | `me { email }` | `account` | the admin's email, from the access hash's `email` claim: no database read. A hash with no email answers `UNAUTHENTICATED`, and the SPA's refresh writes the claim back |
 | `changePassword(currentPassword, newPassword) { endedSessions signedOut }` | `account` | below |
 | `requestEmailChange(newEmail, currentPassword)` | `account` | below; answers `true` |
+| `registrars`, `registrar`, `createRegistrar`, `updateRegistrar`, `deleteRegistrar` | `registrar` | [Registrars and clients](#registrars-and-clients) |
+| `clients`, `client`, `createClient`, `updateClient`, `archiveClient`, `unarchiveClient`, `deleteClient`, `addClientNote`, `updateClientNote`, `deleteClientNote` | `client` | [Registrars and clients](#registrars-and-clients) |
 
 ### `changePassword`
 
@@ -139,6 +144,58 @@ Mail is optional. `SOCKETLABS_SERVER_ID`, `SOCKETLABS_SERVER_APIKEY` and `EMAIL_
 three empty the service starts and `main` logs once that mail is not set up. The sender is `createSocketLabsSender` of `@axiumine/koa-utils` (a `fetch` to the
 SocketLabs Injection API, no environment read, never `SocketLabsLib`). Tests inject the send function (`startServer`'s `sendMail` option); none reaches SocketLabs.
 
+## Registrars and clients
+
+Every operation needs the session, like every operation of this service, and writes **no audit row** (the audit trail is for security events: login, secret
+reveal, password and email changes). The SDL is the contract: the SPA keeps a copy in `qpanel-admin/schema/` (`src/modules/registrar/typeDefs.mts`,
+`src/modules/client/typeDefs.mts`, `SortDirection` in `src/graphql/base.mts`).
+
+**Lists** (`registrars`, `clients`; the next domains copy the shape) take `search: String`, `sort: { field, direction }`, `limit: Int = 25` (1 to 100, else
+`BAD_USER_INPUT`) and `offset: Int = 0`, and answer `{ items, total }`.
+
+- `search` is trimmed (at most 200 characters) and matched anywhere in the module's text columns with `ILIKE`, ignoring case. `%`, `_` and `\` in it are escaped
+  (`src/lists/lists.mts`), so they match themselves. A blank search is no search. Registrars search `name` and `websiteUrl`; clients search `legalName`,
+  `tradingName`, `vatNumber`, `taxCode`, `city`, `email`, `pec`, `contactName` and `contactEmail`.
+- `sort.field` is a GraphQL enum of the module (`RegistrarSortField`: `NAME`, `CREATED_AT`, `UPDATED_AT`; `ClientSortField`: `LEGAL_NAME`, `TRADING_NAME`, `CITY`,
+  `CREATED_AT`, `UPDATED_AT`), mapped to a column in code: **no column name ever comes from input**. Text sorts by its lower-case form, so the order does not depend on
+  the database collation. A client with no value (no trading name, no city) comes last in either direction. `direction` is `ASC` (the default) or `DESC`. Without
+  `sort`: `NAME ASC` and `LEGAL_NAME ASC`.
+- **Ties are broken by `id`, in the direction of the sort**, so a page never repeats or skips a row (uuidv7 ids are time-ordered). `total` counts every match, not the
+  page.
+- `clients` leaves archived clients out unless `includeArchived: true`, in the page and in the total.
+
+**Updates are patches**: in `updateRegistrar` and `updateClient` a field the input does not name stays as it is, `null` or a blank text clears an optional field, and
+`name` / `legalName` cannot be cleared (`BAD_USER_INPUT`). An update that names nothing is valid and still moves `updated_at`.
+
+**Text** is trimmed, a blank one is `null`, and each field has a cap (UTF-16 characters, as the SPA's zod counts them); a NUL character is refused (PostgreSQL would). The
+caps are in `CLIENT_FIELDS` (`src/modules/client/fields.mts`) and `REGISTRAR_*` (`src/modules/registrar/input.mts`): `legalName` 200, `tradingName` 200, `vatNumber` 32,
+`taxCode` 32, `addressLine` 200, `postalCode` 20, `city` 100, `province` 100, `phone` 40, `sdiCode` 16, the same for the `billing*` address, `contactName` 200,
+`contactPhone` 40; registrar `name` 100, `websiteUrl` 2048; client note `body` 10000 (trimmed, at least 1). The Italian codes (`vatNumber`, `taxCode`, `sdiCode`) are free text:
+a foreign client has none, so no checksum is asked.
+
+- `email`, `pec`, `billingEmail`, `contactEmail`: trimmed, lower case, one `@`, a dot in the domain, at most 254 characters (`normalizeEmail`, shared with the account module).
+- `countryCode`, `billingCountryCode`: two letters, stored in upper case. Whether the code is assigned is not checked.
+- `iban`: spaces removed, upper case, the ISO 13616 shape and the ISO 7064 mod-97 check (`src/input/iban.mts`). The length of each country's IBAN is not checked.
+- `websiteUrl` of a registrar: an absolute `http` or `https` address (the SPA renders it as a link, and a `javascript:` address in a link is a script), kept as typed.
+- Every id is a UUID. A text that is not one names no row: `NOT_FOUND`.
+
+**Registrar icon.** This API takes JSON only (Apollo's `csrfPrevention`, no multipart), so `createRegistrar` and `updateRegistrar` take `icon: { mime, base64 }`: `mime` is
+`image/png`, `image/jpeg` or `image/webp`; `base64` is the file in strict standard base64 (the canonical encoding only: no whitespace, no URL-safe alphabet, no missing or
+surplus padding); the decoded file is at most 128 KB; and **its magic bytes must be the format `mime` declares** (PNG signature, JPEG `FF D8 FF`, WebP `RIFF....WEBP`). SVG and
+anything else is `BAD_USER_INPUT` (`src/modules/registrar/icon.mts`). On a create, an absent or `null` icon means none; on an update, **absent leaves the icon alone, `null`
+removes it**. The registrar answers `iconDataUrl` (`data:<mime>;base64,...`, `null` without an icon) for an `<img>`. ⚠️ **Phase 11 (nginx): the CSP needs `img-src 'self' data:`**
+or the icons do not render. The request body limit is 256 KB (`BODY_LIMIT`) for the icon's sake: 128 KB of file is about 171 KB of base64.
+
+**Clients.** `client(id)` answers the client, archived or not, and its `notes` (newest first, ties by `id`): `Client.notes` is a field resolver, so a list that does not ask for notes
+reads none. `archiveClient` sets `archivedAt` and keeps the date of the first archiving when called again; `unarchiveClient` clears it. `deleteClient` deletes the client and its
+notes, unless a domain still names it: `CONFLICT`, and the SPA then offers the archive. `addClientNote` inserts from a `SELECT` of the client in one statement, so a client that does
+not exist is `NOT_FOUND` without a race.
+
+**Errors** are the codes of the table below, and nothing else. The one place that reads a PostgreSQL error is `classifyError` (`src/errors/classify.mts`), by SQLSTATE: `23505`
+(unique: the registrar name is taken), `23503` and `23001` (a row still referenced: PostgreSQL raises `23001` for `ON DELETE RESTRICT`, which is what `domain.id_registrar` and
+`domain.id_client` use) are `CONFLICT`; `23514` (check) and `22001` (too long) are `BAD_USER_INPUT`. The modules validate first, so these only fire for what their own rules let
+through. A resolver never looks at a driver error, and none of its text reaches the client or the log.
+
 ## Errors
 
 Every error that leaves the service is `{ message, extensions: { code } }`: **a code and the code's one fixed message**. No stack, no
@@ -152,14 +209,14 @@ in the `errors` array of a **200** response, as GraphQL does: the client branche
 | `UNAUTHENTICATED` | 498 | Authentication required | see above. Also a resolver that finds the session gone |
 | `FORBIDDEN` | 403 | Forbidden | see above |
 | `BAD_REQUEST` | 400 | Bad request | bad JSON, a body with no operation, a syntax error, a validation error, a query over the depth limit, failed CSRF prevention |
-| `BAD_USER_INPUT` | 400 | Invalid input | a variable that does not coerce, or an argument a module refuses |
+| `BAD_USER_INPUT` | 400 | Invalid input | a variable that does not coerce, or an argument a module refuses (a blank name, a text over its cap, a bad email, IBAN, country code or icon, a limit outside 1-100); a database check or length violation (`23514`, `22001`) |
 | `INVALID_PASSWORD` | 400 | Invalid password | the "current password" of `changePassword` or `requestEmailChange` is not the admin's. Audited |
 | `WEAK_PASSWORD` | 400 | Password does not meet the policy | the new password of `changePassword` breaks the policy |
-| `NOT_FOUND` | 404 | Not found | an unknown path, or a missing row |
+| `NOT_FOUND` | 404 | Not found | an unknown path, a missing row, or an id that is not a UUID |
 | `MAIL_UNAVAILABLE` | 503 | Email is not available | `requestEmailChange` on a server with no mail set up, after the password check |
 | `MAIL_FAILED` | 502 | The email could not be sent | SocketLabs refused one of the two mails of `requestEmailChange`; the pending change was cancelled |
 | `METHOD_NOT_ALLOWED` | 405 | Method not allowed | anything but POST on the endpoint (GET included) |
-| `CONFLICT` | 409 | Conflict | a unique name taken, a row still referenced |
+| `CONFLICT` | 409 | Conflict | a unique name taken (`23505`), a row still referenced (`23503`, `23001`) |
 | `PAYLOAD_TOO_LARGE` | 413 | Payload too large | a body over 256 KB |
 | `RATE_LIMITED` | 429 | Too many requests | a qpanel-common `RateLimitError` (`revealSecret`, ...) |
 | `INTERNAL_SERVER_ERROR` | 500 | Internal server error | anything else. **Masked**: the cause goes to `src/errors/report.mts` as a name and a code, never a message or a stack |
@@ -300,3 +357,7 @@ Not implemented. The pieces it needs are already in place, so adding it is a mod
   candidates for qpanel-common.
 - Error reporting is a log line (`src/errors/report.mts`): Sentry (`DSN`, with its own scrubbing) is a later change.
 - Apollo's `stopOnTerminationSignals` is off: the process entry owns SIGINT and SIGTERM.
+- Registrar and client (Phase 6): `registrar(id)` and `client(id)` answer `NOT_FOUND` for a missing row rather than `null`; the registrar `name` is unique **as typed** (the table's
+  constraint is case-sensitive, so `OVH` and `ovh` can both exist); every `Registrar` carries its whole icon (`iconDataUrl`, up to 128 KB), lists included, which is fine for the
+  handful of registrars an agency has; the pairs `total` and `items` are two statements, not one snapshot. `src/lists/` and `src/input/` are meant to be reused by the next
+  domains (domains, datacenters, database instances), whose lists take the same arguments.

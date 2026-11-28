@@ -1,4 +1,5 @@
 import { accountModule } from '../modules/account/index.mts'
+import { clientModule } from '../modules/client/index.mts'
 import { registrarModule } from '../modules/registrar/index.mts'
 import { sessionModule } from '../modules/session/index.mts'
 import type { GraphQLModule } from './module.mts'
@@ -7,4 +8,4 @@ import type { GraphQLModule } from './module.mts'
  * Every domain module of the service, in the order their type definitions are merged. Adding a domain is one import and
  * one line here (README, "Adding a domain module").
  */
-export const MODULES: readonly GraphQLModule[] = [sessionModule, accountModule, registrarModule]
+export const MODULES: readonly GraphQLModule[] = [sessionModule, accountModule, registrarModule, clientModule]
