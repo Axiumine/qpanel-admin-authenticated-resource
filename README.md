@@ -499,9 +499,10 @@ Stryker counts a mutant as killed when a covering test fails, for whatever reaso
 cancelled a statement therefore "kills" a mutant that no test looked at, and the score reads 100 over a hole. What keeps the
 score honest:
 
-- **A bounded worker.** The service's pool opens 5 connections at most (`DATABASE_POOL_SIZE`), and the integration files run one
-  at a time, so one test process holds 8 at most: the test file's pool 2, an advisory lock 1, the service 5. Every file at once
-  held 37.
+- **A bounded worker.** The service's pool opens 5 connections at most (`DATABASE_POOL_SIZE`). It is capped because the app role
+  may hold only 40 connections in all, shared by every service that uses PostgreSQL (in production too), and `pg`'s default of 10
+  would give this one a quarter of them. The integration files run one at a time, so one test process holds 8 at most: the test
+  file's pool 2, an advisory lock 1, the service 5. Every file at once held 37.
 - **Few workers.** The app role may hold 40 connections (`sql/bootstrap.sql` of `qpanel-db-setup`), shared by every suite on the
   database. Spare: 16 on a workstation, for the other repositories' suites, and 8 on CI, whose database belongs to the job. That
   is **3 workers on a workstation and 4 on CI**, fewer on a machine short of cores (`stryker.config.mjs`).

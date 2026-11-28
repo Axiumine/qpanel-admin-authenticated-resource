@@ -18,9 +18,10 @@ export type OpenDatastores = (config: Config, report: ErrorReporter) => Promise<
 export const APPLICATION_NAME = 'qpanel-admin-authenticated-resource'
 
 /**
- * The most connections the pool opens; a query that finds them all busy waits for one. The app role is limited to 40 for the
- * four services (`sql/bootstrap.sql` of `qpanel-db-setup`) and for every test run on `qpanel_test`, and `pg`'s default of 10
- * would let this service take a quarter of them: a single admin needs few at a time, as in the public authorization service.
+ * The most connections the pool opens; a query that finds them all busy waits for one. The app role may hold 40 in all
+ * (`sql/bootstrap.sql` of `qpanel-db-setup`), shared by every service that uses PostgreSQL, and on `qpanel_test` by every
+ * test run. `pg`'s default of 10 would let this service take a quarter of them: a single admin needs few at a time, as in the
+ * public authorization service.
  */
 export const DATABASE_POOL_SIZE = 5
 
