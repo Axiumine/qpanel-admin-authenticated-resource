@@ -32,7 +32,7 @@
     "@axiumine/koa-utils": "^9.3.0",
     "@graphql-tools/schema": "^10.0.0",
     "@graphql-tools/utils": "^12.1.0",
-    "@node-rs/bcrypt": "^1.10.7",
+    "@node-rs/bcrypt": "^2.0.0",
     "@thedoctorweb_agency/qpanel-common": "^0.2.0",
     "graphql": "^16.15.0",
     "graphql-depth-limit": "^1.1.0",
