@@ -66,6 +66,7 @@ export async function changePassword(
       .executeTakeFirstOrThrow()
 
     const endedSessions =
+      // Stryker disable next-line ConditionalExpression: qpanel-common's revokeOtherSessions with no family to spare is revokeAllSessions, so the branch only names the intent and no test can tell the two calls apart
       familyId === undefined
         ? await revokeAllSessions(redis, keys, ADMIN_ID)
         : await revokeOtherSessions(redis, keys, ADMIN_ID, familyId)

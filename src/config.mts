@@ -83,15 +83,14 @@ function isPort(value: string, lowest: number): boolean {
   return Number.isInteger(port) && String(port) === value && port >= lowest && port <= 65535
 }
 
-/** The origin of an `http` or `https` URL, or `undefined` for anything else (an empty value included). */
-function originOf(value: string): string | undefined {
-  try {
-    const url = new URL(value)
+/**
+ * The origin of an `http` or `https` URL, or `undefined` for anything else. A missing value is read as the text `undefined`, which is
+ * no URL, so an empty, a missing and a malformed value all end the same way, with no branch of their own to test.
+ */
+function originOf(value: string | undefined): string | undefined {
+  const url = URL.parse(String(value))
 
-    return url.protocol === 'http:' || url.protocol === 'https:' ? url.origin : undefined
-  } catch {
-    return undefined
-  }
+  return url?.protocol === 'http:' || url?.protocol === 'https:' ? url.origin : undefined
 }
 
 /**
@@ -116,7 +115,7 @@ function readMailConfig(env: NodeJS.ProcessEnv): MailConfig | undefined {
 
   if (sender === null) throw new ConfigError('Not an email address: EMAIL_FROM')
 
-  const appOrigin = originOf(env['APP_DOMAIN'] ?? '')
+  const appOrigin = originOf(env['APP_DOMAIN'])
 
   if (appOrigin === undefined) throw new ConfigError('Not an http or https URL: APP_DOMAIN')
 

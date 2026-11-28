@@ -14,10 +14,17 @@ afterEach(() => {
 describe('emailChangeNotice', () => {
   const notice = emailChangeNotice('Made-up Panel', 'new.address@example.test')
 
-  it('says who asked for what, in the product name', () => {
+  it('says who asked for what, in the product name, in these exact words', () => {
     expect(notice.subject).toBe('Made-up Panel: a change of your email address was requested')
-    expect(notice.text).toContain('Someone signed in to Made-up Panel asked to change the email address of this account')
-    expect(notice.text).toContain('to new.address@example.test.')
+    expect(notice.text).toBe(
+      [
+        'Someone signed in to Made-up Panel asked to change the email address of this account to new.address@example.test.',
+        '',
+        'The change takes effect only when the link sent to that address is opened, within 24 hours. Until then nothing has changed, and you keep signing in with this address.',
+        '',
+        'If this was not you, change your password now: whoever asked is signed in to your account.'
+      ].join('\n')
+    )
   })
 
   it('carries no link and no token: it confirms nothing by itself', () => {
@@ -33,6 +40,20 @@ describe('emailChangeNotice', () => {
 
 describe('emailChangeLink', () => {
   const link = emailChangeLink('Made-up Panel', 'https://panel.example.test', TOKEN)
+
+  it('says, in these exact words, what the link does and what to do without it', () => {
+    expect(link.text).toBe(
+      [
+        'Open this link within 24 hours to make this address the one you sign in to Made-up Panel with:',
+        '',
+        `https://panel.example.test/confirm-email?token=${TOKEN}`,
+        '',
+        'Confirming ends every session of the account, so you will have to sign in again.',
+        '',
+        'If you did not ask for this, ignore this message: nothing changes unless the link is opened.'
+      ].join('\n')
+    )
+  })
 
   it('puts the link on the origin of the app, with the token as its one parameter', () => {
     expect(link.subject).toBe('Made-up Panel: confirm your new email address')
