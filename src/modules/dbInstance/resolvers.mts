@@ -105,7 +105,7 @@ async function nodesOf(db: Kysely<Database>, ids: readonly string[]): Promise<Db
 }
 
 /** The instance `id` as GraphQL answers it, or `NOT_FOUND`. */
-async function loadDbInstance(db: Kysely<Database>, id: string): Promise<DbInstanceView> {
+export async function loadDbInstance(db: Kysely<Database>, id: string): Promise<DbInstanceView> {
   const row = orNotFound(await db.selectFrom('dbInstance').selectAll().where('id', '=', id).executeTakeFirst())
 
   return toDbInstance(row, await nodesOf(db, [id]))

@@ -1,4 +1,5 @@
 import { accountModule } from '../modules/account/index.mts'
+import { appDatabaseModule } from '../modules/appDatabase/index.mts'
 import { clientModule } from '../modules/client/index.mts'
 import { datacenterModule } from '../modules/datacenter/index.mts'
 import { dbAccountModule } from '../modules/dbAccount/index.mts'
@@ -26,5 +27,6 @@ export const MODULES: readonly GraphQLModule[] = [
   datacenterModule,
   dbInstanceModule,
   dbAccountModule,
+  appDatabaseModule,
   secretModule
 ]

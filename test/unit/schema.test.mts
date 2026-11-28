@@ -4,6 +4,7 @@ import type { GraphQLModule } from '../../src/graphql/module.mts'
 import { MODULES } from '../../src/graphql/modules.mts'
 import { buildSchema } from '../../src/graphql/schema.mts'
 import { accountModule } from '../../src/modules/account/index.mts'
+import { appDatabaseModule } from '../../src/modules/appDatabase/index.mts'
 import { CLIENT_FIELD_NAMES } from '../../src/modules/client/fields.mts'
 import { clientModule } from '../../src/modules/client/index.mts'
 import { datacenterModule } from '../../src/modules/datacenter/index.mts'
@@ -67,6 +68,14 @@ describe('buildSchema', () => {
       'createDbAccount',
       'updateDbAccount',
       'deleteDbAccount',
+      'createAppDatabase',
+      'updateAppDatabase',
+      'deleteAppDatabase',
+      'createAppDatabaseUser',
+      'updateAppDatabaseUser',
+      'deleteAppDatabaseUser',
+      'linkSubdomainDatabaseUser',
+      'unlinkSubdomainDatabaseUser',
       'revealSecret'
     ])
   })
@@ -78,7 +87,7 @@ describe('buildSchema', () => {
     expect(result.errors?.map((error) => error.message)).toEqual(['Type Mutation must define one or more fields.'])
   })
 
-  it('registers the session, account, registrar, client, domain, subdomain, service, datacenter, database instance, management account and secret modules', () => {
+  it('registers the session, account, registrar, client, domain, subdomain, service, datacenter, database instance, management account, application database and secret modules', () => {
     expect(MODULES).toEqual([
       sessionModule,
       accountModule,
@@ -90,6 +99,7 @@ describe('buildSchema', () => {
       datacenterModule,
       dbInstanceModule,
       dbAccountModule,
+      appDatabaseModule,
       secretModule
     ])
     expect(sessionModule.name).toBe('session')
@@ -102,6 +112,7 @@ describe('buildSchema', () => {
     expect(datacenterModule.name).toBe('datacenter')
     expect(dbInstanceModule.name).toBe('dbInstance')
     expect(dbAccountModule.name).toBe('dbAccount')
+    expect(appDatabaseModule.name).toBe('appDatabase')
     expect(secretModule.name).toBe('secret')
     expect(Object.keys(buildSchema(MODULES).getQueryType()?.getFields() ?? {})).toEqual([
       'session',
@@ -115,7 +126,9 @@ describe('buildSchema', () => {
       'datacenters',
       'datacenter',
       'dbInstances',
-      'dbInstance'
+      'dbInstance',
+      'dbAccount',
+      'appDatabaseUser'
     ])
   })
 
@@ -362,7 +375,8 @@ describe('the subdomain and service schema', () => {
       notes: 'String',
       createdAt: 'String!',
       updatedAt: 'String!',
-      services: '[Service!]!'
+      services: '[Service!]!',
+      databaseUsers: '[AppDatabaseUser!]!'
     })
     expect(typesOf('Domain')['subdomains']).toBe('[Subdomain!]!')
   })
@@ -479,6 +493,7 @@ describe('the database instance schema', () => {
       notes: 'String',
       nodes: '[DbInstanceNode!]!',
       accounts: '[DbAccount!]!',
+      appDatabases: '[AppDatabase!]!',
       createdAt: 'String!',
       updatedAt: 'String!'
     })
@@ -488,7 +503,8 @@ describe('the database instance schema', () => {
       datacenterName: 'String!',
       host: 'String!',
       port: 'Int!',
-      nodeRole: 'String'
+      nodeRole: 'String',
+      position: 'Int!'
     })
   })
 
@@ -580,6 +596,7 @@ describe('the management account schema', () => {
       knownRoles: '[String!]!',
       unknownRoles: '[String!]!',
       notes: 'String',
+      instance: 'DbInstance!',
       createdAt: 'String!',
       updatedAt: 'String!'
     })
@@ -617,7 +634,7 @@ describe('the management account schema', () => {
     ])
   })
 
-  it('has no output field named for a password, a secret or a ciphertext but the two flags of an account and the two mutations', () => {
+  it('has no output field named for a password, a secret or a ciphertext but the two flags of an account and of a user, and the two mutations', () => {
     const names = Object.values(schema.getTypeMap())
       .filter((type) => type instanceof GraphQLObjectType && !type.name.startsWith('__'))
       .flatMap((type) => Object.keys((type as InstanceType<typeof GraphQLObjectType>).getFields()))
@@ -625,8 +642,106 @@ describe('the management account schema', () => {
     expect(names.filter((name) => /password|plaintext|cipher|secret|dek|authTag|iv$/iu.test(name)).sort()).toEqual([
       'changePassword',
       'hasPassword',
+      'hasPassword',
       'revealSecret',
+      'secretId',
       'secretId'
     ])
+  })
+})
+
+describe('the application database schema', () => {
+  const schema = buildSchema(MODULES)
+  const typesOf = (name: string) =>
+    Object.fromEntries(
+      Object.entries(
+        (schema.getType(name) as { getFields(): Record<string, { type: { toString(): string } }> }).getFields()
+      ).map(([field, definition]) => [field, definition.type.toString()])
+    )
+
+  it('answers a database with its users and its instance, which is where the connection data is reached from', () => {
+    expect(typesOf('AppDatabase')).toEqual({
+      id: 'ID!',
+      idDbInstance: 'ID!',
+      name: 'String!',
+      users: '[AppDatabaseUser!]!',
+      instance: 'DbInstance!',
+      createdAt: 'String!',
+      updatedAt: 'String!'
+    })
+  })
+
+  it('answers a user with no password, no ciphertext and no hash, with the names of its database and instance, and its subdomains', () => {
+    expect(typesOf('AppDatabaseUser')).toEqual({
+      id: 'ID!',
+      idAppDatabase: 'ID!',
+      databaseName: 'String!',
+      idDbInstance: 'ID!',
+      instanceName: 'String!',
+      engine: 'DbEngine!',
+      username: 'String!',
+      hostPattern: 'String',
+      roles: '[String!]!',
+      hasPassword: 'Boolean!',
+      secretId: 'ID',
+      knownRoles: '[String!]!',
+      unknownRoles: '[String!]!',
+      notes: 'String',
+      createdAt: 'String!',
+      updatedAt: 'String!',
+      appDatabase: 'AppDatabase!',
+      subdomains: '[Subdomain!]!'
+    })
+  })
+
+  it('takes the password of a user as a write-only nullable string, and takes no engine, no instance and no secret id', () => {
+    expect(typesOf('AppDatabaseUserInput')).toEqual({
+      idAppDatabase: 'ID!',
+      username: 'String!',
+      hostPattern: 'String',
+      roles: '[String!]',
+      password: 'String',
+      notes: 'String'
+    })
+    expect(typesOf('AppDatabaseUserUpdateInput')).toEqual({
+      username: 'String',
+      hostPattern: 'String',
+      roles: '[String!]',
+      password: 'String',
+      notes: 'String'
+    })
+  })
+
+  it('creates a database in an instance and renames it, and cannot move it', () => {
+    expect(typesOf('AppDatabaseInput')).toEqual({ idDbInstance: 'ID!', name: 'String!' })
+    expect(typesOf('AppDatabaseUpdateInput')).toEqual({ name: 'String' })
+  })
+
+  it('lists the users a subdomain uses, and reads one user and one management account by id', () => {
+    expect(typesOf('Subdomain')['databaseUsers']).toBe('[AppDatabaseUser!]!')
+
+    const queries = schema.getQueryType()?.getFields() ?? {}
+
+    expect(queries['appDatabaseUser']?.type.toString()).toBe('AppDatabaseUser!')
+    expect(queries['dbAccount']?.type.toString()).toBe('DbAccount!')
+    expect(queries['appDatabaseUser']?.args.map((argument) => `${argument.name}: ${argument.type.toString()}`)).toEqual([
+      'id: ID!'
+    ])
+    expect(queries['dbAccount']?.args.map((argument) => `${argument.name}: ${argument.type.toString()}`)).toEqual(['id: ID!'])
+  })
+
+  it('has the operations on a database, on a user and on the links', () => {
+    const mutations = schema.getMutationType()?.getFields() ?? {}
+    const signature = (name: string) =>
+      `${mutations[name]?.args.map((argument) => `${argument.name}: ${argument.type.toString()}`).join(', ')} -> ${mutations[name]?.type.toString()}`
+
+    expect(signature('createAppDatabase')).toBe('input: AppDatabaseInput! -> AppDatabase!')
+    expect(signature('updateAppDatabase')).toBe('id: ID!, input: AppDatabaseUpdateInput! -> AppDatabase!')
+    expect(signature('deleteAppDatabase')).toBe('id: ID! -> Boolean!')
+    expect(signature('createAppDatabaseUser')).toBe('input: AppDatabaseUserInput! -> AppDatabaseUser!')
+    expect(signature('updateAppDatabaseUser')).toBe('id: ID!, input: AppDatabaseUserUpdateInput! -> AppDatabaseUser!')
+    expect(signature('deleteAppDatabaseUser')).toBe('id: ID! -> Boolean!')
+    expect(signature('linkSubdomainDatabaseUser')).toBe('idSubdomain: ID!, idAppDatabaseUser: ID! -> Boolean!')
+    expect(signature('unlinkSubdomainDatabaseUser')).toBe('idSubdomain: ID!, idAppDatabaseUser: ID! -> Boolean!')
   })
 })

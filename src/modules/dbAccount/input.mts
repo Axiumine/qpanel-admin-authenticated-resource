@@ -101,9 +101,12 @@ function readDbAccountFields(input: DbAccountFieldsInput): DbAccountValues {
   return values
 }
 
-/** The account to insert and its password. A `null` password is none, as an absent one is. */
-export function readDbAccountCreate(
-  input: DbAccountCreateInput
+/**
+ * The row to insert and its password, for a management account or an application database user (who have the same fields but the
+ * `authDatabase`, which the second input does not have). A `null` password is none, as an absent one is.
+ */
+export function readCredentialCreate(
+  input: DbAccountFieldsInput & { readonly username: string }
 ): DbAccountWrite<DbAccountValues & { username: string }, string | undefined> {
   return {
     values: { ...readDbAccountFields(input), username: readUsername(input.username) },
@@ -111,8 +114,8 @@ export function readDbAccountCreate(
   }
 }
 
-/** The columns `updateDbAccount` sets and what it does with the password: only what the input names. */
-export function readDbAccountUpdate(input: DbAccountUpdateInput): DbAccountWrite<DbAccountValues> {
+/** The columns an update sets and what it does with the password: only what the input names. */
+export function readCredentialUpdate(input: DbAccountUpdateInput): DbAccountWrite<DbAccountValues> {
   return {
     values: {
       ...readDbAccountFields(input),

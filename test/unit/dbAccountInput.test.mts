@@ -8,9 +8,10 @@ import {
   DB_ACCOUNT_ROLE_MAX,
   DB_ACCOUNT_ROLES_MAX,
   DB_ACCOUNT_USERNAME_MAX,
+  type DbAccountCreateInput,
   DEFAULT_HOST_PATTERN,
-  readDbAccountCreate,
-  readDbAccountUpdate,
+  readCredentialCreate,
+  readCredentialUpdate,
   readRoles,
   readUsername
 } from '../../src/modules/dbAccount/input.mts'
@@ -123,9 +124,9 @@ describe('readRoles', () => {
   })
 })
 
-describe('readDbAccountCreate', () => {
+describe('readCredentialCreate', () => {
   it('reads the username alone and writes nothing else, no password', () => {
-    expect(readDbAccountCreate({ idDbInstance: INSTANCE, username: ' root ' })).toStrictEqual({
+    expect(readCredentialCreate({ username: ' root ' })).toStrictEqual({
       values: { username: 'root' },
       password: undefined
     })
@@ -133,8 +134,7 @@ describe('readDbAccountCreate', () => {
 
   it('reads every field the input names', () => {
     expect(
-      readDbAccountCreate({
-        idDbInstance: INSTANCE,
+      readCredentialCreate({
         username: 'admin',
         authDatabase: ' admin ',
         hostPattern: ' 10.0.% ',
@@ -149,60 +149,63 @@ describe('readDbAccountCreate', () => {
   })
 
   it('does not write the instance: the resolver does, from the id it validated', () => {
-    expect(readDbAccountCreate({ idDbInstance: INSTANCE, username: 'a' }).values).not.toHaveProperty('idDbInstance')
+    const input: DbAccountCreateInput = { idDbInstance: INSTANCE, username: 'a' }
+
+    expect(readCredentialCreate(input).values).not.toHaveProperty('idDbInstance')
   })
 
   it('answers no password for a null one, as for an absent one', () => {
-    expect(readDbAccountCreate({ idDbInstance: INSTANCE, username: 'a', password: null }).password).toBeUndefined()
+    expect(readCredentialCreate({ username: 'a', password: null }).password).toBeUndefined()
   })
 
   it('answers null for a blank authDatabase, hostPattern and notes, and for a null one', () => {
-    expect(
-      readDbAccountCreate({ idDbInstance: INSTANCE, username: 'a', authDatabase: ' ', hostPattern: '', notes: ' ' }).values
-    ).toStrictEqual({ username: 'a', authDatabase: null, hostPattern: null, notes: null })
-    expect(
-      readDbAccountCreate({ idDbInstance: INSTANCE, username: 'a', authDatabase: null, hostPattern: null, notes: null }).values
-    ).toStrictEqual({ username: 'a', authDatabase: null, hostPattern: null, notes: null })
+    expect(readCredentialCreate({ username: 'a', authDatabase: ' ', hostPattern: '', notes: ' ' }).values).toStrictEqual({
+      username: 'a',
+      authDatabase: null,
+      hostPattern: null,
+      notes: null
+    })
+    expect(readCredentialCreate({ username: 'a', authDatabase: null, hostPattern: null, notes: null }).values).toStrictEqual({
+      username: 'a',
+      authDatabase: null,
+      hostPattern: null,
+      notes: null
+    })
   })
 
   it('refuses an empty password', () => {
-    expect(() => readDbAccountCreate({ idDbInstance: INSTANCE, username: 'a', password: '' })).toThrow(BAD_USER_INPUT)
+    expect(() => readCredentialCreate({ username: 'a', password: '' })).toThrow(BAD_USER_INPUT)
   })
 
   it('refuses a blank username', () => {
-    expect(() => readDbAccountCreate({ idDbInstance: INSTANCE, username: ' ' })).toThrow(BAD_USER_INPUT)
+    expect(() => readCredentialCreate({ username: ' ' })).toThrow(BAD_USER_INPUT)
   })
 
   it('refuses null roles', () => {
-    expect(() => readDbAccountCreate({ idDbInstance: INSTANCE, username: 'a', roles: null })).toThrow(BAD_USER_INPUT)
+    expect(() => readCredentialCreate({ username: 'a', roles: null })).toThrow(BAD_USER_INPUT)
   })
 
   it('takes an authDatabase of 64 characters and refuses 65', () => {
-    const read = (length: number) =>
-      readDbAccountCreate({ idDbInstance: INSTANCE, username: 'a', authDatabase: 'd'.repeat(length) })
+    const read = (length: number) => readCredentialCreate({ username: 'a', authDatabase: 'd'.repeat(length) })
 
     expect(read(DB_ACCOUNT_AUTH_DATABASE_MAX).values.authDatabase).toHaveLength(DB_ACCOUNT_AUTH_DATABASE_MAX)
     expect(() => read(DB_ACCOUNT_AUTH_DATABASE_MAX + 1)).toThrow(BAD_USER_INPUT)
   })
 
   it('takes a hostPattern of 255 characters and refuses 256', () => {
-    const read = (length: number) =>
-      readDbAccountCreate({ idDbInstance: INSTANCE, username: 'a', hostPattern: 'h'.repeat(length) })
+    const read = (length: number) => readCredentialCreate({ username: 'a', hostPattern: 'h'.repeat(length) })
 
     expect(read(DB_ACCOUNT_HOST_PATTERN_MAX).values.hostPattern).toHaveLength(DB_ACCOUNT_HOST_PATTERN_MAX)
     expect(() => read(DB_ACCOUNT_HOST_PATTERN_MAX + 1)).toThrow(BAD_USER_INPUT)
   })
 
   it('refuses a notes text over 10000 characters', () => {
-    expect(() => readDbAccountCreate({ idDbInstance: INSTANCE, username: 'a', notes: 'n'.repeat(10_001) })).toThrow(
-      BAD_USER_INPUT
-    )
+    expect(() => readCredentialCreate({ username: 'a', notes: 'n'.repeat(10_001) })).toThrow(BAD_USER_INPUT)
   })
 })
 
 describe('the host pattern', () => {
-  const read = (hostPattern: string) =>
-    readDbAccountCreate({ idDbInstance: INSTANCE, username: 'a', hostPattern }).values.hostPattern
+  const read = (hostPattern: string) => readCredentialCreate({ username: 'a', hostPattern }).values.hostPattern
 
   it.each(['%', 'localhost', '10.0.0.%', '192.168.1.0/255.255.255.0', '::1', 'db_1.example-host.test', 'A9'])(
     'accepts %s',
@@ -230,29 +233,29 @@ describe('the host pattern', () => {
   })
 })
 
-describe('readDbAccountUpdate', () => {
+describe('readCredentialUpdate', () => {
   it('writes nothing for an input that names nothing, and leaves the password alone', () => {
-    expect(readDbAccountUpdate({})).toStrictEqual({ values: {}, password: undefined })
+    expect(readCredentialUpdate({})).toStrictEqual({ values: {}, password: undefined })
   })
 
   it('writes only what is named', () => {
-    expect(readDbAccountUpdate({ username: ' x ' })).toStrictEqual({ values: { username: 'x' }, password: undefined })
-    expect(readDbAccountUpdate({ notes: ' n ' })).toStrictEqual({ values: { notes: 'n' }, password: undefined })
-    expect(readDbAccountUpdate({ roles: ['a'] })).toStrictEqual({ values: { roles: ['a'] }, password: undefined })
-    expect(readDbAccountUpdate({ authDatabase: 'admin' })).toStrictEqual({
+    expect(readCredentialUpdate({ username: ' x ' })).toStrictEqual({ values: { username: 'x' }, password: undefined })
+    expect(readCredentialUpdate({ notes: ' n ' })).toStrictEqual({ values: { notes: 'n' }, password: undefined })
+    expect(readCredentialUpdate({ roles: ['a'] })).toStrictEqual({ values: { roles: ['a'] }, password: undefined })
+    expect(readCredentialUpdate({ authDatabase: 'admin' })).toStrictEqual({
       values: { authDatabase: 'admin' },
       password: undefined
     })
-    expect(readDbAccountUpdate({ hostPattern: 'h' })).toStrictEqual({ values: { hostPattern: 'h' }, password: undefined })
+    expect(readCredentialUpdate({ hostPattern: 'h' })).toStrictEqual({ values: { hostPattern: 'h' }, password: undefined })
   })
 
   it('clears authDatabase, hostPattern and notes with null or a blank text', () => {
-    expect(readDbAccountUpdate({ authDatabase: null, hostPattern: null, notes: null }).values).toStrictEqual({
+    expect(readCredentialUpdate({ authDatabase: null, hostPattern: null, notes: null }).values).toStrictEqual({
       authDatabase: null,
       hostPattern: null,
       notes: null
     })
-    expect(readDbAccountUpdate({ authDatabase: ' ', hostPattern: ' ', notes: ' ' }).values).toStrictEqual({
+    expect(readCredentialUpdate({ authDatabase: ' ', hostPattern: ' ', notes: ' ' }).values).toStrictEqual({
       authDatabase: null,
       hostPattern: null,
       notes: null
@@ -260,7 +263,7 @@ describe('readDbAccountUpdate', () => {
   })
 
   it('replaces the roles with an empty list', () => {
-    expect(readDbAccountUpdate({ roles: [] }).values).toStrictEqual({ roles: [] })
+    expect(readCredentialUpdate({ roles: [] }).values).toStrictEqual({ roles: [] })
   })
 
   it.each([
@@ -268,17 +271,17 @@ describe('readDbAccountUpdate', () => {
     ['roles', { roles: null }],
     ['a blank username', { username: ' ' }]
   ])('refuses a null or blank %s', (_label, input) => {
-    expect(() => readDbAccountUpdate(input)).toThrow(BAD_USER_INPUT)
+    expect(() => readCredentialUpdate(input)).toThrow(BAD_USER_INPUT)
   })
 
   it('says what the password does: absent leaves it, null removes it, a string stores it', () => {
-    expect(readDbAccountUpdate({}).password).toBeUndefined()
-    expect(readDbAccountUpdate({ password: null }).password).toBeNull()
-    expect(readDbAccountUpdate({ password: FAKE }).password).toBe(FAKE)
+    expect(readCredentialUpdate({}).password).toBeUndefined()
+    expect(readCredentialUpdate({ password: null }).password).toBeNull()
+    expect(readCredentialUpdate({ password: FAKE }).password).toBe(FAKE)
   })
 
   it('refuses an empty password: an empty one is not a removal', () => {
-    expect(() => readDbAccountUpdate({ password: '' })).toThrow(BAD_USER_INPUT)
+    expect(() => readCredentialUpdate({ password: '' })).toThrow(BAD_USER_INPUT)
   })
 })
 

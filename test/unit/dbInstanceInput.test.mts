@@ -356,7 +356,7 @@ describe('toDbInstance', () => {
   it('answers the columns, the nodes in the order given, and the timestamps as ISO text', () => {
     const created = new Date('2026-11-28T10:00:00.123Z')
     const updated = new Date('2026-11-28T11:30:00.456Z')
-    const node = (id: string, host: string) => ({
+    const node = (id: string, host: string, position: number) => ({
       id,
       idDbInstance: 'i',
       idDatacenter: DC,
@@ -364,7 +364,7 @@ describe('toDbInstance', () => {
       host,
       port: 5432,
       nodeRole: null,
-      position: 0,
+      position,
       createdAt: created,
       updatedAt: updated
     })
@@ -386,7 +386,7 @@ describe('toDbInstance', () => {
           createdAt: created,
           updatedAt: updated
         },
-        [node('n2', 'b'), node('n1', 'a')]
+        [node('n2', 'b', 7), node('n1', 'a', 3)]
       )
     ).toStrictEqual({
       id: 'i',
@@ -401,8 +401,8 @@ describe('toDbInstance', () => {
       params: { a: 1 },
       notes: 'n',
       nodes: [
-        { id: 'n2', idDatacenter: DC, datacenterName: 'Hetzner', host: 'b', port: 5432, nodeRole: null },
-        { id: 'n1', idDatacenter: DC, datacenterName: 'Hetzner', host: 'a', port: 5432, nodeRole: null }
+        { id: 'n2', idDatacenter: DC, datacenterName: 'Hetzner', host: 'b', port: 5432, nodeRole: null, position: 7 },
+        { id: 'n1', idDatacenter: DC, datacenterName: 'Hetzner', host: 'a', port: 5432, nodeRole: null, position: 3 }
       ],
       createdAt: '2026-11-28T10:00:00.123Z',
       updatedAt: '2026-11-28T11:30:00.456Z'

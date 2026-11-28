@@ -9,6 +9,8 @@ export interface DbInstanceNodeView {
   readonly host: string
   readonly port: number
   readonly nodeRole: string | null
+  /** The index in the instance's list: the order the builders of qpanel-common read, the first node being the one a single-host output names. */
+  readonly position: number
 }
 
 /** The instance as GraphQL answers it. Its accounts are `DbInstance.accounts`, a field resolver of the account module. */
@@ -40,7 +42,8 @@ export function toDbInstanceNode(row: DbNodeRow): DbInstanceNodeView {
     datacenterName: row.datacenterName,
     host: row.host,
     port: row.port,
-    nodeRole: row.nodeRole
+    nodeRole: row.nodeRole,
+    position: row.position
   }
 }
 

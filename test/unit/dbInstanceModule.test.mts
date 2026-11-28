@@ -85,7 +85,7 @@ function steps(app: TestApp): string[] {
 }
 
 const FIELDS = `id engine name version topology replicaSetName environment tls srvHost params notes createdAt updatedAt
-  nodes { id idDatacenter datacenterName host port nodeRole }`
+  nodes { id idDatacenter datacenterName host port nodeRole position }`
 const EXPECTED = {
   id: ID,
   engine: 'MONGODB',
@@ -101,7 +101,15 @@ const EXPECTED = {
   createdAt: '2026-11-28T10:00:00.123Z',
   updatedAt: '2026-11-28T11:30:00.456Z',
   nodes: [
-    { id: SECOND, idDatacenter: DC, datacenterName: 'Hetzner FSN1', host: 'a.example.test', port: 27017, nodeRole: 'primary' }
+    {
+      id: SECOND,
+      idDatacenter: DC,
+      datacenterName: 'Hetzner FSN1',
+      host: 'a.example.test',
+      port: 27017,
+      nodeRole: 'primary',
+      position: 0
+    }
   ]
 }
 const CREATE = `mutation ($input: DbInstanceInput!) { createDbInstance(input: $input) { ${FIELDS} } }`

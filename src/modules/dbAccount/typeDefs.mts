@@ -41,6 +41,11 @@ export const typeDefs = /* GraphQL */ `
     notes: String
 
     """
+    The account's instance, with its nodes in order: the input of a connection string (read only when the query asks for it).
+    """
+    instance: DbInstance!
+
+    """
     ISO 8601, UTC.
     """
     createdAt: String!
@@ -87,6 +92,13 @@ export const typeDefs = /* GraphQL */ `
     roles: [String!]
     password: String
     notes: String
+  }
+
+  extend type Query {
+    """
+    One management account with its instance. Errors: NOT_FOUND.
+    """
+    dbAccount(id: ID!): DbAccount!
   }
 
   extend type Mutation {

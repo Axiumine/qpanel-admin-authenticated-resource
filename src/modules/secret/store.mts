@@ -54,3 +54,55 @@ export async function replaceSecret(
 export async function deleteSecret(trx: Kysely<Database>, id: string): Promise<void> {
   await trx.deleteFrom('secret').where('id', '=', id).execute()
 }
+
+/** The password of a new owner (an account, an application user): a new secret for `password`, or no secret (`null`) when there is none. */
+export async function storeNewPassword(
+  trx: Kysely<Database>,
+  ring: MasterKeyRing,
+  purpose: SecretPurpose,
+  password: string | undefined
+): Promise<string | null> {
+  return password === undefined ? null : await createSecret(trx, ring, purpose, password)
+}
+
+/** What an update does to the owner's pointer: nothing, or the id of the secret it now names (`null`: none). */
+export interface SecretPointer {
+  readonly idSecret?: string | null
+}
+
+/**
+ * The owner's update with its password, in the owner's transaction, in the one order that keeps the pointer valid. `password`:
+ * **absent** leaves the secret alone; a **string** is a new secret when the owner has none (the pointer then names it) or the same
+ * row re-encrypted in place when it has one (the pointer does not move); **`null`** clears the pointer and only then deletes the
+ * secret row. `update` writes the owner's row with the pointer it is given and answers it.
+ */
+export async function updateWithPassword<Row>(
+  trx: Kysely<Database>,
+  ring: MasterKeyRing,
+  owner: { readonly purpose: SecretPurpose; readonly idSecret: string | null },
+  password: string | null | undefined,
+  update: (pointer: SecretPointer) => Promise<Row>
+): Promise<Row> {
+  const row = await update(await pointerAfter(trx, ring, owner, password))
+
+  if (password === null && owner.idSecret !== null) await deleteSecret(trx, owner.idSecret)
+
+  return row
+}
+
+async function pointerAfter(
+  trx: Kysely<Database>,
+  ring: MasterKeyRing,
+  owner: { readonly purpose: SecretPurpose; readonly idSecret: string | null },
+  password: string | null | undefined
+): Promise<SecretPointer> {
+  if (password === undefined) return {}
+
+  if (password === null) return owner.idSecret === null ? {} : { idSecret: null }
+
+  if (owner.idSecret === null) return { idSecret: await createSecret(trx, ring, owner.purpose, password) }
+
+  await replaceSecret(trx, ring, { id: owner.idSecret, purpose: owner.purpose }, password)
+
+  return {}
+}

@@ -21,6 +21,11 @@ export const typeDefs = /* GraphQL */ `
     What the server does in the instance (primary, secondary, arbiter, master, replica, sentinel, a shard...). Free text.
     """
     nodeRole: String
+
+    """
+    The index in the instance's list, from 0: the order the connection builders read, the first node being the one a single-host output names.
+    """
+    position: Int!
   }
 
   """

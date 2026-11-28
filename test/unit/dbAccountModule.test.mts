@@ -1,9 +1,7 @@
-import { randomBytes } from 'node:crypto'
-
-import type { MasterKeyRing } from '@thedoctorweb_agency/qpanel-common/encryption/masterKeyRing'
 import { afterEach, describe, expect, it } from 'vitest'
 
 import { startTestApp, type TestApp } from '../support/app.mts'
+import { errorCodes, expectNoPlaintext, FAKE, OTHER_FAKE, RING, sent, shape } from '../support/vault.mts'
 
 /**
  * The management account operations over the real Koa and Apollo stack, a fake PostgreSQL and a throwaway master key ring: the SQL
@@ -16,11 +14,6 @@ afterEach(async () => {
   await running?.stop()
   running = undefined
 })
-
-const RING: MasterKeyRing = { current: 3, keys: new Map([[3, randomBytes(32)]]) }
-/** An obviously made-up password: every test that asserts what is NOT in an answer looks for exactly this text. */
-const FAKE = 'an-obviously-made-up-password-1'
-const OTHER_FAKE = 'another-obviously-made-up-password-2'
 
 const INSTANCE = '0190aaaa-bbbb-7ccc-8ddd-eeeeffff0001'
 const ACCOUNT = '0190aaaa-bbbb-7ccc-8ddd-eeeeffff0002'
@@ -106,9 +99,6 @@ const create = (app: TestApp, input: Record<string, unknown>) =>
 const update = (app: TestApp, input: Record<string, unknown>, id = ACCOUNT) =>
   app.post({ query: UPDATE, variables: { id, input } })
 
-const errorCodes = (response: { json: () => unknown }) =>
-  ((response.json() as { errors?: { extensions: { code: string } }[] }).errors ?? []).map((error) => error.extensions.code)
-
 /** `select db_instance`, `insert secret`: the verb and the table of every statement, to compare the order of what was sent. */
 function steps(app: TestApp): string[] {
   return app.fakeDb.statements.map((sql) => {
@@ -116,34 +106,6 @@ function steps(app: TestApp): string[] {
 
     return sql.startsWith('select uuidv7') ? 'select uuidv7' : `${sql.split(' ')[0]} ${table}`
   })
-}
-
-/** The one statement that matches, with its parameters. */
-function sent(app: TestApp, pattern: RegExp): { sql: string; parameters: readonly unknown[] } {
-  const found = app.fakeDb.queries.filter((query) => pattern.test(query.sql))
-
-  expect(found).toHaveLength(1)
-
-  return found[0] as { sql: string; parameters: readonly unknown[] }
-}
-
-/** What a test reports about a parameter that is a buffer: its length, never its bytes. */
-const shape = (parameters: readonly unknown[]) =>
-  parameters.map((value) => (Buffer.isBuffer(value) ? `bytes:${value.length}` : value))
-
-/** No statement parameter, no response and no reported error holds the plaintext, in any encoding the service could have used. */
-function expectNoPlaintext(app: TestApp, response: { text: string }, ...plaintexts: string[]) {
-  for (const plaintext of plaintexts) {
-    expect(response.text).not.toContain(plaintext)
-    expect(JSON.stringify(app.reported)).not.toContain(plaintext)
-
-    for (const { parameters } of app.fakeDb.queries) {
-      for (const value of parameters) {
-        if (Buffer.isBuffer(value)) expect(value.includes(Buffer.from(plaintext))).toBe(false)
-        else expect(JSON.stringify(value)).not.toContain(plaintext)
-      }
-    }
-  }
 }
 
 const ANSWER = {
@@ -673,5 +635,121 @@ describe('DbInstance.accounts', () => {
     await app.post({ query: 'query ($id: ID!) { dbInstance(id: $id) { id } }', variables: { id: INSTANCE } })
 
     expect(app.fakeDb.statements.some((sql) => sql.includes('"db_account"'))).toBe(false)
+  })
+})
+
+describe('dbAccount, DbAccount.instance', () => {
+  const GET = `query ($id: ID!) { dbAccount(id: $id) { ${FIELDS} } }`
+  const WITH_INSTANCE = `query ($id: ID!) { dbAccount(id: $id) { id instance { id engine name topology tls srvHost params nodes { host port position } } } }`
+  const JOINED = /^select "qpanel"."db_account".\*, "qpanel"."db_instance"."engine" from /u
+  const INSTANCE_ROW = {
+    id: INSTANCE,
+    engine: 'mongodb',
+    name: 'mongo-main',
+    version: null,
+    topology: 'replica_set',
+    replica_set_name: 'rs0',
+    environment: null,
+    tls: true,
+    srv_host: 'cluster0.example.test',
+    params: { authSource: 'admin' },
+    notes: null,
+    created_at: CREATED,
+    updated_at: UPDATED
+  }
+  const node = (host: string, position: number) => ({
+    id: `0190aaaa-bbbb-7ccc-8ddd-eeeeffff01${position}0`,
+    id_db_instance: INSTANCE,
+    id_datacenter: INSTANCE,
+    datacenter_name: 'Hetzner',
+    host,
+    port: 27_017,
+    node_role: null,
+    position,
+    created_at: CREATED,
+    updated_at: UPDATED
+  })
+
+  async function startWithAccount(
+    account: Record<string, unknown>[] = [{ ...accountRow(), engine: 'mongodb' }]
+  ): Promise<TestApp> {
+    running = await startTestApp({
+      db: {
+        rows: (sql) => {
+          if (JOINED.test(sql)) return account
+          if (/^select \* from "qpanel"."db_instance" where "id" = \$1$/u.test(sql)) return [INSTANCE_ROW]
+          if (/^select "qpanel"."db_instance_node".\*, /u.test(sql))
+            return [node('b.example.test', 1), node('a.example.test', 0)]
+
+          return []
+        }
+      }
+    })
+
+    return running
+  }
+
+  it('answers one account as the instance list answers it, with the roles checked for its instance engine, in one statement', async () => {
+    const app = await startWithAccount()
+    const response = await app.post({ query: GET, variables: { id: ACCOUNT } })
+
+    expect(response.json()).toStrictEqual({ data: { dbAccount: ANSWER } })
+    expect(app.fakeDb.queries).toStrictEqual([
+      {
+        sql: 'select "qpanel"."db_account".*, "qpanel"."db_instance"."engine" from "qpanel"."db_account" inner join "qpanel"."db_instance" on "qpanel"."db_instance"."id" = "qpanel"."db_account"."id_db_instance" where "qpanel"."db_account"."id" = $1',
+        parameters: [ACCOUNT]
+      }
+    ])
+  })
+
+  it('checks the roles against the engine the join answered', async () => {
+    const app = await startWithAccount([{ ...accountRow(), engine: 'postgres' }])
+    const response = await app.post({ query: GET, variables: { id: ACCOUNT } })
+
+    expect(response.json()).toMatchObject({ data: { dbAccount: { knownRoles: [], unknownRoles: ['root', 'my-own-role'] } } })
+  })
+
+  it('answers NOT_FOUND for an account that does not exist, and for an id that is no UUID without a statement', async () => {
+    const app = await startWithAccount([])
+
+    expect(errorCodes(await app.post({ query: GET, variables: { id: MISSING } }))).toStrictEqual(['NOT_FOUND'])
+    app.fakeDb.statements.length = 0
+    expect(errorCodes(await app.post({ query: GET, variables: { id: 'nope' } }))).toStrictEqual(['NOT_FOUND'])
+    expect(app.fakeDb.statements).toStrictEqual([])
+  })
+
+  it('answers the instance with its nodes in order, which is the input of a connection string, and reads it only when asked', async () => {
+    const app = await startWithAccount()
+    const response = await app.post({ query: WITH_INSTANCE, variables: { id: ACCOUNT } })
+
+    expect(response.json()).toStrictEqual({
+      data: {
+        dbAccount: {
+          id: ACCOUNT,
+          instance: {
+            id: INSTANCE,
+            engine: 'MONGODB',
+            name: 'mongo-main',
+            topology: 'REPLICA_SET',
+            tls: true,
+            srvHost: 'cluster0.example.test',
+            params: { authSource: 'admin' },
+            nodes: [
+              { host: 'b.example.test', port: 27_017, position: 1 },
+              { host: 'a.example.test', port: 27_017, position: 0 }
+            ]
+          }
+        }
+      }
+    })
+    expect(app.fakeDb.queries.map((query) => query.parameters)).toStrictEqual([[ACCOUNT], [INSTANCE], [INSTANCE]])
+  })
+
+  it('does not read the instance when the query does not ask for it', async () => {
+    const app = await startWithAccount()
+
+    await app.post({ query: GET, variables: { id: ACCOUNT } })
+
+    expect(app.fakeDb.statements).toHaveLength(1)
   })
 })

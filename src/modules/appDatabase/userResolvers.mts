@@ -1,0 +1,130 @@
+import type { SecretPurpose } from '@thedoctorweb_agency/qpanel-common/encryption/secretCipher'
+import { sql } from 'kysely'
+
+import type { RequestContext } from '../../context.mts'
+import { orNotFound, readId } from '../../input/id.mts'
+import { applyEngineRules, type DbAccountUpdateInput, readCredentialCreate, readCredentialUpdate } from '../dbAccount/input.mts'
+import { storeNewPassword, updateWithPassword } from '../secret/store.mts'
+import { loadAppDatabase } from './databaseResolvers.mts'
+import { type AppDatabaseUserView, type AppDatabaseView, toAppDatabaseUser } from './model.mts'
+import { databaseContext, userRows } from './query.mts'
+
+/** What the password of an application database user is stored for (`SECRET_PURPOSES` of qpanel-common): part of what the ciphertext is bound to. */
+const PASSWORD_PURPOSE: SecretPurpose = 'app_database_user.password'
+
+/** What `createAppDatabaseUser` receives: `hostPattern` is MySQL's, and there is no `authDatabase`. */
+export interface AppDatabaseUserInput {
+  readonly idAppDatabase: string
+  readonly username: string
+  readonly hostPattern?: string | null
+  readonly roles?: readonly string[] | null
+  readonly password?: string | null
+  readonly notes?: string | null
+}
+
+/** `AppDatabase.users`: the users of the database by username (ignoring case), then by id. Read only when the database was not read with its instance. */
+export async function usersOfDatabase(
+  database: { id: string; users?: readonly AppDatabaseUserView[] },
+  _args: unknown,
+  { db }: RequestContext
+): Promise<readonly AppDatabaseUserView[]> {
+  if (database.users !== undefined) return database.users
+
+  const rows = await userRows(db)
+    .where('appDatabaseUser.idAppDatabase', '=', database.id)
+    .orderBy((eb) => eb.fn('lower', ['appDatabaseUser.username']))
+    .orderBy('appDatabaseUser.id')
+    .execute()
+
+  return rows.map(toAppDatabaseUser)
+}
+
+/** `AppDatabaseUser.appDatabase`: its database, which answers its instance with the nodes. */
+export async function databaseOfUser(
+  user: { idAppDatabase: string },
+  _args: unknown,
+  { db }: RequestContext
+): Promise<AppDatabaseView> {
+  return await loadAppDatabase(db, user.idAppDatabase)
+}
+
+/** `Query.appDatabaseUser`: everything a connection panel needs, with the names of the database and the instance joined in. */
+export async function getAppDatabaseUser(
+  _parent: unknown,
+  args: { id: string },
+  { db }: RequestContext
+): Promise<AppDatabaseUserView> {
+  const row = await userRows(db).where('appDatabaseUser.id', '=', readId(args.id)).executeTakeFirst()
+
+  return toAppDatabaseUser(orNotFound(row))
+}
+
+/**
+ * `Mutation.createAppDatabaseUser`. The database must exist (`NOT_FOUND`: it is the parent), and its instance's engine decides whether
+ * the user may have a `hostPattern` (MySQL's: `BAD_USER_INPUT` for any other engine; `%` by default). A password is encrypted and stored
+ * with the user in one transaction (purpose `app_database_user.password`). A username taken on the database is `CONFLICT`, and the
+ * password is rolled back with it.
+ */
+export async function createAppDatabaseUser(
+  _parent: unknown,
+  args: { input: AppDatabaseUserInput },
+  { db, masterKeyRing }: RequestContext
+): Promise<AppDatabaseUserView> {
+  const idAppDatabase = readId(args.input.idAppDatabase)
+  const { values, password } = readCredentialCreate(args.input)
+  const context = orNotFound(await databaseContext(db, idAppDatabase))
+  const checked = applyEngineRules(context.engine, values, true)
+  const row = await db.transaction().execute(async (trx) => {
+    const idSecret = await storeNewPassword(trx, masterKeyRing, PASSWORD_PURPOSE, password)
+
+    return await trx
+      .insertInto('appDatabaseUser')
+      .values({ ...checked, idAppDatabase, idSecret })
+      .returningAll()
+      .executeTakeFirstOrThrow()
+  })
+
+  return toAppDatabaseUser({ ...row, ...context })
+}
+
+/**
+ * `Mutation.updateAppDatabaseUser`: sets what the input names, in one transaction, with the same password rules as `updateDbAccount`
+ * (absent leaves it, a string replaces it in place or stores the first, `null` removes it). A user stays in its database.
+ */
+export async function updateAppDatabaseUser(
+  _parent: unknown,
+  args: { id: string; input: DbAccountUpdateInput },
+  { db, masterKeyRing }: RequestContext
+): Promise<AppDatabaseUserView> {
+  const id = readId(args.id)
+  const { values, password } = readCredentialUpdate(args.input)
+
+  return await db.transaction().execute(async (trx) => {
+    const current = orNotFound(await userRows(trx).where('appDatabaseUser.id', '=', id).executeTakeFirst())
+    const checked = applyEngineRules(current.engine, values, false)
+    const row = await updateWithPassword(
+      trx,
+      masterKeyRing,
+      { purpose: PASSWORD_PURPOSE, idSecret: current.idSecret },
+      password,
+      async (pointer) =>
+        await trx
+          .updateTable('appDatabaseUser')
+          .set({ ...checked, ...pointer, updatedAt: sql`now()` })
+          .where('id', '=', id)
+          .returningAll()
+          .executeTakeFirstOrThrow()
+    )
+
+    return toAppDatabaseUser({ ...current, ...row })
+  })
+}
+
+/** `Mutation.deleteAppDatabaseUser`: its secret goes with it (the migration's `AFTER DELETE` trigger), and its links (`ON DELETE CASCADE`). */
+export async function deleteAppDatabaseUser(_parent: unknown, args: { id: string }, { db }: RequestContext): Promise<boolean> {
+  const id = readId(args.id)
+
+  orNotFound(await db.deleteFrom('appDatabaseUser').where('id', '=', id).returning('id').executeTakeFirst())
+
+  return true
+}

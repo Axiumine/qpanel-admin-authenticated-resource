@@ -5,7 +5,7 @@ authenticated GraphQL endpoint, plus a health endpoint. Port **4143**. Koa 3 + A
 `@thedoctorweb_agency/qpanel-common`) and the Redis cluster. One tier, one admin, no roles (ADR-004, ADR-008).
 
 > **Status:** the wiring, the auth middleware, the error model, the health endpoint, the account operations (`session`, `me`, `changePassword`,
-> `requestEmailChange`) and the registrar, client, domain, subdomain, service, datacenter, database instance, management account and secret modules (below) are in, `revealSecret` included. Statistics do not exist yet. The
+> `requestEmailChange`) and the registrar, client, domain, subdomain, service, datacenter, database instance, management account, application database and secret modules (below) are in, `revealSecret` included. Statistics do not exist yet. The
 > authorization service (4142) mints the tokens; this service only reads them.
 
 | Endpoint | What |
@@ -36,7 +36,7 @@ src/
   input/                 what every module reads its arguments with: text (trim, blank is null, caps, no NUL), ids (a UUID or NOT_FOUND / BAD_USER_INPUT), IBAN,
                          DNS names (IDN, FQDN), calendar dates and the clock's dates, billing (price, payment terms)
   lists/                 what every list shares: paging (limit 1-100, offset), the escaped ILIKE pattern, the `sort` argument
-  modules/<domain>/      one folder per domain: typeDefs.mts, resolvers.mts, index.mts   (today: session, account, registrar, client, domain, subdomain, service, datacenter, dbInstance, dbAccount, secret)
+  modules/<domain>/      one folder per domain: typeDefs.mts, resolvers.mts, index.mts   (today: session, account, registrar, client, domain, subdomain, service, datacenter, dbInstance, dbAccount, appDatabase, secret)
 test/
   unit/                  the whole Koa + Apollo stack over small fakes of Redis and PostgreSQL, on an ephemeral port
   integration/           the real service against `qpanel_test` and the Redis cluster
@@ -105,8 +105,9 @@ Authentication runs before the body is read. A Redis failure is a 500 `INTERNAL_
 | `createSubdomain`, `updateSubdomain`, `deleteSubdomain`, `Domain.subdomains` | `subdomain` | [Subdomains and services](#subdomains-and-services) |
 | `createService`, `updateService`, `deleteService`, `Subdomain.services` | `service` | [Subdomains and services](#subdomains-and-services) |
 | `datacenters`, `datacenter`, `createDatacenter`, `updateDatacenter`, `deleteDatacenter` | `datacenter` | [Datacenters, database instances and accounts](#datacenters-database-instances-and-accounts) |
-| `dbInstances`, `dbInstance`, `createDbInstance`, `updateDbInstance`, `deleteDbInstance`, `DbInstance.accounts` | `dbInstance` | [Datacenters, database instances and accounts](#datacenters-database-instances-and-accounts) |
-| `createDbAccount`, `updateDbAccount`, `deleteDbAccount` | `dbAccount` | [Datacenters, database instances and accounts](#datacenters-database-instances-and-accounts) |
+| `dbInstances`, `dbInstance`, `createDbInstance`, `updateDbInstance`, `deleteDbInstance`, `DbInstance.accounts`, `DbInstance.appDatabases` | `dbInstance` | [Datacenters, database instances and accounts](#datacenters-database-instances-and-accounts) |
+| `dbAccount`, `createDbAccount`, `updateDbAccount`, `deleteDbAccount`, `DbAccount.instance` | `dbAccount` | [Datacenters, database instances and accounts](#datacenters-database-instances-and-accounts) |
+| `appDatabaseUser`, `createAppDatabase`, `updateAppDatabase`, `deleteAppDatabase`, `createAppDatabaseUser`, `updateAppDatabaseUser`, `deleteAppDatabaseUser`, `linkSubdomainDatabaseUser`, `unlinkSubdomainDatabaseUser`, `AppDatabase.users`, `AppDatabase.instance`, `AppDatabaseUser.appDatabase`, `AppDatabaseUser.subdomains`, `Subdomain.databaseUsers` | `appDatabase` | [Application databases, their users and the connection data](#application-databases-their-users-and-the-connection-data) |
 | `revealSecret(id)` | `secret` | [Secrets and `revealSecret`](#secrets-and-revealsecret) |
 
 ### `changePassword`
@@ -283,7 +284,7 @@ answered with `datacenterName` joined in and in the order the admin wrote them (
 - `deleteDbInstance` deletes the instance, its nodes and its management accounts, with their secrets (`ON DELETE CASCADE`), unless an application database still uses it: `CONFLICT` (`app_database.id_db_instance` is `ON DELETE RESTRICT`).
 
 **Management accounts.** `createDbAccount(input)`, `updateDbAccount(id, input)`, `deleteDbAccount(id)`, and `DbInstance.accounts` (the accounts of an instance, by username ignoring case, then by id; read only when
-the query asks for the field). There is no `dbAccount(id)` and no list of its own: the instance detail is where the SPA shows them. An account is `username` (1 to 128), `authDatabase`, `hostPattern`, `roles`, `notes`,
+the query asks for the field). `dbAccount(id)` reads one (Phase 9, for the connection panel); there is no list of its own: the instance detail is where the SPA shows them. An account is `username` (1 to 128), `authDatabase`, `hostPattern`, `roles`, `notes`,
 and a password that is **write-only**.
 
 - **The password.** `DbAccountInput.password` and `DbAccountUpdateInput.password` are the only places a plaintext password enters the service, and no type answers one: an account carries `hasPassword: Boolean!` and
@@ -300,6 +301,29 @@ and a password that is **write-only**.
 - **Roles** are up to 100 entries of 1 to 500 characters, trimmed, kept in order, free entries allowed: `knownRoles` and `unknownRoles` split them by the instance engine's catalogue (qpanel-common `checkRoles`), so the SPA can
   warn about an entry the catalogue does not know without refusing it. `roles` takes no `null` (an empty list clears them); on a create, absent is an empty list.
 - `username` takes no `null` or blank text; `authDatabase`, `hostPattern` and `notes` clear with `null` or a blank text. There is no uniqueness rule on `username` (the table has none: the same user may exist for two hosts).
+
+## Application databases, their users and the connection data
+
+Phase 9. The databases and users an application connects with (`app_database`, `app_database_user`, `subdomain_app_database`; migrations `001500` to `001700`), as opposed to the management accounts above, which administer an
+instance. Everything is in `src/modules/appDatabase/`; the password of a user goes through the same `src/modules/secret/` functions as an account's (purpose `app_database_user.password`), and `revealSecret` serves both.
+
+- **Databases.** `createAppDatabase(input: { idDbInstance, name })`, `updateAppDatabase(id, input: { name })` (a rename; a database never moves to another instance) and `deleteAppDatabase(id)`. The `name` is checked against the
+  **engine of its instance**: PostgreSQL 1 to 63 bytes; MySQL 1 to 64 characters; MongoDB 1 to 63 bytes with none of `/ \ . " $ * < > : | ?` and no space; Redis a database index `0` to `15` written as text (no sign, no leading zero;
+  the instance's `params` may allow more one day). Trimmed, no NUL; anything else is `BAD_USER_INPUT`. PostgreSQL and MySQL take other punctuation as typed: qpanel-common's connection builders escape it. A name is unique
+  per instance: `CONFLICT`. An instance that still holds a database cannot be deleted (`CONFLICT`, `ON DELETE RESTRICT`); a database's delete takes its users, their secrets and their links with it.
+- **Users.** `createAppDatabaseUser(input)`, `updateAppDatabaseUser(id, input)`, `deleteAppDatabaseUser(id)`, `appDatabaseUser(id)`. A user is `username` (1 to 128), `hostPattern` (**MySQL only**: `%` by default, `BAD_USER_INPUT` for any
+  other engine, checked against the engine of the database's instance), `roles`, `notes` and the write-only `password` with the account rules (absent leaves it, `null` removes it, a string stores or replaces it, an empty string is
+  `BAD_USER_INPUT`), and answers `hasPassword`, `secretId`, `knownRoles` and `unknownRoles` (`checkRoles` of the engine). There is no `authDatabase`. `(idAppDatabase, username)` is unique: `CONFLICT`, and the new secret rolls back with
+  the insert. A user stays in its database. Its row answers the names of its database and instance (`databaseName`, `idDbInstance`, `instanceName`, `engine`), joined in the same statement.
+- **Links.** `linkSubdomainDatabaseUser(idSubdomain, idAppDatabaseUser)` is idempotent (`INSERT ... ON CONFLICT DO NOTHING`; both ids must exist, else `NOT_FOUND`) and answers `true`;
+  `unlinkSubdomainDatabaseUser(...)` answers `true` for a link it removed and `false` for none (a malformed id is `NOT_FOUND`). `Subdomain.databaseUsers` lists the linked users with their joined names, ordered by instance, database and
+  username, in one statement however many there are; `AppDatabaseUser.subdomains` lists the subdomains (with `fqdn`) by domain and label. A link goes with its subdomain, its user or its database.
+- **Instance detail.** `DbInstance.appDatabases { users }`: the databases of the instance by name, each with its users by username (ignoring case), in **two statements** for the whole list. `AppDatabase.users` reads its own only for a
+  database that was not read with its instance (the one a mutation answers).
+- **Connection data.** The SPA builds every connection string itself with qpanel-common's browser-safe `buildConnectionOutputs` (ADR-010); this service answers what its `ConnectionInput` reads, in fields that map one to one. From
+  `appDatabaseUser(id)` and from `dbAccount(id)`: `instance { engine topology replicaSetName tls srvHost params nodes { host port position } }` (the nodes in `position` order; the GraphQL enums `DbEngine` and `DbTopology` are upper
+  case and the SPA lower-cases them), `appDatabase { name }` or `authDatabase` for the database, and `username`, `hostPattern`, `roles` for the user. The password is not among them: the SPA calls `revealSecret(secretId)` and
+  puts the plaintext into the builder itself.
 
 ## Errors
 
@@ -483,3 +507,5 @@ Not in a transaction: the audit row is the only write, so there is nothing to ro
   `params` is flat and `null` is refused (`{}` clears); the `environment` filter is strict equality, so a shared instance (`null`) never matches it; `srvHost` is validated as a host name; the instance search also matches node hosts;
   `normalizeHost` accepts a single-label host (`db1`). A `JSONObject` scalar was added for `params`. The account has no list or `dbAccount(id)` of its own: `DbInstance.accounts` is the read. `username` is not unique, as the table.
   An empty password is `BAD_USER_INPUT` and `null` is the removal. The CRUD writes no audit row; `revealSecret` writes one and fails closed. Not here: the parent `docs/data-model.md` should list `secret_revealed`.
+- Application databases (Phase 9): the Redis name is a plain index `0`-`15` (the instance's `params` are not consulted); `DbInstanceNode` gained `position`, and `DbAccount` gained `instance`, so a connection string needs no second operation; the
+  credential rules (`readCredentialCreate` / `readCredentialUpdate`, `applyEngineRules`) and the secret writes (`storeNewPassword`, `updateWithPassword`) are shared between accounts and application users. No audit row for the CRUD or the links.

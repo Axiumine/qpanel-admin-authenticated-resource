@@ -1,16 +1,17 @@
-import type { Database, DbEngine } from '@thedoctorweb_agency/qpanel-common/db/schema'
+import type { DbEngine } from '@thedoctorweb_agency/qpanel-common/db/schema'
 import type { SecretPurpose } from '@thedoctorweb_agency/qpanel-common/encryption/secretCipher'
-import { type Kysely, sql } from 'kysely'
+import { sql } from 'kysely'
 
 import type { RequestContext } from '../../context.mts'
 import { orNotFound, readId } from '../../input/id.mts'
-import { createSecret, deleteSecret, replaceSecret } from '../secret/store.mts'
+import { loadDbInstance } from '../dbInstance/resolvers.mts'
+import { storeNewPassword, updateWithPassword } from '../secret/store.mts'
 import {
   applyEngineRules,
   type DbAccountCreateInput,
   type DbAccountUpdateInput,
-  readDbAccountCreate,
-  readDbAccountUpdate
+  readCredentialCreate,
+  readCredentialUpdate
 } from './input.mts'
 import { type DbAccountView, toDbAccount } from './model.mts'
 
@@ -34,6 +35,26 @@ export async function listDbAccounts(
   return rows.map((row) => toDbAccount(row, instance.engine))
 }
 
+/** `Query.dbAccount`: one management account, answered as the instance's list answers it. */
+export async function getDbAccount(_parent: unknown, args: { id: string }, { db }: RequestContext): Promise<DbAccountView> {
+  const row = orNotFound(
+    await db
+      .selectFrom('dbAccount')
+      .innerJoin('dbInstance', 'dbInstance.id', 'dbAccount.idDbInstance')
+      .selectAll('dbAccount')
+      .select('dbInstance.engine')
+      .where('dbAccount.id', '=', readId(args.id))
+      .executeTakeFirst()
+  )
+
+  return toDbAccount(row, row.engine)
+}
+
+/** `DbAccount.instance`: the account's instance with its nodes in order (what a connection string needs), read only when the query asks for it. */
+export async function instanceOfAccount(account: { idDbInstance: string }, _args: unknown, { db }: RequestContext) {
+  return await loadDbInstance(db, account.idDbInstance)
+}
+
 /**
  * `Mutation.createDbAccount`. The instance must exist (`NOT_FOUND`: it is the parent, as `addClientNote`'s client), and its engine decides
  * which of `authDatabase` and `hostPattern` the account may have (`BAD_USER_INPUT`). A password is encrypted and stored with the account
@@ -45,14 +66,14 @@ export async function createDbAccount(
   { db, masterKeyRing }: RequestContext
 ): Promise<DbAccountView> {
   const idDbInstance = readId(args.input.idDbInstance)
-  const { values, password } = readDbAccountCreate(args.input)
+  const { values, password } = readCredentialCreate(args.input)
   const instance = orNotFound(
     await db.selectFrom('dbInstance').select('engine').where('id', '=', idDbInstance).executeTakeFirst()
   )
   const checked = applyEngineRules(instance.engine, values, true)
 
   const row = await db.transaction().execute(async (trx) => {
-    const idSecret = password === undefined ? null : await createSecret(trx, masterKeyRing, PASSWORD_PURPOSE, password)
+    const idSecret = await storeNewPassword(trx, masterKeyRing, PASSWORD_PURPOSE, password)
 
     return await trx
       .insertInto('dbAccount')
@@ -62,28 +83,6 @@ export async function createDbAccount(
   })
 
   return toDbAccount(row, instance.engine)
-}
-
-/**
- * What a password change does to the account's pointer, in the transaction that changes it: nothing for an absent password; for a
- * string, a new secret when the account has none (the pointer then names it) or the same row re-encrypted in place when it has one
- * (the pointer stays); for `null`, the pointer is cleared (the secret row is deleted after the account has stopped pointing at it).
- */
-async function pointerAfter(
-  trx: Kysely<Database>,
-  ring: RequestContext['masterKeyRing'],
-  idSecret: string | null,
-  password: string | null | undefined
-): Promise<{ idSecret?: string | null }> {
-  if (password === undefined) return {}
-
-  if (password === null) return idSecret === null ? {} : { idSecret: null }
-
-  if (idSecret === null) return { idSecret: await createSecret(trx, ring, PASSWORD_PURPOSE, password) }
-
-  await replaceSecret(trx, ring, { id: idSecret, purpose: PASSWORD_PURPOSE }, password)
-
-  return {}
 }
 
 /**
@@ -97,7 +96,7 @@ export async function updateDbAccount(
   { db, masterKeyRing }: RequestContext
 ): Promise<DbAccountView> {
   const id = readId(args.id)
-  const { values, password } = readDbAccountUpdate(args.input)
+  const { values, password } = readCredentialUpdate(args.input)
 
   return await db.transaction().execute(async (trx) => {
     const current = orNotFound(
@@ -109,15 +108,19 @@ export async function updateDbAccount(
         .executeTakeFirst()
     )
     const checked = applyEngineRules(current.engine, values, false)
-    const pointer = await pointerAfter(trx, masterKeyRing, current.idSecret, password)
-    const row = await trx
-      .updateTable('dbAccount')
-      .set({ ...checked, ...pointer, updatedAt: sql`now()` })
-      .where('id', '=', id)
-      .returningAll()
-      .executeTakeFirstOrThrow()
-
-    if (password === null && current.idSecret !== null) await deleteSecret(trx, current.idSecret)
+    const row = await updateWithPassword(
+      trx,
+      masterKeyRing,
+      { purpose: PASSWORD_PURPOSE, idSecret: current.idSecret },
+      password,
+      async (pointer) =>
+        await trx
+          .updateTable('dbAccount')
+          .set({ ...checked, ...pointer, updatedAt: sql`now()` })
+          .where('id', '=', id)
+          .returningAll()
+          .executeTakeFirstOrThrow()
+    )
 
     return toDbAccount(row, current.engine)
   })
@@ -133,6 +136,8 @@ export async function deleteDbAccount(_parent: unknown, args: { id: string }, { 
 }
 
 export const resolvers = {
+  Query: { dbAccount: getDbAccount },
   Mutation: { createDbAccount, updateDbAccount, deleteDbAccount },
-  DbInstance: { accounts: listDbAccounts }
+  DbInstance: { accounts: listDbAccounts },
+  DbAccount: { instance: instanceOfAccount }
 }
