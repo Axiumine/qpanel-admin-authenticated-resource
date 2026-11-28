@@ -18,6 +18,11 @@ project is the blueprint's `marketplace-dev-admin-authenticated-resource`; when 
 Every error that leaves the service is a code and its fixed message. `AppError` takes a code and nothing else, so no data can ride in a message. Never put
 `error.message`, a stack, a SQL fragment or a value in a response, a log line or a thrown message. `src/errors/report.mts` logs a name and a code, nothing more.
 
+⚠️ **Sentry gets no error text, and a process error is one line.** `logError` is the one report point. `src/errors/sentry.mts` starts Sentry (only with a `DSN`);
+`withholdText` drops exception messages, extra data and breadcrumbs before qpanel-common's scrubber, so a bare stored secret cannot leave. Uncaught errors belong to
+`watchUncaught`, installed first: one line with name and code, events flushed, exit 1. The SDK's rejection mode stays `'none'`, and Apollo keeps
+`stopOnTerminationSignals: false`.
+
 ⚠️ **Every request is authenticated before its body is read, and every Redis key comes from the keyspace.** `src/auth/` reads the access hash through
 qpanel-common's `readAccessSession`; a raw `access:<uuid>` key, or a key built by hand, is a bug (semgrep rule `qpanel-no-hand-built-redis-key`). One command,
 one key: no `DEL a b`, no `MULTI`, no Lua (CROSSSLOT on the cluster).
