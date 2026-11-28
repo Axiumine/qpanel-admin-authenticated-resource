@@ -33,7 +33,7 @@
     "@graphql-tools/schema": "^10.0.0",
     "@graphql-tools/utils": "^12.1.0",
     "@thedoctorweb_agency/qpanel-common": "^0.1.0",
-    "graphql": "^16.15.0",
+    "graphql": "^17.1.0",
     "graphql-depth-limit": "^1.1.0",
     "koa": "^3.3.0",
     "koa-bodyparser": "^4.4.1",
