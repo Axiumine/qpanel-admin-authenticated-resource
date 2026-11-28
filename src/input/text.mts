@@ -30,3 +30,11 @@ export function orInvalid<T>(value: T | null): T {
 
   return value
 }
+
+/** The longest free-text `notes` of a domain, a subdomain or a service (a client note's body has the same cap). */
+export const NOTES_MAX = 10_000
+
+/** What `read` makes of a value that was given, or `undefined` for an argument that is absent or `null` (no filter). */
+export function ifGiven<In, Out>(value: In | null | undefined, read: (value: In) => Out): Out | undefined {
+  return value === null || value === undefined ? undefined : read(value)
+}

@@ -16,4 +16,26 @@ export const BASE_TYPE_DEFS = /* GraphQL */ `
     ASC
     DESC
   }
+
+  """
+  Where a piece of infrastructure runs. A subdomain and, later, a database instance carry one.
+  """
+  enum Environment {
+    DEVELOPMENT
+    TESTING
+    STAGING
+    PRODUCTION
+  }
+
+  """
+  How often a priced item is invoiced. The price is the amount of each invoice: EUR 10 invoiced MONTHLY is 10 a month, and
+  ONE_OFF is invoiced once.
+  """
+  enum InvoiceFrequency {
+    MONTHLY
+    QUARTERLY
+    SEMIANNUAL
+    ANNUAL
+    ONE_OFF
+  }
 `

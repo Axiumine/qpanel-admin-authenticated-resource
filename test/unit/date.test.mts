@@ -1,0 +1,88 @@
+import { describe, expect, it } from 'vitest'
+
+import { daysUntil, readCalendarDate, utcDate, utcDateAfter } from '../../src/input/date.mts'
+
+describe('readCalendarDate', () => {
+  it.each([
+    ['an ordinary date', '2026-11-28'],
+    ['the first of the year', '2026-01-01'],
+    ['the last of the year', '2026-12-31'],
+    ['the 29th of February of a leap year', '2028-02-29'],
+    ['the 31st of a long month', '2026-07-31'],
+    ['the 30th of a short month', '2026-04-30'],
+    ['the 28th of February', '2026-02-28'],
+    ['the first year allowed', '1000-01-01'],
+    ['the last year', '9999-12-31']
+  ])('accepts %s', (_label, text) => {
+    expect(readCalendarDate(text)).toBe(text)
+  })
+
+  it.each([
+    ['the 29th of February of a common year', '2026-02-29'],
+    ['the 30th of February', '2026-02-30'],
+    ['the 31st of a short month', '2026-04-31'],
+    ['month 13', '2026-13-01'],
+    ['month 00', '2026-00-10'],
+    ['day 00', '2026-01-00'],
+    ['day 32', '2026-01-32'],
+    ['one digit for the month', '2026-1-05'],
+    ['one digit for the day', '2026-01-5'],
+    ['a year of three digits', '999-01-01'],
+    ['a year of five digits', '20266-01-01'],
+    ['year 0999, before the first allowed', '0999-01-01'],
+    ['year 0000, which PostgreSQL has not', '0000-01-01'],
+    ['a signed year', '+012026-01-01'],
+    ['a time after the date', '2026-01-01T00:00:00Z'],
+    ['a blank after the date', '2026-01-01 '],
+    ['a blank before the date', ' 2026-01-01'],
+    ['a line break after the date', '2026-01-01\n'],
+    ['slashes', '2026/01/01'],
+    ['the day first', '28-11-2026'],
+    ['words', 'tomorrow'],
+    ['nothing', '']
+  ])('refuses %s', (_label, text) => {
+    expect(readCalendarDate(text)).toBeNull()
+  })
+})
+
+describe('utcDate and utcDateAfter', () => {
+  it('is the UTC date of the instant, whatever the time of day', () => {
+    expect(utcDate(Date.UTC(2026, 10, 27, 0, 0, 0))).toBe('2026-11-27')
+    expect(utcDate(Date.UTC(2026, 10, 27, 12, 0, 0))).toBe('2026-11-27')
+    expect(utcDate(Date.UTC(2026, 10, 27, 23, 59, 59, 999))).toBe('2026-11-27')
+    expect(utcDate(Date.UTC(2026, 10, 28, 0, 0, 0))).toBe('2026-11-28')
+  })
+
+  it('adds whole days across a month, a year and a leap day', () => {
+    const noon = Date.UTC(2026, 10, 27, 12, 0, 0)
+
+    expect(utcDateAfter(noon, 0)).toBe('2026-11-27')
+    expect(utcDateAfter(noon, 1)).toBe('2026-11-28')
+    expect(utcDateAfter(noon, 4)).toBe('2026-12-01')
+    expect(utcDateAfter(noon, 35)).toBe('2027-01-01')
+    expect(utcDateAfter(noon, 3650)).toBe('2036-11-24')
+    expect(utcDateAfter(Date.UTC(2028, 1, 28, 23, 0, 0), 1)).toBe('2028-02-29')
+  })
+})
+
+describe('daysUntil', () => {
+  const now = Date.UTC(2026, 10, 27, 12, 0, 0)
+
+  it.each([
+    ['today', '2026-11-27', 0],
+    ['tomorrow', '2026-11-28', 1],
+    ['yesterday', '2026-11-26', -1],
+    ['thirty days ahead, into the next month', '2026-12-27', 30],
+    ['a year ahead', '2027-11-27', 365],
+    ['a leap year ahead', '2028-11-27', 731],
+    ['a year ago', '2025-11-27', -365]
+  ])('counts %s', (_label, date, days) => {
+    expect(daysUntil(date, now)).toBe(days)
+  })
+
+  it('counts from the UTC date, not from the hour', () => {
+    expect(daysUntil('2026-11-28', Date.UTC(2026, 10, 27, 0, 0, 0))).toBe(1)
+    expect(daysUntil('2026-11-28', Date.UTC(2026, 10, 27, 23, 59, 59))).toBe(1)
+    expect(daysUntil('2026-11-28', Date.UTC(2026, 10, 28, 0, 0, 0))).toBe(0)
+  })
+})

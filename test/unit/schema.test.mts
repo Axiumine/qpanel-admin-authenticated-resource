@@ -6,6 +6,7 @@ import { buildSchema } from '../../src/graphql/schema.mts'
 import { accountModule } from '../../src/modules/account/index.mts'
 import { CLIENT_FIELD_NAMES } from '../../src/modules/client/fields.mts'
 import { clientModule } from '../../src/modules/client/index.mts'
+import { domainModule } from '../../src/modules/domain/index.mts'
 import { registrarModule } from '../../src/modules/registrar/index.mts'
 import { sessionModule } from '../../src/modules/session/index.mts'
 import { graphql } from '../support/graphql.mts'
@@ -41,7 +42,10 @@ describe('buildSchema', () => {
       'deleteClient',
       'addClientNote',
       'updateClientNote',
-      'deleteClientNote'
+      'deleteClientNote',
+      'createDomain',
+      'updateDomain',
+      'deleteDomain'
     ])
   })
 
@@ -52,19 +56,22 @@ describe('buildSchema', () => {
     expect(result.errors?.map((error) => error.message)).toEqual(['Type Mutation must define one or more fields.'])
   })
 
-  it('registers the session, account, registrar and client modules', () => {
-    expect(MODULES).toEqual([sessionModule, accountModule, registrarModule, clientModule])
+  it('registers the session, account, registrar, client and domain modules', () => {
+    expect(MODULES).toEqual([sessionModule, accountModule, registrarModule, clientModule, domainModule])
     expect(sessionModule.name).toBe('session')
     expect(accountModule.name).toBe('account')
     expect(registrarModule.name).toBe('registrar')
     expect(clientModule.name).toBe('client')
+    expect(domainModule.name).toBe('domain')
     expect(Object.keys(buildSchema(MODULES).getQueryType()?.getFields() ?? {})).toEqual([
       'session',
       'me',
       'registrars',
       'registrar',
       'clients',
-      'client'
+      'client',
+      'domains',
+      'domain'
     ])
   })
 
@@ -110,7 +117,8 @@ describe('the registrar and client schema', () => {
       'archivedAt',
       'notes',
       'createdAt',
-      'updatedAt'
+      'updatedAt',
+      'domains'
     ])
     expect(fieldsOf('ClientInput')).toEqual(['legalName', ...CLIENT_FIELD_NAMES])
     expect(fieldsOf('ClientUpdateInput')).toEqual(['legalName', ...CLIENT_FIELD_NAMES])
@@ -167,5 +175,111 @@ describe('the registrar and client schema', () => {
     expect(values('SortDirection')).toEqual(['ASC', 'DESC'])
     expect(values('RegistrarSortField')).toEqual(['NAME', 'CREATED_AT', 'UPDATED_AT'])
     expect(values('ClientSortField')).toEqual(['LEGAL_NAME', 'TRADING_NAME', 'CITY', 'CREATED_AT', 'UPDATED_AT'])
+  })
+})
+
+describe('the domain schema', () => {
+  const schema = buildSchema(MODULES)
+  const typesOf = (name: string) =>
+    Object.fromEntries(
+      Object.entries(
+        (schema.getType(name) as { getFields(): Record<string, { type: { toString(): string } }> }).getFields()
+      ).map(([field, definition]) => [field, definition.type.toString()])
+    )
+  const values = (name: string) =>
+    (schema.getType(name) as unknown as { getValues(): { name: string; value: unknown }[] }).getValues()
+
+  it('answers the names, the dates, the days left and the billing columns of a domain', () => {
+    expect(typesOf('Domain')).toEqual({
+      id: 'ID!',
+      name: 'String!',
+      unicodeName: 'String!',
+      idRegistrar: 'ID!',
+      registrarName: 'String!',
+      idClient: 'ID!',
+      clientName: 'String!',
+      expiresOn: 'String!',
+      daysToExpiry: 'Int!',
+      priceCents: 'Int!',
+      invoiceFrequency: 'InvoiceFrequency!',
+      paymentTermsDays: 'Int!',
+      autoRenew: 'Boolean!',
+      notes: 'String',
+      createdAt: 'String!',
+      updatedAt: 'String!'
+    })
+    expect(typesOf('DomainPage')).toEqual({ items: '[Domain!]!', total: 'Int!' })
+    expect(typesOf('DomainSort')).toEqual({ field: 'DomainSortField!', direction: 'SortDirection!' })
+  })
+
+  it('requires on create the five columns with no default, and nothing on update', () => {
+    expect(typesOf('DomainInput')).toEqual({
+      name: 'String!',
+      idRegistrar: 'ID!',
+      idClient: 'ID!',
+      expiresOn: 'String!',
+      priceCents: 'Int!',
+      invoiceFrequency: 'InvoiceFrequency',
+      paymentTermsDays: 'Int',
+      autoRenew: 'Boolean',
+      notes: 'String'
+    })
+    expect(typesOf('DomainUpdateInput')).toEqual({
+      name: 'String',
+      idRegistrar: 'ID',
+      idClient: 'ID',
+      expiresOn: 'String',
+      priceCents: 'Int',
+      invoiceFrequency: 'InvoiceFrequency',
+      paymentTermsDays: 'Int',
+      autoRenew: 'Boolean',
+      notes: 'String'
+    })
+  })
+
+  it('gives the list the arguments of every list and the three filters', () => {
+    const args = Object.fromEntries(
+      (schema.getQueryType()?.getFields()['domains']?.args ?? []).map((argument) => [
+        argument.name,
+        { type: argument.type.toString(), default: argument.defaultValue as unknown }
+      ])
+    )
+
+    expect(args).toEqual({
+      search: { type: 'String', default: undefined },
+      sort: { type: 'DomainSort', default: undefined },
+      limit: { type: 'Int', default: 25 },
+      offset: { type: 'Int', default: 0 },
+      idClient: { type: 'ID', default: undefined },
+      idRegistrar: { type: 'ID', default: undefined },
+      expiringWithinDays: { type: 'Int', default: undefined }
+    })
+    expect(values('DomainSortField').map((value) => value.name)).toEqual([
+      'NAME',
+      'EXPIRES_ON',
+      'PRICE_CENTS',
+      'CREATED_AT',
+      'UPDATED_AT'
+    ])
+  })
+
+  it('adds the domains a client holds to Client', () => {
+    expect(typesOf('Client')['domains']).toBe('[Domain!]!')
+  })
+
+  it('shows the database enums in upper case and stores them as the database spells them', () => {
+    expect(values('Environment').map((value) => [value.name, value.value])).toEqual([
+      ['DEVELOPMENT', 'development'],
+      ['TESTING', 'testing'],
+      ['STAGING', 'staging'],
+      ['PRODUCTION', 'production']
+    ])
+    expect(values('InvoiceFrequency').map((value) => [value.name, value.value])).toEqual([
+      ['MONTHLY', 'monthly'],
+      ['QUARTERLY', 'quarterly'],
+      ['SEMIANNUAL', 'semiannual'],
+      ['ANNUAL', 'annual'],
+      ['ONE_OFF', 'one_off']
+    ])
   })
 })

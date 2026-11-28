@@ -40,6 +40,18 @@ a direction or a SQL fragment from input.
 ⚠️ **PostgreSQL errors are read in one place, `classifyError`, by SQLSTATE.** `ON DELETE RESTRICT` raises `23001`, not `23503`; both are `CONFLICT`. A resolver lets the
 statement run and never inspects a driver error. A new constraint a client can break (a unique name, a check) is a validation in the module first, and the SQLSTATE map is the net.
 
+⚠️ **`domainToASCII` is the URL host parser, not a validator.** Handed `a%41.com` it answers `aa.com`, `a\u00adb.com` becomes `ab.com`, and `a/b.com` becomes `a`. `src/input/dns.mts` therefore checks the
+characters first (`TYPED`: letters, digits, marks, `.`, `-`) and the A-label rules after; never call it on text that did not pass. Its result for an unconvertible text is `''`, and a name made of one label is
+refused by the label count, not by an empty-string test (such a test would be an equivalent mutant).
+
+⚠️ **GraphQL enums are upper case, the database's are lower case, and `ENUM_RESOLVERS` (`src/graphql/enums.mts`) is the bridge.** A resolver reads and answers `'one_off'`; GraphQL shows `ONE_OFF`. A value a database enum
+gains is added to the SDL in `base.mts` in the same change (qpanel-common's lists are the source of the mapping, the SDL the source of the schema).
+
+⚠️ **"Today" is `utcDate(ctx.now())`.** A domain's `expiresOn` is text and stays text; the expiry filter and `daysToExpiry` compute from the injected clock, never `current_date` and never `new Date()` without an argument.
+
+⚠️ **An id inside an input or a filter is `readReferenceId` (`BAD_USER_INPUT`); the id an operation is about is `readId` (`NOT_FOUND`).** A reference to a row that does not exist is `BAD_USER_INPUT` too: a foreign key
+violation would classify as `CONFLICT`, which the SPA reads as "still in use".
+
 ⚠️ **`BODY_LIMIT` is 256 KB because a registrar's icon travels as base64 in the JSON** (128 KB of file is about 171 KB of text). Lowering it breaks the icon upload; the icon's own
 128 KB cap and its magic-byte check (`src/modules/registrar/icon.mts`) are what bound it. SVG is never accepted.
 

@@ -5,7 +5,7 @@ authenticated GraphQL endpoint, plus a health endpoint. Port **4143**. Koa 3 + A
 `@thedoctorweb_agency/qpanel-common`) and the Redis cluster. One tier, one admin, no roles (ADR-004, ADR-008).
 
 > **Status:** the wiring, the auth middleware, the error model, the health endpoint, the account operations (`session`, `me`, `changePassword`,
-> `requestEmailChange`) and the registrar and client modules (below) are in. Domains, datacenters, secrets and statistics do not exist yet. The
+> `requestEmailChange`) and the registrar, client and domain modules (below) are in. Datacenters, secrets and statistics do not exist yet. The
 > authorization service (4142) mints the tokens; this service only reads them.
 
 | Endpoint | What |
@@ -32,10 +32,11 @@ src/
   health/health.mts      checkHealth and the /health middleware
   http/graphqlRoute.mts  POST-only route: method check, auth, JSON body, Apollo, and buildContext
   http/client.mts        who is calling (`ctx.ip` and the `User-Agent`), as the audit trail keeps them
-  graphql/               GraphQLModule, the base root types (and the `SortDirection` enum every list shares), buildSchema, MODULES (the registry)
-  input/                 what every module reads its arguments with: text (trim, blank is null, caps, no NUL), ids (a UUID or NOT_FOUND), IBAN
+  graphql/               GraphQLModule, the base root types and the enums every module shares (`SortDirection`, `Environment`, `InvoiceFrequency`), buildSchema, MODULES (the registry)
+  input/                 what every module reads its arguments with: text (trim, blank is null, caps, no NUL), ids (a UUID or NOT_FOUND / BAD_USER_INPUT), IBAN,
+                         DNS names (IDN, FQDN), calendar dates and the clock's dates, billing (price, payment terms)
   lists/                 what every list shares: paging (limit 1-100, offset), the escaped ILIKE pattern, the `sort` argument
-  modules/<domain>/      one folder per domain: typeDefs.mts, resolvers.mts, index.mts   (today: session, account, registrar, client)
+  modules/<domain>/      one folder per domain: typeDefs.mts, resolvers.mts, index.mts   (today: session, account, registrar, client, domain)
 test/
   unit/                  the whole Koa + Apollo stack over small fakes of Redis and PostgreSQL, on an ephemeral port
   integration/           the real service against `qpanel_test` and the Redis cluster
@@ -100,6 +101,7 @@ Authentication runs before the body is read. A Redis failure is a 500 `INTERNAL_
 | `requestEmailChange(newEmail, currentPassword)` | `account` | below; answers `true` |
 | `registrars`, `registrar`, `createRegistrar`, `updateRegistrar`, `deleteRegistrar` | `registrar` | [Registrars and clients](#registrars-and-clients) |
 | `clients`, `client`, `createClient`, `updateClient`, `archiveClient`, `unarchiveClient`, `deleteClient`, `addClientNote`, `updateClientNote`, `deleteClientNote` | `client` | [Registrars and clients](#registrars-and-clients) |
+| `domains`, `domain`, `createDomain`, `updateDomain`, `deleteDomain`, `Client.domains` | `domain` | [Domains](#domains) |
 
 ### `changePassword`
 
@@ -195,6 +197,36 @@ not exist is `NOT_FOUND` without a race.
 (unique: the registrar name is taken), `23503` and `23001` (a row still referenced: PostgreSQL raises `23001` for `ON DELETE RESTRICT`, which is what `domain.id_registrar` and
 `domain.id_client` use) are `CONFLICT`; `23514` (check) and `22001` (too long) are `BAD_USER_INPUT`. The modules validate first, so these only fire for what their own rules let
 through. A resolver never looks at a driver error, and none of its text reaches the client or the log.
+
+## Domains
+
+The same rules as the registrars and clients above (session, no audit row, lists, patches, trimmed text, the error codes). The SDL: `src/modules/domain/typeDefs.mts`, and the shared enums
+`Environment` and `InvoiceFrequency` in `src/graphql/base.mts`.
+
+**Names.** `createDomain` and `updateDomain` take a U-label or an A-label (`müller.de`, `xn--mller-kva.de`). `src/input/dns.mts` stores the **A-label, lower case** (the column is `citext` with a lower-case
+`CHECK`) and the answer carries both: `name` (A-label) and `unicodeName`. What is refused as `BAD_USER_INPUT`: fewer than two labels; a label that is empty, over 63 characters, starts or ends with a hyphen
+or holds anything but letters, digits and hyphens (an underscore, a `*`); an `xn--` label that is not punycode; a name over 253 characters; a last label that is all digits (which also keeps `1.2.3.4` and `127.1`
+out); any character that is not a letter, a digit, a combining mark, `.` or `-`. One final dot is accepted and dropped. ⚠️ The check on the characters runs **before** `domainToASCII`, which is the URL host parser:
+left alone it would decode `%41`, drop a soft hyphen and cut `a/b.com` to `a`. A duplicate name, in any case and either form, is the unique violation: `CONFLICT`.
+
+**Fields.** `idRegistrar` and `idClient` (UUIDs of rows that must exist, else `BAD_USER_INPUT`; the client must **not be archived** on create, and on an update only when the domain moves to it: a domain of an
+archived client stays editable, and an update that names the holder it already has is not a move). `expiresOn` is a real calendar date `YYYY-MM-DD` from year 1000, kept as text end to end (qpanel-common types
+a `date` column as `string`; it never becomes a `Date` that a time zone could shift). `priceCents` is the amount of **each invoice** in euro cents, at least 0; `invoiceFrequency` (`MONTHLY`, `QUARTERLY`,
+`SEMIANNUAL`, `ANNUAL`, `ONE_OFF`; default `ANNUAL`); `paymentTermsDays` 0 to 365 (default 30); `autoRenew` (default false); `notes` (at most 10000, blank is `null`). EUR is the only currency (ADR-019): there is
+no `currency`. A field the column requires takes no `null` (`BAD_USER_INPUT`), `notes` apart; a field left out of an update stays as it is.
+
+**Enums.** GraphQL shows the database enums in upper case (`ONE_OFF`, `STAGING`); resolvers read and answer what the database stores (`one_off`, `staging`). `src/graphql/enums.mts` builds the mapping from
+qpanel-common's `ENVIRONMENTS` and `INVOICE_FREQUENCIES`, and the SDL in `base.mts` lists the same values: the schema refuses a mapping the SDL lacks, and a test compares both.
+
+**Reading.** Every `Domain` carries `registrarName` and `clientName` (a join, so a list needs no second query) and `daysToExpiry`: whole days from today to `expiresOn`, negative once it has expired. ⚠️ **Today
+is the UTC date of the injected clock** (`ctx.now()`): no `current_date` in SQL and no global clock in a resolver (`src/input/date.mts`). `domains(...)` takes the arguments of every list and three filters:
+`idClient`, `idRegistrar` and `expiringWithinDays` (0 to 3650): `expires_on <= today + n`, **the domains that have already expired included**. A list with `expiringWithinDays` and no `sort` is ordered
+`EXPIRES_ON ASC` (the soonest first); otherwise the default is `NAME ASC`. Sort fields: `NAME`, `EXPIRES_ON`, `PRICE_CENTS`, `CREATED_AT`, `UPDATED_AT`. `search` matches the A-label name; a search text with a
+non-ASCII character is converted first when it converts (`müller.de` finds `xn--mller-kva.de`; `müller` finds the label `xn--mller-kva`, which is as far as punycode lets a partial match go). `client(id)`
+gains `domains`: the holder's domains by name, a field resolver, read only when asked for.
+
+`deleteDomain` deletes the domain and, by `ON DELETE CASCADE`, its subdomains, their services and their database links: the SPA confirms first. A registrar or a client that a domain still names cannot be deleted
+(`CONFLICT`, Phase 6).
 
 ## Errors
 
@@ -361,3 +393,7 @@ Not implemented. The pieces it needs are already in place, so adding it is a mod
   constraint is case-sensitive, so `OVH` and `ovh` can both exist); every `Registrar` carries its whole icon (`iconDataUrl`, up to 128 KB), lists included, which is fine for the
   handful of registrars an agency has; the pairs `total` and `items` are two statements, not one snapshot. `src/lists/` and `src/input/` are meant to be reused by the next
   domains (domains, datacenters, database instances), whose lists take the same arguments.
+- Domains (Phase 7): the brief's `annualFeeCents` and `currency` are `priceCents` and nothing, as migration `001800` (ADR-019) has them; `invoiceFrequency` and `paymentTermsDays` are new. A `Domain` also answers
+  `registrarName` and `clientName`, which the brief does not list: a domain list needs both and a page of at most 100 cannot resolve them from the registrar and client lists. A reference to a registrar or a client
+  that does not exist is `BAD_USER_INPUT` (the foreign key would say `CONFLICT`, which the SPA reads as "still in use"). The same reading of an id that is not a UUID: an id **in an input or a filter** is
+  `BAD_USER_INPUT`, the id an operation is **about** is `NOT_FOUND`.

@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest'
 
 import { AppError } from '../../src/errors/appError.mts'
-import { orNotFound, readId } from '../../src/input/id.mts'
-import { orInvalid, readOptionalText, readRequiredText } from '../../src/input/text.mts'
+import { orNotFound, readId, readReferenceId } from '../../src/input/id.mts'
+import { ifGiven, orInvalid, readOptionalText, readRequiredText } from '../../src/input/text.mts'
 
 const BAD_USER_INPUT = expect.objectContaining({ code: 'BAD_USER_INPUT' }) as unknown
 const NOT_FOUND = expect.objectContaining({ code: 'NOT_FOUND' }) as unknown
@@ -125,5 +125,39 @@ describe('orNotFound', () => {
 
   it('throws NOT_FOUND for undefined', () => {
     expect(() => orNotFound(undefined)).toThrow(NOT_FOUND)
+  })
+})
+
+describe('readReferenceId', () => {
+  it('answers a UUID as it is, in either case', () => {
+    expect(readReferenceId('0190aaaa-bbbb-7ccc-8ddd-eeeeffff0000')).toBe('0190aaaa-bbbb-7ccc-8ddd-eeeeffff0000')
+    expect(readReferenceId('0190AAAA-BBBB-7CCC-8DDD-EEEEFFFF0000')).toBe('0190AAAA-BBBB-7CCC-8DDD-EEEEFFFF0000')
+  })
+
+  it.each([
+    ['nothing', ''],
+    ['text', 'not-an-id'],
+    ['a prefix', 'x0190aaaa-bbbb-7ccc-8ddd-eeeeffff0000'],
+    ['a suffix', '0190aaaa-bbbb-7ccc-8ddd-eeeeffff0000x'],
+    ['no hyphens', '0190aaaabbbb7ccc8dddeeeeffff0000']
+  ])('answers BAD_USER_INPUT for %s: the mistake is in the input, not in a lookup', (_label, id) => {
+    expect(() => readReferenceId(id)).toThrow(BAD_USER_INPUT)
+  })
+})
+
+describe('ifGiven', () => {
+  it('reads a value that was given, a falsy one included', () => {
+    expect(ifGiven(3, (value) => value + 1)).toBe(4)
+    expect(ifGiven(0, (value) => value + 1)).toBe(1)
+    expect(ifGiven('', (value) => `${value}!`)).toBe('!')
+  })
+
+  it('answers undefined for null and undefined, without reading', () => {
+    const read = (): never => {
+      throw new Error('read')
+    }
+
+    expect(ifGiven(null, read)).toBeUndefined()
+    expect(ifGiven(undefined, read)).toBeUndefined()
   })
 })

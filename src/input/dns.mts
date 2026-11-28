@@ -1,0 +1,86 @@
+import { domainToASCII, domainToUnicode } from 'node:url'
+
+/** The longest name, a domain's or a subdomain's whole FQDN, in the A-label form without the final dot (RFC 1035). */
+export const FQDN_MAX = 253
+
+/**
+ * What a person may type: letters, digits and combining marks of any script, the dot and the hyphen. Anything else is refused
+ * before the conversion, because `domainToASCII` (the WHATWG URL host parser) would otherwise quietly rewrite it: `%41` becomes
+ * `A`, a soft hyphen disappears, `/` and `?` cut the name short.
+ */
+const TYPED = /^[\p{L}\p{N}\p{M}.-]+$/u
+
+/** A label of the A-label form: 1 to 63 octets of lower-case letters, digits and hyphens, never a hyphen at either end. */
+const LABEL = /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/u
+
+const ALL_DIGITS = /^\d+$/u
+
+/**
+ * A label that may be stored. A label that starts with `xn--` must also be punycode that decodes to something else (what
+ * `domainToUnicode` does with a label it cannot decode is to answer it unchanged).
+ */
+function isLabel(label: string): boolean {
+  return LABEL.test(label) && (!label.startsWith('xn--') || domainToUnicode(label) !== label)
+}
+
+/**
+ * The A-label form of a domain name a person typed (a U-label such as `müller.de` or an A-label), or `null` when it is not a name
+ * qPanel stores: at least two labels, each one a valid label, no longer than 253 octets, the last label not all digits (which
+ * also keeps an IP address, `127.1` included, out). One final dot is accepted and dropped. The caller trims the text and caps its
+ * length first.
+ */
+export function normalizeDomainName(raw: string): string | null {
+  if (!TYPED.test(raw)) return null
+
+  const ascii = domainToASCII(raw)
+  const name = ascii.endsWith('.') ? ascii.slice(0, -1) : ascii
+  const labels = name.split('.')
+
+  return name.length <= FQDN_MAX &&
+    labels.length >= 2 &&
+    labels.every(isLabel) &&
+    !ALL_DIGITS.test(name.slice(name.lastIndexOf('.') + 1))
+    ? name
+    : null
+}
+
+/**
+ * The label of a subdomain (`staging`, `api.staging`, or an IDN such as `müller`) in the A-label form, or `null` when it is not
+ * one: every label valid, lower case, and the FQDN it makes with `domainName` (an A-label already) at most 253 octets. The
+ * conversion runs on the whole FQDN, as the brief says, and takes the label back: a lone numeric label such as `1` would be
+ * read as an IP address, which a name that ends in a domain never is.
+ */
+export function normalizeSubdomainLabel(raw: string, domainName: string): string | null {
+  if (!TYPED.test(raw)) return null
+
+  const fqdn = domainToASCII(`${raw}.${domainName}`)
+  const label = fqdn.slice(0, -(domainName.length + 1))
+
+  return fqdn.length <= FQDN_MAX && label.split('.').every(isLabel) ? label : null
+}
+
+/** The FQDN of a subdomain: its label and its domain's name, both in the A-label form. */
+export function toFqdn(label: string, domainName: string): string {
+  return `${label}.${domainName}`
+}
+
+/** What a person reads: the U-label form of a name stored as A-labels. */
+export function toUnicodeName(name: string): string {
+  return domainToUnicode(name)
+}
+
+const NON_ASCII = /[^\u0000-\u007f]/u
+
+/**
+ * The text of a domain search as it is matched against the A-labels the table stores. A text with a non-ASCII character is
+ * converted with `domainToASCII` when that works (`müller` finds `xn--mller-kva.de`); otherwise, and for plain ASCII, it is
+ * what was typed. Only what could be part of a name is converted: the host parser would cut `müller/x` at the slash.
+ */
+export function toAsciiSearch(raw: string): string {
+  if (!NON_ASCII.test(raw)) return raw
+
+  const term = raw.trim()
+  const ascii = TYPED.test(term) ? domainToASCII(term) : ''
+
+  return ascii === '' ? raw : ascii
+}
