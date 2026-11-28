@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 
-import { daysUntil, readCalendarDate, utcDate, utcDateAfter } from '../../src/input/date.mts'
+import { daysUntil, endOfUtcDate, readCalendarDate, startOfUtcDate, utcDate, utcDateAfter } from '../../src/input/date.mts'
 
 describe('readCalendarDate', () => {
   it.each([
@@ -89,5 +89,23 @@ describe('daysUntil', () => {
     expect(daysUntil('2026-11-28', Date.UTC(2026, 10, 27, 0, 0, 0))).toBe(1)
     expect(daysUntil('2026-11-28', Date.UTC(2026, 10, 27, 23, 59, 59))).toBe(1)
     expect(daysUntil('2026-11-28', Date.UTC(2026, 10, 28, 0, 0, 0))).toBe(0)
+  })
+})
+
+describe('startOfUtcDate and endOfUtcDate', () => {
+  it('starts a day at midnight UTC and ends it where the next one starts, whatever the time zone of the process', () => {
+    expect(startOfUtcDate('2026-11-28')).toStrictEqual(new Date('2026-11-28T00:00:00.000Z'))
+    expect(endOfUtcDate('2026-11-28')).toStrictEqual(new Date('2026-11-29T00:00:00.000Z'))
+  })
+
+  it('crosses the end of a month, of a year and of February', () => {
+    expect(endOfUtcDate('2026-11-30')).toStrictEqual(new Date('2026-12-01T00:00:00.000Z'))
+    expect(endOfUtcDate('2026-12-31')).toStrictEqual(new Date('2027-01-01T00:00:00.000Z'))
+    expect(endOfUtcDate('2028-02-28')).toStrictEqual(new Date('2028-02-29T00:00:00.000Z'))
+    expect(endOfUtcDate('2026-02-28')).toStrictEqual(new Date('2026-03-01T00:00:00.000Z'))
+  })
+
+  it('is a whole day from one to the other', () => {
+    expect(endOfUtcDate('2026-03-29').getTime() - startOfUtcDate('2026-03-29').getTime()).toBe(86_400_000)
   })
 })

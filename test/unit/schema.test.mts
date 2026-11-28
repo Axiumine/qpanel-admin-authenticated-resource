@@ -5,6 +5,7 @@ import { MODULES } from '../../src/graphql/modules.mts'
 import { buildSchema } from '../../src/graphql/schema.mts'
 import { accountModule } from '../../src/modules/account/index.mts'
 import { appDatabaseModule } from '../../src/modules/appDatabase/index.mts'
+import { auditModule } from '../../src/modules/audit/index.mts'
 import { CLIENT_FIELD_NAMES } from '../../src/modules/client/fields.mts'
 import { clientModule } from '../../src/modules/client/index.mts'
 import { datacenterModule } from '../../src/modules/datacenter/index.mts'
@@ -87,7 +88,7 @@ describe('buildSchema', () => {
     expect(result.errors?.map((error) => error.message)).toEqual(['Type Mutation must define one or more fields.'])
   })
 
-  it('registers the session, account, registrar, client, domain, subdomain, service, datacenter, database instance, management account, application database and secret modules', () => {
+  it('registers the session, account, registrar, client, domain, subdomain, service, datacenter, database instance, management account, application database, secret and audit modules', () => {
     expect(MODULES).toEqual([
       sessionModule,
       accountModule,
@@ -100,7 +101,8 @@ describe('buildSchema', () => {
       dbInstanceModule,
       dbAccountModule,
       appDatabaseModule,
-      secretModule
+      secretModule,
+      auditModule
     ])
     expect(sessionModule.name).toBe('session')
     expect(accountModule.name).toBe('account')
@@ -114,6 +116,7 @@ describe('buildSchema', () => {
     expect(dbAccountModule.name).toBe('dbAccount')
     expect(appDatabaseModule.name).toBe('appDatabase')
     expect(secretModule.name).toBe('secret')
+    expect(auditModule.name).toBe('audit')
     expect(Object.keys(buildSchema(MODULES).getQueryType()?.getFields() ?? {})).toEqual([
       'session',
       'me',
@@ -128,7 +131,9 @@ describe('buildSchema', () => {
       'dbInstances',
       'dbInstance',
       'dbAccount',
-      'appDatabaseUser'
+      'appDatabaseUser',
+      'auditEvents',
+      'auditActions'
     ])
   })
 
@@ -743,5 +748,53 @@ describe('the application database schema', () => {
     expect(signature('deleteAppDatabaseUser')).toBe('id: ID! -> Boolean!')
     expect(signature('linkSubdomainDatabaseUser')).toBe('idSubdomain: ID!, idAppDatabaseUser: ID! -> Boolean!')
     expect(signature('unlinkSubdomainDatabaseUser')).toBe('idSubdomain: ID!, idAppDatabaseUser: ID! -> Boolean!')
+  })
+})
+
+describe('the audit log schema', () => {
+  const schema = buildSchema(MODULES)
+  const typesOf = (name: string) =>
+    Object.fromEntries(
+      Object.entries(
+        (schema.getType(name) as { getFields(): Record<string, { type: { toString(): string } }> }).getFields()
+      ).map(([field, definition]) => [field, definition.type.toString()])
+    )
+
+  it('answers a row with the detail as an object, and a page with the total', () => {
+    expect(typesOf('AuditEvent')).toEqual({
+      id: 'ID!',
+      occurredAt: 'String!',
+      action: 'String!',
+      entityType: 'String',
+      entityId: 'String',
+      ip: 'String',
+      userAgent: 'String',
+      detail: 'JSONObject!'
+    })
+    expect(typesOf('AuditEventPage')).toEqual({ items: '[AuditEvent!]!', total: 'Int!' })
+  })
+
+  it('filters by action, entity, and a range of days, every one of them optional', () => {
+    expect(typesOf('AuditEventFilter')).toEqual({
+      actions: '[String!]',
+      entityType: 'String',
+      entityId: 'String',
+      from: 'String',
+      to: 'String'
+    })
+  })
+
+  it('is read only: two queries, a limit of 50 by default, and no mutation', () => {
+    const queries = schema.getQueryType()?.getFields() ?? {}
+
+    expect(queries['auditEvents']?.type.toString()).toBe('AuditEventPage!')
+    expect(
+      queries['auditEvents']?.args.map(
+        (argument) => `${argument.name}: ${argument.type.toString()} = ${String(argument.defaultValue)}`
+      )
+    ).toEqual(['filter: AuditEventFilter = undefined', 'limit: Int = 50', 'offset: Int = 0'])
+    expect(queries['auditActions']?.type.toString()).toBe('[String!]!')
+    expect(queries['auditActions']?.args).toEqual([])
+    expect(Object.keys(schema.getMutationType()?.getFields() ?? {}).filter((name) => /audit/iu.test(name))).toEqual([])
   })
 })

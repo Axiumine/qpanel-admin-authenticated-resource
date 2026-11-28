@@ -11,6 +11,13 @@ describe('readPaging', () => {
     expect(readPaging({ limit: null, offset: null })).toEqual({ limit: 25, offset: 0 })
   })
 
+  it('is the default a list names when the limit is absent or null, and never when one is given', () => {
+    expect(readPaging({}, 50)).toEqual({ limit: 50, offset: 0 })
+    expect(readPaging({ limit: null, offset: 3 }, 50)).toEqual({ limit: 50, offset: 3 })
+    expect(readPaging({ limit: 10 }, 50)).toEqual({ limit: 10, offset: 0 })
+    expect(() => readPaging({ limit: 101 }, 50)).toThrow(BAD_USER_INPUT)
+  })
+
   it.each([
     [{ limit: 1, offset: 0 }],
     [{ limit: 30, offset: 7 }],

@@ -26,10 +26,11 @@ export interface Page<T> {
 
 /**
  * The page asked for. GraphQL's `Int` already guarantees a 32-bit integer and the schema gives the defaults, so what is left to
- * refuse is a limit outside 1 to 100 and a negative offset: `BAD_USER_INPUT` (an explicit `null` is the default).
+ * refuse is a limit outside 1 to 100 and a negative offset: `BAD_USER_INPUT` (an explicit `null` is the default, which a list whose
+ * schema default is not 25 passes as `defaultLimit`).
  */
-export function readPaging(args: PagingArgs): Paging {
-  const limit = args.limit ?? DEFAULT_LIMIT
+export function readPaging(args: PagingArgs, defaultLimit = DEFAULT_LIMIT): Paging {
+  const limit = args.limit ?? defaultLimit
   const offset = args.offset ?? 0
 
   if (limit < 1 || limit > MAX_LIMIT || offset < 0) throw new AppError('BAD_USER_INPUT')

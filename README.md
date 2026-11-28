@@ -5,7 +5,7 @@ authenticated GraphQL endpoint, plus a health endpoint. Port **4143**. Koa 3 + A
 `@thedoctorweb_agency/qpanel-common`) and the Redis cluster. One tier, one admin, no roles (ADR-004, ADR-008).
 
 > **Status:** the wiring, the auth middleware, the error model, the health endpoint, the account operations (`session`, `me`, `changePassword`,
-> `requestEmailChange`) and the registrar, client, domain, subdomain, service, datacenter, database instance, management account, application database and secret modules (below) are in, `revealSecret` included. Statistics do not exist yet. The
+> `requestEmailChange`) and the registrar, client, domain, subdomain, service, datacenter, database instance, management account, application database, secret and audit log modules (below) are in, `revealSecret` included. Statistics do not exist yet. The
 > authorization service (4142) mints the tokens; this service only reads them.
 
 | Endpoint | What |
@@ -36,7 +36,7 @@ src/
   input/                 what every module reads its arguments with: text (trim, blank is null, caps, no NUL), ids (a UUID or NOT_FOUND / BAD_USER_INPUT), IBAN,
                          DNS names (IDN, FQDN), calendar dates and the clock's dates, billing (price, payment terms)
   lists/                 what every list shares: paging (limit 1-100, offset), the escaped ILIKE pattern, the `sort` argument
-  modules/<domain>/      one folder per domain: typeDefs.mts, resolvers.mts, index.mts   (today: session, account, registrar, client, domain, subdomain, service, datacenter, dbInstance, dbAccount, appDatabase, secret)
+  modules/<domain>/      one folder per domain: typeDefs.mts, resolvers.mts, index.mts   (today: session, account, registrar, client, domain, subdomain, service, datacenter, dbInstance, dbAccount, appDatabase, secret, audit)
 test/
   unit/                  the whole Koa + Apollo stack over small fakes of Redis and PostgreSQL, on an ephemeral port
   integration/           the real service against `qpanel_test` and the Redis cluster
@@ -109,6 +109,7 @@ Authentication runs before the body is read. A Redis failure is a 500 `INTERNAL_
 | `dbAccount`, `createDbAccount`, `updateDbAccount`, `deleteDbAccount`, `DbAccount.instance` | `dbAccount` | [Datacenters, database instances and accounts](#datacenters-database-instances-and-accounts) |
 | `appDatabaseUser`, `createAppDatabase`, `updateAppDatabase`, `deleteAppDatabase`, `createAppDatabaseUser`, `updateAppDatabaseUser`, `deleteAppDatabaseUser`, `linkSubdomainDatabaseUser`, `unlinkSubdomainDatabaseUser`, `AppDatabase.users`, `AppDatabase.instance`, `AppDatabaseUser.appDatabase`, `AppDatabaseUser.subdomains`, `Subdomain.databaseUsers` | `appDatabase` | [Application databases, their users and the connection data](#application-databases-their-users-and-the-connection-data) |
 | `revealSecret(id)` | `secret` | [Secrets and `revealSecret`](#secrets-and-revealsecret) |
+| `auditEvents`, `auditActions` | `audit` | [Audit trail](#audit-trail) |
 
 ### `changePassword`
 
@@ -367,6 +368,18 @@ password, a hash or a token in `detail`.** A rate-limited request writes no row,
 | `email_change_refused` | `requestEmailChange`, for a wrong current password | `admin` / `1` | `{ reason: 'wrong_password' }` |
 | `secret_revealed` | `revealSecret`, after the decryption and before the plaintext is answered | `secret` / the secret's id | `{}` (never the value) |
 
+**Reading it** (`src/modules/audit/`, reads only; `src/audit/writeAuditEvent.mts` stays the one writer here). Reading the log writes no row, and no operation changes it (the app role could not).
+
+- `auditEvents(filter, limit = 50, offset = 0): AuditEventPage!` answers `{ items, total }`, **newest first by `id`** (the identity column is insertion order and the primary key, so no index is needed and no two rows tie). `limit` is 1 to 100
+  and `offset` at least 0, else `BAD_USER_INPUT`; an explicit `null` limit is 50. The count and the page are two statements.
+- `AuditEventFilter { actions, entityType, entityId, from, to }`, every field optional and a blank text as absent as `null`. `actions` are names from `auditActions`, spelled exactly (`BAD_USER_INPUT` for any other; an empty list is every action;
+  a repeated name counts once). `entityType` (up to 64 characters) and `entityId` (up to 128) match **exactly**, trimmed: no wildcard, no `ILIKE`. `from` and `to` are `YYYY-MM-DD` calendar dates in **UTC**, both days included:
+  the rows from midnight UTC of `from` to before midnight UTC of the day after `to` (both sent as parameters of type `Date`, so a time zone cannot move them). `from` after `to` is `BAD_USER_INPUT`. Every condition is a parameter.
+- `AuditEvent { id occurredAt action entityType entityId ip userAgent detail }`: `id` is the identity as text, `occurredAt` ISO 8601 UTC, `ip` the `inet` as text (`null` when the writer had none), `detail` the `jsonb` **as stored** (a
+  `JSONObject`; its keys keep their case). No writer puts a secret in it (the table above), and this module adds nothing and filters nothing.
+- `auditActions: [String!]!` answers the sorted list the filter takes (`src/modules/audit/actions.mts`, the eleven actions of the root `docs/data-model.md`, written by this service and by public-authorization, authorization and `qpanel-db-setup`).
+  The column is free text, so **a new action is added there in the same change as its writer**, or the log cannot be filtered by it.
+
 Apollo runs with `csrfPrevention: true`, stack traces off, introspection off when `NODE_ENV=production`, a query depth limit of 10, batching off
 and no landing page (a GET never reaches it). The endpoint is POST only, and the only body type read is JSON.
 
@@ -509,3 +522,5 @@ Not in a transaction: the audit row is the only write, so there is nothing to ro
   An empty password is `BAD_USER_INPUT` and `null` is the removal. The CRUD writes no audit row; `revealSecret` writes one and fails closed. Not here: the parent `docs/data-model.md` should list `secret_revealed`.
 - Application databases (Phase 9): the Redis name is a plain index `0`-`15` (the instance's `params` are not consulted); `DbInstanceNode` gained `position`, and `DbAccount` gained `instance`, so a connection string needs no second operation; the
   credential rules (`readCredentialCreate` / `readCredentialUpdate`, `applyEngineRules`) and the secret writes (`storeNewPassword`, `updateWithPassword`) are shared between accounts and application users. No audit row for the CRUD or the links.
+- Audit log (Phase 11): `limit` defaults to 50 here (`readPaging` takes the default as a second argument), not the 25 of the other lists; the count scans the whole filtered table, which is fine for one admin's log and would want an index on `entity_type`,
+  `occurred_at` or a cached count if it ever grows to millions.

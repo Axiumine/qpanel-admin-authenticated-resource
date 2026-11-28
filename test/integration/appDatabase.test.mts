@@ -1,5 +1,5 @@
 import type { Database } from '@thedoctorweb_agency/qpanel-common/db/schema'
-import type { Kysely } from 'kysely'
+import { type Kysely, sql } from 'kysely'
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest'
 
 import { auditEventsFor, uniqueUserAgent } from '../support/audit.mts'
@@ -423,6 +423,9 @@ describe('createAppDatabaseUser', () => {
     const second = await createDatabase(instanceId, 'two')
     await createUser(first.id, { password: FAKE })
 
+    // the database's own clock, which stamps the secret: a killed mutant of an earlier run may have left orphans, so only a new one counts
+    const { rows } = await sql<{ started: Date }>`select clock_timestamp() as started`.execute(db)
+    const started = rows[0]?.started as Date
     const answer = await gql(service, authorization, CREATE_USER, {
       input: { idAppDatabase: first.id, username: 'app', password: OTHER_FAKE }
     })
@@ -430,6 +433,7 @@ describe('createAppDatabaseUser', () => {
       .selectFrom('secret')
       .select('id')
       .where('purpose', '=', 'app_database_user.password')
+      .where('createdAt', '>=', started)
       .where((eb) =>
         eb.not(eb.exists(eb.selectFrom('appDatabaseUser').select('id').whereRef('appDatabaseUser.idSecret', '=', 'secret.id')))
       )

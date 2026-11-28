@@ -36,3 +36,13 @@ export function utcDateAfter(now: number, days: number): string {
 export function daysUntil(date: string, now: number): number {
   return (Date.parse(date) - Date.parse(utcDate(now))) / DAY_MS
 }
+
+/** The instant a UTC calendar date begins: midnight at the start of `date`, which must be a date `readCalendarDate` accepted. */
+export function startOfUtcDate(date: string): Date {
+  return new Date(Date.parse(date))
+}
+
+/** The instant the UTC calendar date after `date` begins, which is where `date` ends: the exclusive upper bound of a day. */
+export function endOfUtcDate(date: string): Date {
+  return new Date(Date.parse(date) + DAY_MS)
+}
