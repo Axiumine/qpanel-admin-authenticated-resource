@@ -35,7 +35,7 @@ const SLOTS = 'no connection slot left (53300)'
 const TIMEOUT = 'statement or lock timeout (57014, 55P03)'
 const SERVER = 'server stopping or starting (57P01 to 57P03)'
 const NETWORK = 'connection lost or refused'
-const LOCK = 'the admin lock never came'
+const LOCK = 'a test lock never came'
 const SQLSTATE = 'an infrastructure SQLSTATE'
 
 describe('inspectReport, a killed mutant', () => {
@@ -83,6 +83,7 @@ describe('inspectReport, a killed mutant', () => {
     ['redis cluster', NETWORK, 'CLUSTERDOWN The cluster is down'],
     ['redis connect', NETWORK, 'Connection timeout'],
     ['admin lock', LOCK, 'Timed out waiting for the admin lock: another test run holds it.'],
+    ['statistics lock', LOCK, 'Timed out waiting for the statistics lock: another test run holds it.'],
     ['error class in front', CONNECTIONS, 'error: sorry, too many clients already'],
     ['SQLSTATE 53300', SQLSTATE, 'the server refused (SQLSTATE 53300)'],
     ['SQLSTATE 57014', SQLSTATE, 'SQLSTATE: 57014'],

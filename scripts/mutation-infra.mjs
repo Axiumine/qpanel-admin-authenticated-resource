@@ -32,7 +32,7 @@ const INFRASTRUCTURE = [
     kind: 'connection lost or refused',
     says: /connection terminated|timeout exceeded when trying to connect|(?:connect|read|write) (?:ECONNREFUSED|ECONNRESET|ETIMEDOUT|EHOSTUNREACH|ENETUNREACH|EPIPE)|getaddrinfo EAI_AGAIN|socket closed unexpectedly|CLUSTERDOWN|connection timeout/
   },
-  { kind: 'the admin lock never came', says: /timed out waiting for the admin lock/ },
+  { kind: 'a test lock never came', says: /timed out waiting for the \w+ lock/ },
   { kind: 'an infrastructure SQLSTATE', says: /.*?SQLSTATE\W{0,3}(?:53300|55P03|57014|57P0[123])/ }
 ].map(({ kind, says }) => ({ kind, says: new RegExp(says.source, 'i') }))
 
