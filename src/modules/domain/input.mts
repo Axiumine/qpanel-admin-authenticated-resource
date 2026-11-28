@@ -4,7 +4,7 @@ import { readPaymentTermsDays, readPriceCents } from '../../input/billing.mts'
 import { readCalendarDate } from '../../input/date.mts'
 import { normalizeDomainName } from '../../input/dns.mts'
 import { readReferenceId } from '../../input/id.mts'
-import { NOTES_MAX, orInvalid, readOptionalText, readRequiredText } from '../../input/text.mts'
+import { orInvalid, readNotes, readRequiredText } from '../../input/text.mts'
 
 /** What a person may type as a name or a date: far more than any real value, so a longer text is refused before it is parsed. */
 const NAME_INPUT_MAX = 512
@@ -81,7 +81,7 @@ export function readDomainFields(input: DomainFieldsInput): DomainValues {
   if (input.invoiceFrequency !== undefined) values.invoiceFrequency = orInvalid(input.invoiceFrequency)
   if (input.paymentTermsDays !== undefined) values.paymentTermsDays = readPaymentTermsDays(input.paymentTermsDays)
   if (input.autoRenew !== undefined) values.autoRenew = orInvalid(input.autoRenew)
-  if (input.notes !== undefined) values.notes = input.notes === null ? null : readOptionalText(input.notes, NOTES_MAX)
+  if (input.notes !== undefined) values.notes = readNotes(input.notes)
 
   return values
 }

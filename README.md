@@ -5,7 +5,7 @@ authenticated GraphQL endpoint, plus a health endpoint. Port **4143**. Koa 3 + A
 `@thedoctorweb_agency/qpanel-common`) and the Redis cluster. One tier, one admin, no roles (ADR-004, ADR-008).
 
 > **Status:** the wiring, the auth middleware, the error model, the health endpoint, the account operations (`session`, `me`, `changePassword`,
-> `requestEmailChange`) and the registrar, client and domain modules (below) are in. Datacenters, secrets and statistics do not exist yet. The
+> `requestEmailChange`) and the registrar, client, domain, subdomain and service modules (below) are in. Datacenters, secrets and statistics do not exist yet. The
 > authorization service (4142) mints the tokens; this service only reads them.
 
 | Endpoint | What |
@@ -36,7 +36,7 @@ src/
   input/                 what every module reads its arguments with: text (trim, blank is null, caps, no NUL), ids (a UUID or NOT_FOUND / BAD_USER_INPUT), IBAN,
                          DNS names (IDN, FQDN), calendar dates and the clock's dates, billing (price, payment terms)
   lists/                 what every list shares: paging (limit 1-100, offset), the escaped ILIKE pattern, the `sort` argument
-  modules/<domain>/      one folder per domain: typeDefs.mts, resolvers.mts, index.mts   (today: session, account, registrar, client, domain)
+  modules/<domain>/      one folder per domain: typeDefs.mts, resolvers.mts, index.mts   (today: session, account, registrar, client, domain, subdomain, service)
 test/
   unit/                  the whole Koa + Apollo stack over small fakes of Redis and PostgreSQL, on an ephemeral port
   integration/           the real service against `qpanel_test` and the Redis cluster
@@ -102,6 +102,8 @@ Authentication runs before the body is read. A Redis failure is a 500 `INTERNAL_
 | `registrars`, `registrar`, `createRegistrar`, `updateRegistrar`, `deleteRegistrar` | `registrar` | [Registrars and clients](#registrars-and-clients) |
 | `clients`, `client`, `createClient`, `updateClient`, `archiveClient`, `unarchiveClient`, `deleteClient`, `addClientNote`, `updateClientNote`, `deleteClientNote` | `client` | [Registrars and clients](#registrars-and-clients) |
 | `domains`, `domain`, `createDomain`, `updateDomain`, `deleteDomain`, `Client.domains` | `domain` | [Domains](#domains) |
+| `createSubdomain`, `updateSubdomain`, `deleteSubdomain`, `Domain.subdomains` | `subdomain` | [Subdomains and services](#subdomains-and-services) |
+| `createService`, `updateService`, `deleteService`, `Subdomain.services` | `service` | [Subdomains and services](#subdomains-and-services) |
 
 ### `changePassword`
 
@@ -227,6 +229,25 @@ gains `domains`: the holder's domains by name, a field resolver, read only when 
 
 `deleteDomain` deletes the domain and, by `ON DELETE CASCADE`, its subdomains, their services and their database links: the SPA confirms first. A registrar or a client that a domain still names cannot be deleted
 (`CONFLICT`, Phase 6).
+
+## Subdomains and services
+
+The rules of [Domains](#domains) hold here too. The SDL: `src/modules/subdomain/typeDefs.mts`, `src/modules/service/typeDefs.mts`.
+
+**The tree.** `domain(id)` answers `subdomains` (by label), each with its `services` (by name, case-insensitive): **one statement per level**, so a domain costs three statements however many subdomains and services it has
+(the domain, its subdomains, then the services of all of them with one `IN` list). `Domain.subdomains` is a field resolver, read only when the query asks for it, and it carries the services with it;
+`Subdomain.services` reads its own only for a subdomain that did not come out of a tree (a mutation's answer). There is no `subdomain(id)` or `service(id)` query: the tree is how both are read.
+
+**Subdomains.** `createSubdomain(input: { idDomain, label, environment, notes })`, `updateSubdomain(id, input)`, `deleteSubdomain(id)`. `label` is one or more DNS labels joined by dots (`staging`, `api.staging`), lower case,
+each a valid label (1 to 63 letters, digits and hyphens, no hyphen at either end), and an IDN label is stored as its A-label (`müller` becomes `xn--mller-kva`). The FQDN `label.domain` is at most 253 characters, which is
+why creating or relabelling reads the domain's name first. Every subdomain answers `fqdn` (A-labels, what DNS knows) and `unicodeFqdn`. `environment` is `DEVELOPMENT`, `TESTING`, `STAGING`, `PRODUCTION` or `null`
+(no environment). A label already used under the domain, in any case, is `CONFLICT`. The domain of a new subdomain must exist: `NOT_FOUND` (it is the parent, as `addClientNote`'s client), and an update never moves a
+subdomain to another domain. Deleting a subdomain deletes its services and its links to database users.
+
+**Services.** `createService(input: { idSubdomain, name, port, priceCents, invoiceFrequency, paymentTermsDays, notes })`, `updateService(id, input)`, `deleteService(id)`. `name` is 1 to 100 characters, unique within
+the subdomain (`CONFLICT`). `port` is 1 to 65535 or `null`. **The three billing fields are one group** (ADR-019: `service_billing_all_or_none`): all `null`, a service that is not invoiced on its own, or all set
+(`priceCents` at least 0, `invoiceFrequency`, `paymentTermsDays` 0 to 365). On a create, name none of them or all three. On an update, **name none and nothing changes; name any and the three are written together**, an
+absent one counting as `null`, so `priceCents: null` alone clears the group, and a price with no frequency is `BAD_USER_INPUT` (never the database's check, which would be a masked failure). `notes` as for a domain.
 
 ## Errors
 
@@ -397,3 +418,5 @@ Not implemented. The pieces it needs are already in place, so adding it is a mod
   `registrarName` and `clientName`, which the brief does not list: a domain list needs both and a page of at most 100 cannot resolve them from the registrar and client lists. A reference to a registrar or a client
   that does not exist is `BAD_USER_INPUT` (the foreign key would say `CONFLICT`, which the SPA reads as "still in use"). The same reading of an id that is not a UUID: an id **in an input or a filter** is
   `BAD_USER_INPUT`, the id an operation is **about** is `NOT_FOUND`.
+- Subdomains and services (Phase 7): there is no `subdomain(id)` or `service(id)` query, the tree of `domain(id)` reads both; the billing columns of a service are flat fields written as a group (the brief names none),
+  and the group is validated before the database, so the table's check never fires for a caller's mistake.

@@ -8,7 +8,9 @@ import { CLIENT_FIELD_NAMES } from '../../src/modules/client/fields.mts'
 import { clientModule } from '../../src/modules/client/index.mts'
 import { domainModule } from '../../src/modules/domain/index.mts'
 import { registrarModule } from '../../src/modules/registrar/index.mts'
+import { serviceModule } from '../../src/modules/service/index.mts'
 import { sessionModule } from '../../src/modules/session/index.mts'
+import { subdomainModule } from '../../src/modules/subdomain/index.mts'
 import { graphql } from '../support/graphql.mts'
 
 describe('buildSchema', () => {
@@ -45,7 +47,13 @@ describe('buildSchema', () => {
       'deleteClientNote',
       'createDomain',
       'updateDomain',
-      'deleteDomain'
+      'deleteDomain',
+      'createSubdomain',
+      'updateSubdomain',
+      'deleteSubdomain',
+      'createService',
+      'updateService',
+      'deleteService'
     ])
   })
 
@@ -56,13 +64,23 @@ describe('buildSchema', () => {
     expect(result.errors?.map((error) => error.message)).toEqual(['Type Mutation must define one or more fields.'])
   })
 
-  it('registers the session, account, registrar, client and domain modules', () => {
-    expect(MODULES).toEqual([sessionModule, accountModule, registrarModule, clientModule, domainModule])
+  it('registers the session, account, registrar, client, domain, subdomain and service modules', () => {
+    expect(MODULES).toEqual([
+      sessionModule,
+      accountModule,
+      registrarModule,
+      clientModule,
+      domainModule,
+      subdomainModule,
+      serviceModule
+    ])
     expect(sessionModule.name).toBe('session')
     expect(accountModule.name).toBe('account')
     expect(registrarModule.name).toBe('registrar')
     expect(clientModule.name).toBe('client')
     expect(domainModule.name).toBe('domain')
+    expect(subdomainModule.name).toBe('subdomain')
+    expect(serviceModule.name).toBe('service')
     expect(Object.keys(buildSchema(MODULES).getQueryType()?.getFields() ?? {})).toEqual([
       'session',
       'me',
@@ -206,7 +224,8 @@ describe('the domain schema', () => {
       autoRenew: 'Boolean!',
       notes: 'String',
       createdAt: 'String!',
-      updatedAt: 'String!'
+      updatedAt: 'String!',
+      subdomains: '[Subdomain!]!'
     })
     expect(typesOf('DomainPage')).toEqual({ items: '[Domain!]!', total: 'Int!' })
     expect(typesOf('DomainSort')).toEqual({ field: 'DomainSortField!', direction: 'SortDirection!' })
@@ -281,5 +300,71 @@ describe('the domain schema', () => {
       ['ANNUAL', 'annual'],
       ['ONE_OFF', 'one_off']
     ])
+  })
+})
+
+describe('the subdomain and service schema', () => {
+  const schema = buildSchema(MODULES)
+  const typesOf = (name: string) =>
+    Object.fromEntries(
+      Object.entries(
+        (schema.getType(name) as { getFields(): Record<string, { type: { toString(): string } }> }).getFields()
+      ).map(([field, definition]) => [field, definition.type.toString()])
+    )
+
+  it('answers the label, both forms of the FQDN, the environment and the services of a subdomain', () => {
+    expect(typesOf('Subdomain')).toEqual({
+      id: 'ID!',
+      idDomain: 'ID!',
+      label: 'String!',
+      fqdn: 'String!',
+      unicodeFqdn: 'String!',
+      environment: 'Environment',
+      notes: 'String',
+      createdAt: 'String!',
+      updatedAt: 'String!',
+      services: '[Service!]!'
+    })
+    expect(typesOf('Domain')['subdomains']).toBe('[Subdomain!]!')
+  })
+
+  it('requires the parent and the label on create, and neither on update, where a subdomain does not move', () => {
+    expect(typesOf('SubdomainInput')).toEqual({ idDomain: 'ID!', label: 'String!', environment: 'Environment', notes: 'String' })
+    expect(typesOf('SubdomainUpdateInput')).toEqual({ label: 'String', environment: 'Environment', notes: 'String' })
+  })
+
+  it('answers the port and the billing group of a service, all nullable but the name', () => {
+    expect(typesOf('Service')).toEqual({
+      id: 'ID!',
+      idSubdomain: 'ID!',
+      name: 'String!',
+      port: 'Int',
+      priceCents: 'Int',
+      invoiceFrequency: 'InvoiceFrequency',
+      paymentTermsDays: 'Int',
+      notes: 'String',
+      createdAt: 'String!',
+      updatedAt: 'String!'
+    })
+  })
+
+  it('requires the parent and the name on create, and neither on update, where a service does not move', () => {
+    expect(typesOf('ServiceInput')).toEqual({
+      idSubdomain: 'ID!',
+      name: 'String!',
+      port: 'Int',
+      priceCents: 'Int',
+      invoiceFrequency: 'InvoiceFrequency',
+      paymentTermsDays: 'Int',
+      notes: 'String'
+    })
+    expect(typesOf('ServiceUpdateInput')).toEqual({
+      name: 'String',
+      port: 'Int',
+      priceCents: 'Int',
+      invoiceFrequency: 'InvoiceFrequency',
+      paymentTermsDays: 'Int',
+      notes: 'String'
+    })
   })
 })

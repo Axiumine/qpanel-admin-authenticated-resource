@@ -1,0 +1,90 @@
+import type { Database } from '@thedoctorweb_agency/qpanel-common/db/schema'
+import { type Kysely, sql } from 'kysely'
+
+import type { RequestContext } from '../../context.mts'
+import { orNotFound, readId } from '../../input/id.mts'
+import { readServiceCreate, readServiceUpdate, type ServiceCreateInput, type ServiceUpdateInput } from './input.mts'
+import { type ServiceView, toService } from './model.mts'
+
+/**
+ * The services of these subdomains, by name (lower case) and id: **one statement for any number of subdomains**, which is how a
+ * tree read stays at one query per level. The caller never passes an empty list (`in ()` is not SQL).
+ */
+export async function servicesOfSubdomains(db: Kysely<Database>, idSubdomains: readonly string[]): Promise<ServiceView[]> {
+  const rows = await db
+    .selectFrom('service')
+    .selectAll()
+    .where('idSubdomain', 'in', idSubdomains)
+    .orderBy((eb) => eb.fn('lower', ['name']))
+    .orderBy('id')
+    .execute()
+
+  return rows.map(toService)
+}
+
+/**
+ * `Subdomain.services`. A subdomain read through `Domain.subdomains` already carries its services (one statement for the whole
+ * domain); one that comes out of a mutation does not, and asks for its own.
+ */
+export async function listServices(
+  subdomain: { id: string; services?: readonly ServiceView[] },
+  _args: unknown,
+  { db }: RequestContext
+): Promise<readonly ServiceView[]> {
+  return subdomain.services ?? servicesOfSubdomains(db, [subdomain.id])
+}
+
+/**
+ * `Mutation.createService`. The subdomain must exist (`NOT_FOUND`: it is the parent, as for `addClientNote`). A name already used
+ * in the subdomain is the unique violation: `CONFLICT`. The three billing fields come together or not at all.
+ */
+export async function createService(
+  _parent: unknown,
+  args: { input: ServiceCreateInput },
+  { db }: RequestContext
+): Promise<ServiceView> {
+  const idSubdomain = readId(args.input.idSubdomain)
+  const values = readServiceCreate(args.input)
+
+  orNotFound(await db.selectFrom('subdomain').select('id').where('id', '=', idSubdomain).executeTakeFirst())
+
+  const row = await db
+    .insertInto('service')
+    .values({ ...values, idSubdomain })
+    .returningAll()
+    .executeTakeFirstOrThrow()
+
+  return toService(row)
+}
+
+/** `Mutation.updateService`: sets what the input names. `updated_at` is always set (see `updateRegistrar`). */
+export async function updateService(
+  _parent: unknown,
+  args: { id: string; input: ServiceUpdateInput },
+  { db }: RequestContext
+): Promise<ServiceView> {
+  const id = readId(args.id)
+  const values = readServiceUpdate(args.input)
+  const row = await db
+    .updateTable('service')
+    .set({ ...values, updatedAt: sql`now()` })
+    .where('id', '=', id)
+    .returningAll()
+    .executeTakeFirst()
+
+  return toService(orNotFound(row))
+}
+
+/** `Mutation.deleteService`. */
+export async function deleteService(_parent: unknown, args: { id: string }, { db }: RequestContext): Promise<boolean> {
+  const id = readId(args.id)
+
+  orNotFound(await db.deleteFrom('service').where('id', '=', id).returning('id').executeTakeFirst())
+
+  return true
+}
+
+export const resolvers = {
+  Mutation: { createService, updateService, deleteService },
+  Subdomain: { services: listServices }
+}

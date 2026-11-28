@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 
 import { AppError } from '../../src/errors/appError.mts'
 import { orNotFound, readId, readReferenceId } from '../../src/input/id.mts'
-import { ifGiven, orInvalid, readOptionalText, readRequiredText } from '../../src/input/text.mts'
+import { ifGiven, NOTES_MAX, orInvalid, readNotes, readOptionalText, readRequiredText } from '../../src/input/text.mts'
 
 const BAD_USER_INPUT = expect.objectContaining({ code: 'BAD_USER_INPUT' }) as unknown
 const NOT_FOUND = expect.objectContaining({ code: 'NOT_FOUND' }) as unknown
@@ -159,5 +159,21 @@ describe('ifGiven', () => {
 
     expect(ifGiven(null, read)).toBeUndefined()
     expect(ifGiven(undefined, read)).toBeUndefined()
+  })
+})
+
+describe('readNotes', () => {
+  it('answers the trimmed text, null for null and for a blank text', () => {
+    expect(readNotes('  renew in October ')).toBe('renew in October')
+    expect(readNotes(null)).toBeNull()
+    expect(readNotes('   ')).toBeNull()
+    expect(readNotes('')).toBeNull()
+  })
+
+  it('accepts exactly 10000 characters, refuses one more and refuses a NUL', () => {
+    expect(NOTES_MAX).toBe(10_000)
+    expect(readNotes('x'.repeat(10_000))).toHaveLength(10_000)
+    expect(() => readNotes('x'.repeat(10_001))).toThrow(BAD_USER_INPUT)
+    expect(() => readNotes('a\u0000b')).toThrow(BAD_USER_INPUT)
   })
 })

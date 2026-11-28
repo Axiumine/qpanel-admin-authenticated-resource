@@ -38,3 +38,8 @@ export const NOTES_MAX = 10_000
 export function ifGiven<In, Out>(value: In | null | undefined, read: (value: In) => Out): Out | undefined {
   return value === null || value === undefined ? undefined : read(value)
 }
+
+/** The `notes` of an item: trimmed, a blank text is `null` as `null` is, and at most 10000 characters. */
+export function readNotes(raw: string | null): string | null {
+  return raw === null ? null : readOptionalText(raw, NOTES_MAX)
+}

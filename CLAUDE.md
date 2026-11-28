@@ -52,6 +52,12 @@ gains is added to the SDL in `base.mts` in the same change (qpanel-common's list
 ⚠️ **An id inside an input or a filter is `readReferenceId` (`BAD_USER_INPUT`); the id an operation is about is `readId` (`NOT_FOUND`).** A reference to a row that does not exist is `BAD_USER_INPUT` too: a foreign key
 violation would classify as `CONFLICT`, which the SPA reads as "still in use".
 
+⚠️ **A tree is read one statement per level, never one per row.** `Domain.subdomains` loads the subdomains of the domain, then the services of **all** of them with one `IN` list (`servicesOfSubdomains`), and attaches them;
+`Subdomain.services` reads its own only when the subdomain carries none. A resolver that queries inside a `.map` over rows is the N+1 this avoids, and `in ()` with no id is not SQL: guard the empty list.
+
+⚠️ **A service's price, frequency and terms are written together or not at all** (`readServiceBilling`, ADR-019's `service_billing_all_or_none`). The check lives in the module so that a caller's partial group is
+`BAD_USER_INPUT`; the table's constraint is the backstop and would answer a masked failure.
+
 ⚠️ **`BODY_LIMIT` is 256 KB because a registrar's icon travels as base64 in the JSON** (128 KB of file is about 171 KB of text). Lowering it breaks the icon upload; the icon's own
 128 KB cap and its magic-byte check (`src/modules/registrar/icon.mts`) are what bound it. SVG is never accepted.
 
