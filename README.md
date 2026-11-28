@@ -282,15 +282,12 @@ Not implemented. The pieces it needs are already in place, so adding it is a mod
 
 - **Redis**: a throwaway three-master Redis 8.10.3 cluster in Docker (`--network host`, ports derived from the run id), with the `qpanel_dev` ACL user
   created as qpanel-db-setup's `redis/bootstrap-acl.sh` does, and checked with `ACL DRYRUN` (prefix allowed, another key refused, `SCAN` refused).
-- **PostgreSQL**: a 18.7 `services:` container pinned by digest, with the roles `qpanel_test_migrator` and `qpanel_test_app` and the database
-  `qpanel_test` created by a short inline script that mirrors `sql/bootstrap.sql -v env=test` (same attributes, same grants). **No migration runs and no
-  schema exists in CI**, because this skeleton reads no table: its tests need the app role to connect and answer `SELECT 1`.
-- **Why not run `sql/bootstrap.sql` and the migrations**: they live in qpanel-db-setup, which this job cannot read without a token, and no npm token and no
-  token for another repository ever lives on GitHub. The first domain module that reads a table needs them. The way that keeps the rule is a **private npm
-  package of the migrations** (`@thedoctorweb_agency/qpanel-db-setup`), published by the owner with 2FA exactly like qpanel-common (`yarn upload`, then approval),
-  and installed here as a dev dependency: the runner host's own read-only token resolves it, as it does `qpanel-common`. The job then runs the package's
-  migration runner against the throwaway database. This repository cannot publish it; qpanel-db-setup needs `private` replaced by a restricted `publishConfig`,
-  a `files` list and a version first. Until then the job covers everything the skeleton does.
+- **PostgreSQL**: a 18.7 `services:` container pinned by digest. The real schema is built from the private package
+  `@thedoctorweb_agency/qpanel-db-setup` (a devDependency, `^0.1.0`; the runner host's read-only token of the scope resolves it, as it does `qpanel-common`): its
+  `sql/bootstrap.sql -v env=test` runs through `docker exec` as the container's superuser with throwaway passwords, then `yarn qpanel-db-setup migrate up --test`
+  applies every migration as `qpanel_test_migrator`. The tests connect as `qpanel_test_app`. There is no hand copy of a table or a role here, and the tests that
+  write the `admin` row and `audit_event` run in CI exactly as on the workstation. A new migration reaches this job after a release of the package and a range
+  bump here (Dependabot ignores the package, as it ignores `qpanel-common`).
 
 ## Deviations and loose ends
 

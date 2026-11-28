@@ -35,16 +35,15 @@
 #
 #   Redis       a three-master Redis 8.10.3 cluster, and the `qpanel_dev` ACL user the tests connect as. The image digest and
 #               the steps are qpanel-common's gates.yml, which has them from qpanel-db-setup's: keep the three in step by hand.
-#   PostgreSQL  18.7 by digest, as qpanel-db-setup's gates.yml has it, with the two roles and the database the tests use
-#               (`qpanel_test_migrator`, `qpanel_test_app`, `qpanel_test`), created by the step below.
+#   PostgreSQL  18.7 by digest, as qpanel-db-setup's gates.yml has it, with the two roles, the database and the schema the tests
+#               use (`qpanel_test_migrator`, `qpanel_test_app`, `qpanel_test`, `qpanel`), built by the steps below.
 #
-# ⚠️ **No migration runs here, on purpose, and no schema exists.** The service skeleton reads no table: its tests need the
-# `qpanel_test_app` role to connect and answer `SELECT 1`, nothing else. `sql/bootstrap.sql` and the migrations belong to
-# qpanel-db-setup, a repository this job cannot read without a token (and no npm token, and no GitHub token for another
-# repository, ever lives on GitHub). So the step below creates the same roles and database `bootstrap.sql -v env=test` does,
-# by a short inline script, and stops there. The first domain module that reads a table needs the migrations in this job;
-# the way to get them without a token on GitHub is a private npm package of the migrations, published by the owner with 2FA
-# like qpanel-common and installed on the runner with the runner host's own read-only token. See the README, "CI".
+# ⚠️ The PostgreSQL side is the real schema, built from the private package `@thedoctorweb_agency/qpanel-db-setup`, a devDependency of
+# this service (the runner holds the read-only npm token of the scope, and no GitHub credential for another repository): its
+# `sql/bootstrap.sql` runs as the container's superuser with throwaway passwords, then its bin applies every migration as
+# `qpanel_test_migrator`. There is no hand copy of a table or a role in this repository. A new migration reaches this job after a
+# release of that package and a range bump here, like `qpanel-common`. The tests that touch the `admin` table and `audit_event`
+# (test/integration/account.test.mts, emailChange.test.mts) need exactly that schema.
 #
 # ⚠️ Every password below is a throwaway one, made up for datastores that exist for the length of this job.
 name: Gates
@@ -225,55 +224,44 @@ jobs:
           } >> "$GITHUB_ENV"
 
       # ---------------------------------------------------------------------------------------
-      # PostgreSQL: the roles and the database the tests connect to. See the header: no schema, no migration.
+      # PostgreSQL: the real schema, from the qpanel-db-setup package this service installs as a devDependency.
       #
-      # Through `docker exec -i <container> psql … -f -` with the script on stdin: the runner host may have no psql, and the
-      # container's own client is the matching version. The passwords reach psql as variables and are quoted by it (`:'name'`).
-      # Roles and database are the ones `sql/bootstrap.sql -v env=test` creates, with the same attributes and grants the
-      # service depends on: the app role logs in and connects, owns nothing, and has no DDL.
+      # `sql/bootstrap.sql` runs as the container's superuser (the one place a superuser is used) through `docker exec -i
+      # <container> psql … -f -` with the file on stdin: the runner host may have no psql, and the container's own client is the
+      # matching version anyway. It makes the database `qpanel_test`, the `qpanel` schema and the two roles, and is idempotent. The
+      # migrations then run as the test migrator; the tests connect as the app role, which owns nothing and has no DDL. The passwords
+      # come from the job env as references, so they never sit on a line of their own in this file.
       # ---------------------------------------------------------------------------------------
-      - name: Create the test roles and database in PostgreSQL
-        env:
-          PG_CONTAINER: ${{ job.services.postgres.id }}
-        run: |
-          set -euo pipefail
-          docker exec -i "$PG_CONTAINER" psql -U postgres -Xq -v ON_ERROR_STOP=1 \
-            -v migrator_password="$CI_MIGRATOR_PASSWORD" -v app_password="$CI_APP_PASSWORD" -f - <<'SQL'
-          SET password_encryption = 'scram-sha-256';
-          CREATE ROLE qpanel_test_migrator LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS CONNECTION LIMIT 5 PASSWORD :'migrator_password';
-          CREATE ROLE qpanel_test_app LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS CONNECTION LIMIT 40 PASSWORD :'app_password';
-          ALTER ROLE qpanel_test_app SET search_path = qpanel;
-          ALTER ROLE qpanel_test_app SET timezone = 'UTC';
-          CREATE DATABASE qpanel_test OWNER qpanel_test_migrator ENCODING 'UTF8' TEMPLATE template0;
-          REVOKE ALL ON DATABASE qpanel_test FROM PUBLIC;
-          GRANT CONNECT, TEMPORARY ON DATABASE qpanel_test TO qpanel_test_app;
-          \connect qpanel_test
-          REVOKE ALL ON SCHEMA public FROM PUBLIC;
-          CREATE SCHEMA qpanel AUTHORIZATION qpanel_test_migrator;
-          REVOKE ALL ON SCHEMA qpanel FROM PUBLIC;
-          GRANT USAGE ON SCHEMA qpanel TO qpanel_test_app;
-          SQL
+      - name: Bootstrap PostgreSQL (sql/bootstrap.sql -v env=test)
+        run: >-
+          docker exec -i ${{ job.services.postgres.id }} psql -U postgres -v ON_ERROR_STOP=1 -v env=test -v migrator_password="$CI_MIGRATOR_PASSWORD" -v app_password="$CI_APP_PASSWORD" -f - < node_modules/@thedoctorweb_agency/qpanel-db-setup/sql/bootstrap.sql
 
-      # The app role can connect, as itself, over TCP with its password, and the database is the one the tests expect.
-      - name: Check that the app role connects to PostgreSQL
+      # The two URLs for every step below: the migrator's, for the migrations, and the app role's, which the integration tests and
+      # Stryker read from the environment. The published port is only known here.
+      - name: Point the service at the throwaway PostgreSQL
+        env:
+          PG_PORT: ${{ job.services.postgres.ports['5432'] }}
+        run: |
+          {
+            echo "DATABASE_MIGRATOR_URL_TEST=postgresql://qpanel_test_migrator:${CI_MIGRATOR_PASSWORD}@127.0.0.1:${PG_PORT}/qpanel_test?sslmode=disable"
+            echo "DATABASE_URL_TEST=postgresql://qpanel_test_app:${CI_APP_PASSWORD}@127.0.0.1:${PG_PORT}/qpanel_test?sslmode=disable"
+          } >> "$GITHUB_ENV"
+
+      - name: Apply the migrations (qpanel-db-setup migrate up --test)
+        run: yarn qpanel-db-setup migrate up --test
+
+      # The app role can connect, as itself, over TCP with its password, sees the migrated schema, and is the role the tests use.
+      - name: Check that the app role connects to the migrated PostgreSQL
         env:
           PG_CONTAINER: ${{ job.services.postgres.id }}
         run: |
           set -euo pipefail
           got="$(docker exec -i -e PGPASSWORD="$CI_APP_PASSWORD" "$PG_CONTAINER" \
-            psql -h 127.0.0.1 -U qpanel_test_app -d qpanel_test -XqAt -c 'SELECT current_user || chr(58) || current_database()')"
-          if [ "$got" != 'qpanel_test_app:qpanel_test' ]; then
+            psql -h 127.0.0.1 -U qpanel_test_app -d qpanel_test -XqAt -c 'SELECT current_user || chr(58) || current_database() || chr(58) || count(*) FROM qpanel.admin')"
+          if [ "$got" != 'qpanel_test_app:qpanel_test:0' ] && [ "$got" != 'qpanel_test_app:qpanel_test:1' ]; then
             echo "the app role did not connect as expected: '$got'" >&2
             exit 1
           fi
-
-      # The app role's URL of the throwaway PostgreSQL, for every step below: the integration tests and Stryker read it from
-      # the environment. The password is the job's own throwaway one, and the published port is only known here.
-      - name: Point the package at the throwaway PostgreSQL
-        env:
-          PG_PORT: ${{ job.services.postgres.ports['5432'] }}
-        run: |
-          echo "DATABASE_URL_TEST=postgresql://qpanel_test_app:${CI_APP_PASSWORD}@127.0.0.1:${PG_PORT}/qpanel_test?sslmode=disable" >> "$GITHUB_ENV"
 
       # Native semgrep, as in the hook. The rules are vendored under semgrep/, and the two
       # variables keep the run offline: nothing else would stop the binary from phoning home.
