@@ -38,12 +38,15 @@ export interface LiveService {
  * - The master key file is a throwaway under the OS temp directory.
  * - **No test reaches SocketLabs.** The mail variables are overwritten whatever the environment holds: made-up ones with a `sendMail`
  *   the test hands in, empty ones (mail not set up) without it.
+ * - `now` replaces the clock (`Date.now`), for the test of a figure that depends on today's date.
  * - Nothing here reads, writes or counts rows of any table: a test that needs the `admin` row takes the admin lock (`test/support/db.mts`).
  *
  * `koa-utils`' Redis client is a singleton built from `REDIS_*` when it first loads, so a test file starts at most one of
  * these, and starts it only after `loadTestEnv()` ran (this function calls it first).
  */
-export async function startLiveService(options: { seedNamespace?: boolean; sendMail?: SendMail } = {}): Promise<LiveService> {
+export async function startLiveService(
+  options: { seedNamespace?: boolean; sendMail?: SendMail; now?: () => number } = {}
+): Promise<LiveService> {
   loadTestEnv()
 
   const databaseUrl = testDatabaseUrl()
@@ -71,7 +74,8 @@ export async function startLiveService(options: { seedNamespace?: boolean; sendM
     // bcrypt at 4 rounds, the cheapest it allows: the tests make the `admin` hash they sign in against with the same cost
     const server = await startServer(config, openDatastores, (error) => reported.push(error), {
       passwords: createPasswordHasher(4),
-      ...(options.sendMail === undefined ? {} : { sendMail: options.sendMail })
+      ...(options.sendMail === undefined ? {} : { sendMail: options.sendMail }),
+      ...(options.now === undefined ? {} : { now: options.now })
     })
 
     return {

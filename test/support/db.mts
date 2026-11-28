@@ -47,19 +47,19 @@ export function openTestDatabase(): Kysely<Database> {
  */
 export const ADMIN_LOCK_KEY = 4_141_000_001
 
-/** Waits for the admin lock, and fails loudly instead of waiting for ever behind a worker that died holding it. */
-const ADMIN_LOCK_WAIT_MS = 100_000
+/** Waits for an advisory lock, and fails loudly instead of waiting for ever behind a worker that died holding it. */
+const LOCK_WAIT_MS = 100_000
 
 export interface AdminLock {
   release(): Promise<void>
 }
 
 /**
- * Takes the admin lock on a connection of its own: an advisory lock belongs to the session that took it, and a pooled
+ * Takes the advisory lock `key` on a connection of its own: an advisory lock belongs to the session that took it, and a pooled
  * connection could be handed to someone else between the lock and the unlock. Closing the connection releases the lock, which
  * is also what happens when a worker is killed.
  */
-export async function acquireAdminLock(): Promise<AdminLock> {
+async function acquireLock(key: number, what: string): Promise<AdminLock> {
   const client = new pg.Client({
     connectionString: testDatabaseUrl(),
     application_name: 'qpanel-admin-authenticated-resource-test-lock'
@@ -70,12 +70,12 @@ export async function acquireAdminLock(): Promise<AdminLock> {
   let timer: NodeJS.Timeout | undefined
   const timeout = new Promise<never>((_resolve, reject) => {
     timer = setTimeout(() => {
-      reject(new Error('Timed out waiting for the admin lock: another test run holds it.'))
-    }, ADMIN_LOCK_WAIT_MS)
+      reject(new Error(`Timed out waiting for the ${what} lock: another test run holds it.`))
+    }, LOCK_WAIT_MS)
   })
 
   try {
-    await Promise.race([client.query('SELECT pg_advisory_lock($1)', [ADMIN_LOCK_KEY]), timeout])
+    await Promise.race([client.query('SELECT pg_advisory_lock($1)', [key]), timeout])
   } catch (error) {
     await client.end()
     throw error
@@ -84,6 +84,23 @@ export async function acquireAdminLock(): Promise<AdminLock> {
   }
 
   return { release: () => client.end() }
+}
+
+/** The admin lock: see `ADMIN_LOCK_KEY`. */
+export function acquireAdminLock(): Promise<AdminLock> {
+  return acquireLock(ADMIN_LOCK_KEY, 'admin')
+}
+
+/**
+ * The key of the lock the statistics' integration test holds from its first row to its last: the figures it checks are global (the
+ * revenue ranking, the expiry windows), so no other run of the same file may have rows in the tables at the same time. Its rows are
+ * all named `test-stats-…`, and the file deletes every such row it finds first, which is what clears the leavings of a killed run.
+ */
+export const STATS_LOCK_KEY = 4_143_000_010
+
+/** The statistics lock: see `STATS_LOCK_KEY`. */
+export function acquireStatsLock(): Promise<AdminLock> {
+  return acquireLock(STATS_LOCK_KEY, 'statistics')
 }
 
 /**

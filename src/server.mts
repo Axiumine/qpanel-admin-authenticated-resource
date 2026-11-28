@@ -82,9 +82,9 @@ export async function startServer(
   config: Config,
   open: OpenDatastores,
   report: ErrorReporter = logError,
-  options: { healthTimeoutMs?: number; passwords?: PasswordHasher; sendMail?: SendMail } = {}
+  options: { healthTimeoutMs?: number; passwords?: PasswordHasher; sendMail?: SendMail; now?: () => number } = {}
 ): Promise<RunningServer> {
-  const { passwords = createPasswordHasher(), sendMail, ...appOptions } = options
+  const { passwords = createPasswordHasher(), sendMail, now = Date.now, ...appOptions } = options
   const masterKeyRing = loadMasterKeyRing(config.masterKeyPath)
   const stores = await open(config, report)
 
@@ -99,7 +99,7 @@ export async function startServer(
       db: stores.db,
       keys,
       masterKeyRing,
-      now: Date.now,
+      now,
       passwords,
       mail:
         config.mail === undefined

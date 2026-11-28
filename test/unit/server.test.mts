@@ -163,6 +163,21 @@ describe('startServer: the running service', () => {
     expect(expiresAt).toBeLessThanOrEqual(Date.now() + 600_000)
   })
 
+  it('serves an authenticated query with the clock it was given, for a test that needs another date', async () => {
+    const { open } = opener(seeded(liveSession(600, undefined, createKeyspace(PREFIX))))
+    const instant = Date.UTC(1000, 2, 1, 12)
+
+    running = await startServer(config({ REDIS_KEY: PREFIX }), open, undefined, { now: () => instant })
+
+    const response = await fetch(`http://127.0.0.1:${running.port}/admin-authenticated-resource`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', authorization: `Bearer ${TOKEN}` },
+      body: JSON.stringify({ query: '{ session { expiresAt } }' })
+    })
+
+    expect(await response.json()).toStrictEqual({ data: { session: { expiresAt: new Date(instant + 600_000).toISOString() } } })
+  })
+
   it('hands the keyspace of REDIS_KEY to the requests', async () => {
     const { open, redis } = opener(seeded(liveSession(600, undefined, createKeyspace(PREFIX))))
 

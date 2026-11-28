@@ -36,7 +36,7 @@ src/
   input/                 what every module reads its arguments with: text (trim, blank is null, caps, no NUL), ids (a UUID or NOT_FOUND / BAD_USER_INPUT), IBAN,
                          DNS names (IDN, FQDN), calendar dates and the clock's dates, billing (price, payment terms)
   lists/                 what every list shares: paging (limit 1-100, offset), the escaped ILIKE pattern, the `sort` argument
-  modules/<domain>/      one folder per domain: typeDefs.mts, resolvers.mts, index.mts   (today: session, account, registrar, client, domain, subdomain, service, datacenter, dbInstance, dbAccount, appDatabase, secret, audit)
+  modules/<domain>/      one folder per domain: typeDefs.mts, resolvers.mts, index.mts   (today: session, account, registrar, client, domain, subdomain, service, datacenter, dbInstance, dbAccount, appDatabase, secret, audit, stats)
 test/
   unit/                  the whole Koa + Apollo stack over small fakes of Redis and PostgreSQL, on an ephemeral port
   integration/           the real service against `qpanel_test` and the Redis cluster
@@ -110,6 +110,7 @@ Authentication runs before the body is read. A Redis failure is a 500 `INTERNAL_
 | `appDatabaseUser`, `createAppDatabase`, `updateAppDatabase`, `deleteAppDatabase`, `createAppDatabaseUser`, `updateAppDatabaseUser`, `deleteAppDatabaseUser`, `linkSubdomainDatabaseUser`, `unlinkSubdomainDatabaseUser`, `AppDatabase.users`, `AppDatabase.instance`, `AppDatabaseUser.appDatabase`, `AppDatabaseUser.subdomains`, `Subdomain.databaseUsers` | `appDatabase` | [Application databases, their users and the connection data](#application-databases-their-users-and-the-connection-data) |
 | `revealSecret(id)` | `secret` | [Secrets and `revealSecret`](#secrets-and-revealsecret) |
 | `auditEvents`, `auditActions` | `audit` | [Audit trail](#audit-trail) |
+| `globalStats`, `clientStats(id)`, `engineStats(engine)` | `stats` | [Statistics](#statistics) |
 
 ### `changePassword`
 
@@ -383,6 +384,36 @@ password, a hash or a token in `detail`.** A rate-limited request writes no row,
 Apollo runs with `csrfPrevention: true`, stack traces off, introspection off when `NODE_ENV=production`, a query depth limit of 10, batching off
 and no landing page (a GET never reaches it). The endpoint is POST only, and the only body type read is JSON.
 
+## Statistics
+
+Three read-only queries (`src/modules/stats/`) answer every figure of the dashboard, the client page and the engine page. Nothing is cached and nothing is written, not even an audit row.
+
+- **One statement per group of figures, aggregated in PostgreSQL** (`count(*) FILTER`, `GROUP BY`, `sum`), never rows pulled into Node and counted there. The statements are the functions of `src/modules/stats/statements.mts`, raw `sql` (so every
+  table is written `qpanel.<table>`: `WithSchemaPlugin` does not reach raw SQL), and every value that is not a constant is a parameter. The statements of one query are sent at once; the figures of one query are not one snapshot.
+- **Zeros are answered, not omitted**: `globalStats.instances` has an entry for each of the four engines, `appDatabases` one for each engine and each of the four environments **and shared** (`environment: null`, an instance that serves
+  every environment), twenty in all, and `engineStats.appDatabases` its five. The rows come from the database's own enums (`unnest(enum_range(…))`, with `null` appended for shared) joined to the tables from the left, so an entry with nothing is a 0
+  PostgreSQL counted; they are ordered as the enums are declared, shared last.
+- **Money is whole euro cents**, as `Float` in GraphQL (an `Int` is 32 bits and the yearly revenue of one client can pass it; a `Float` holds every integer up to 2^53). A price is widened to `bigint` before it is multiplied, and `sum` answers text,
+  which the readers turn into a number. **Yearly** is each price times its invoices a year (MONTHLY 12, QUARTERLY 4, SEMIANNUAL 2, ANNUAL 1); **ONE_OFF** is invoiced once and is **not** part of it: it is `oneOffCents`. The figures
+  come from every domain and from every service that has a price (a service's client is its domain's); archived clients count.
+- **`globalStats`**: `clients { active archived }`, `domains`, `subdomains`, `services`, `datacenters`; `instances` (instances and nodes per engine); `appDatabases` (databases and users per engine and environment); `expiry`; `revenue`.
+  - `expiry { expired within30Days within60Days within90Days }` counts from **the UTC date of the injected clock** (`utcDate(ctx.now())`), never the database's. `expired` is the domains whose date is before today; the three windows are
+    **cumulative** and run from today to the day 30, 60 and 90 after it, both ends included, and a domain that has expired is in none of them.
+  - `revenue { yearlyCents oneOffCents byRegistrar topClients }`: `byRegistrar` lists **every registrar**, the ones with no domain at 0, most yearly revenue first, then by name, then id, and counts domains only (a service has no registrar).
+    `topClients` is the ten clients with the most yearly revenue, services included, a tie broken by id, and **leaves out a client whose yearly revenue is 0** (one that bills only a one-off, or nothing).
+- **`clientStats(id)`**: `NOT_FOUND` for an id that is not a client's. `domains`, `subdomains`, `services`, `notes`; `appDatabases` (the databases and users the client reaches through the links of its subdomains, `count(distinct …)`, by the engine and
+  environment of their instance); `yearlyCents`, `oneOffCents`; `nextExpiry { domainId domainName expiresOn daysToExpiry }`, the domain with the **earliest** date, **an expired one included** (its `daysToExpiry` is negative: the most urgent
+  domain is the one that has already lapsed), a tie to the lowest id, `null` for a client with no domain.
+- **`engineStats(engine)`**: figures of 0 for an engine nothing runs on, never `NOT_FOUND`. `instances`, `nodes`, `datacenters` (distinct datacenters holding a node), `accounts` (management accounts of its instances), `clients` (distinct clients that
+  use one of its databases through a link), `versions` (each version in use with its instances, the most used first, then by version; `version: null` is "not known"), `appDatabases`.
+- **Not yet**: "secrets whose value is older than 12 months" needs `secret.value_changed_at`, which `qpanel-db-setup` 0.2.0 adds (a re-wrap bumps `updated_at`, so that column cannot answer it), and the secret store writing it on a create or a
+  change of a password (never on a re-wrap). Both come with the release of that migration: no statement of this service selects the column before it exists.
+
+**Tests.** The unit tests (`test/unit/statsModule.test.mts`, `statsGrid.test.mts`) assert the text and the parameters of every statement and what each row becomes. `test/integration/stats.test.mts` runs the real SQL. The figures are
+global and `qpanel_test` is shared, so the file holds a PostgreSQL advisory lock (`STATS_LOCK_KEY`) from its first row to its last and names every row `test-stats-…` (a killed run's leavings are deleted first). The service runs with **a clock
+in the year 1000** (`startServer`'s `now` option), where no other file has a domain, so the expiry windows and `expired` are checked as the exact difference the file's rows make. What other files' rows move is checked twice inside one repeatable-read transaction: the service's statement,
+and the independent count of `test/support/statsReference.mts`, which shares no code with the SQL.
+
 ## Health
 
 `GET /health` answers `200 {"status":"ok","redis":true,"postgres":true}` or `503 {"status":"unavailable", ...}` with the flag of the store that
@@ -523,3 +554,6 @@ Not in a transaction: the audit row is the only write, so there is nothing to ro
   credential rules (`readCredentialCreate` / `readCredentialUpdate`, `applyEngineRules`) and the secret writes (`storeNewPassword`, `updateWithPassword`) are shared between accounts and application users. No audit row for the CRUD or the links.
 - Audit log (Phase 11): `limit` defaults to 50 here (`readPaging` takes the default as a second argument), not the 25 of the other lists; the count scans the whole filtered table, which is fine for one admin's log and would want an index on `entity_type`,
   `occurred_at` or a cached count if it ever grows to millions.
+- Statistics (Phase 10): `globalStats` runs seven statements, `clientStats` four and `engineStats` three, each aggregating in PostgreSQL; the zero entries (every engine, every environment and shared) come from the database's enums, so only the integration
+  test can prove them. Money is a `Float` of whole cents. `startServer` takes a `now` option (the clock, `Date.now` by default) only so that the integration test can pin today. The
+  figure of secrets older than 12 months is not here yet (`secret.value_changed_at` arrives with `qpanel-db-setup` 0.2.0, and the secret store writes it then).

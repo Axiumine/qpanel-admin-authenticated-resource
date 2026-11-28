@@ -10,6 +10,7 @@ import { registrarModule } from '../modules/registrar/index.mts'
 import { secretModule } from '../modules/secret/index.mts'
 import { serviceModule } from '../modules/service/index.mts'
 import { sessionModule } from '../modules/session/index.mts'
+import { statsModule } from '../modules/stats/index.mts'
 import { subdomainModule } from '../modules/subdomain/index.mts'
 import type { GraphQLModule } from './module.mts'
 
@@ -30,5 +31,6 @@ export const MODULES: readonly GraphQLModule[] = [
   dbAccountModule,
   appDatabaseModule,
   secretModule,
-  auditModule
+  auditModule,
+  statsModule
 ]

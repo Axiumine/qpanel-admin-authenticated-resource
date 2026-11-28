@@ -16,6 +16,7 @@ import { registrarModule } from '../../src/modules/registrar/index.mts'
 import { secretModule } from '../../src/modules/secret/index.mts'
 import { serviceModule } from '../../src/modules/service/index.mts'
 import { sessionModule } from '../../src/modules/session/index.mts'
+import { statsModule } from '../../src/modules/stats/index.mts'
 import { subdomainModule } from '../../src/modules/subdomain/index.mts'
 import { graphql, GraphQLObjectType } from '../support/graphql.mts'
 
@@ -88,7 +89,7 @@ describe('buildSchema', () => {
     expect(result.errors?.map((error) => error.message)).toEqual(['Type Mutation must define one or more fields.'])
   })
 
-  it('registers the session, account, registrar, client, domain, subdomain, service, datacenter, database instance, management account, application database, secret and audit modules', () => {
+  it('registers the session, account, registrar, client, domain, subdomain, service, datacenter, database instance, management account, application database, secret, audit and statistics modules', () => {
     expect(MODULES).toEqual([
       sessionModule,
       accountModule,
@@ -102,7 +103,8 @@ describe('buildSchema', () => {
       dbAccountModule,
       appDatabaseModule,
       secretModule,
-      auditModule
+      auditModule,
+      statsModule
     ])
     expect(sessionModule.name).toBe('session')
     expect(accountModule.name).toBe('account')
@@ -117,6 +119,7 @@ describe('buildSchema', () => {
     expect(appDatabaseModule.name).toBe('appDatabase')
     expect(secretModule.name).toBe('secret')
     expect(auditModule.name).toBe('audit')
+    expect(statsModule.name).toBe('stats')
     expect(Object.keys(buildSchema(MODULES).getQueryType()?.getFields() ?? {})).toEqual([
       'session',
       'me',
@@ -133,7 +136,10 @@ describe('buildSchema', () => {
       'dbAccount',
       'appDatabaseUser',
       'auditEvents',
-      'auditActions'
+      'auditActions',
+      'globalStats',
+      'clientStats',
+      'engineStats'
     ])
   })
 
@@ -796,5 +802,98 @@ describe('the audit log schema', () => {
     expect(queries['auditActions']?.type.toString()).toBe('[String!]!')
     expect(queries['auditActions']?.args).toEqual([])
     expect(Object.keys(schema.getMutationType()?.getFields() ?? {}).filter((name) => /audit/iu.test(name))).toEqual([])
+  })
+})
+
+describe('the statistics schema', () => {
+  const schema = buildSchema(MODULES)
+  const typesOf = (name: string) =>
+    Object.fromEntries(
+      Object.entries(
+        (schema.getType(name) as { getFields(): Record<string, { type: { toString(): string } }> }).getFields()
+      ).map(([field, definition]) => [field, definition.type.toString()])
+    )
+
+  it('answers the dashboard as one object: counts, a list per engine, a grid of databases, the expiry windows and the revenue', () => {
+    expect(typesOf('GlobalStats')).toEqual({
+      clients: 'ClientCounts!',
+      domains: 'Int!',
+      subdomains: 'Int!',
+      services: 'Int!',
+      datacenters: 'Int!',
+      instances: '[EngineInstanceStats!]!',
+      appDatabases: '[AppDatabaseStats!]!',
+      expiry: 'ExpiryStats!',
+      revenue: 'RevenueStats!'
+    })
+    expect(typesOf('ClientCounts')).toEqual({ active: 'Int!', archived: 'Int!' })
+    expect(typesOf('EngineInstanceStats')).toEqual({ engine: 'DbEngine!', instances: 'Int!', nodes: 'Int!' })
+    expect(typesOf('AppDatabaseStats')).toEqual({
+      engine: 'DbEngine!',
+      environment: 'Environment',
+      databases: 'Int!',
+      users: 'Int!'
+    })
+    expect(typesOf('ExpiryStats')).toEqual({ expired: 'Int!', within30Days: 'Int!', within60Days: 'Int!', within90Days: 'Int!' })
+  })
+
+  it('keeps money in cents as a Float, so a large sum cannot overflow an Int', () => {
+    expect(typesOf('RevenueStats')).toEqual({
+      yearlyCents: 'Float!',
+      oneOffCents: 'Float!',
+      byRegistrar: '[RegistrarRevenue!]!',
+      topClients: '[ClientRevenue!]!'
+    })
+    expect(typesOf('RegistrarRevenue')).toEqual({
+      id: 'ID!',
+      name: 'String!',
+      domains: 'Int!',
+      yearlyCents: 'Float!',
+      oneOffCents: 'Float!'
+    })
+    expect(typesOf('ClientRevenue')).toEqual({ id: 'ID!', legalName: 'String!', yearlyCents: 'Float!', oneOffCents: 'Float!' })
+  })
+
+  it('answers a client and an engine', () => {
+    expect(typesOf('ClientStats')).toEqual({
+      domains: 'Int!',
+      subdomains: 'Int!',
+      services: 'Int!',
+      notes: 'Int!',
+      appDatabases: '[AppDatabaseStats!]!',
+      yearlyCents: 'Float!',
+      oneOffCents: 'Float!',
+      nextExpiry: 'NextExpiry'
+    })
+    expect(typesOf('NextExpiry')).toEqual({
+      domainId: 'ID!',
+      domainName: 'String!',
+      expiresOn: 'String!',
+      daysToExpiry: 'Int!'
+    })
+    expect(typesOf('EngineStats')).toEqual({
+      engine: 'DbEngine!',
+      instances: 'Int!',
+      nodes: 'Int!',
+      datacenters: 'Int!',
+      accounts: 'Int!',
+      clients: 'Int!',
+      versions: '[EngineVersionStats!]!',
+      appDatabases: '[AppDatabaseStats!]!'
+    })
+    expect(typesOf('EngineVersionStats')).toEqual({ version: 'String', instances: 'Int!' })
+  })
+
+  it('has three read-only queries: no argument for the dashboard, an id for a client, an engine for an engine', () => {
+    const queries = schema.getQueryType()?.getFields() ?? {}
+    const args = (name: string) => (queries[name]?.args ?? []).map((argument) => `${argument.name}: ${argument.type.toString()}`)
+
+    expect(queries['globalStats']?.type.toString()).toBe('GlobalStats!')
+    expect(args('globalStats')).toEqual([])
+    expect(queries['clientStats']?.type.toString()).toBe('ClientStats!')
+    expect(args('clientStats')).toEqual(['id: ID!'])
+    expect(queries['engineStats']?.type.toString()).toBe('EngineStats!')
+    expect(args('engineStats')).toEqual(['engine: DbEngine!'])
+    expect(Object.keys(schema.getMutationType()?.getFields() ?? {}).filter((name) => /stat/iu.test(name))).toEqual([])
   })
 })
