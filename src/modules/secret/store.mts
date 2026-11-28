@@ -10,6 +10,9 @@ import { type Kysely, sql } from 'kysely'
  *
  * ⚠️ The plaintext is a parameter of these functions and goes no further than `encryptSecret`: it is not logged, not in an error,
  * not in a statement.
+ *
+ * ⚠️ `value_changed_at` is the age of a password: the two writes of a value here set it, and nothing else may. A re-wrap of the
+ * master key (qpanel-db-setup) changes no value and leaves it alone, which is why `updated_at`, bumped by every update, is not it.
  */
 
 /**
@@ -26,7 +29,7 @@ export async function createSecret(
 
   await trx
     .insertInto('secret')
-    .values({ id, purpose, ...encryptSecret(ring, { id, purpose, plaintext }) })
+    .values({ id, purpose, ...encryptSecret(ring, { id, purpose, plaintext }), valueChangedAt: sql`now()` })
     .execute()
 
   return id
@@ -44,7 +47,7 @@ export async function replaceSecret(
 ): Promise<void> {
   await trx
     .updateTable('secret')
-    .set({ ...encryptSecret(ring, { ...secret, plaintext }), updatedAt: sql`now()` })
+    .set({ ...encryptSecret(ring, { ...secret, plaintext }), valueChangedAt: sql`now()`, updatedAt: sql`now()` })
     .where('id', '=', secret.id)
     .returning('id')
     .executeTakeFirstOrThrow()

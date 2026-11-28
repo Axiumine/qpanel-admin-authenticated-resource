@@ -1,7 +1,7 @@
 import { sql } from 'kysely'
 import { describe, expect, it } from 'vitest'
 
-import { appDatabaseCounts, engineCounts } from '../../src/modules/stats/grid.mts'
+import { appDatabaseCounts, engineCounts, staleCredentialCounts } from '../../src/modules/stats/grid.mts'
 import { readAll, readOne } from '../../src/modules/stats/sql.mts'
 import { createFakeDb } from '../support/fakeDb.mts'
 
@@ -38,6 +38,27 @@ describe('appDatabaseCounts', () => {
 
   it('answers no entry for no row', () => {
     expect(appDatabaseCounts([])).toStrictEqual([])
+  })
+})
+
+describe('staleCredentialCounts', () => {
+  it('turns the text of each count into a number, in the order given, and adds them up', () => {
+    expect(
+      staleCredentialCounts([
+        { purpose: 'app_database_user.password', secrets: '12' },
+        { purpose: 'db_account.password', secrets: '30' }
+      ])
+    ).toStrictEqual({
+      total: 42,
+      byPurpose: [
+        { purpose: 'app_database_user.password', count: 12 },
+        { purpose: 'db_account.password', count: 30 }
+      ]
+    })
+  })
+
+  it('answers a total of 0 and no entry for no row', () => {
+    expect(staleCredentialCounts([])).toStrictEqual({ total: 0, byPurpose: [] })
   })
 })
 

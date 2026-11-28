@@ -78,6 +78,25 @@ export const typeDefs = /* GraphQL */ `
   }
 
   """
+  How many old passwords there are of one purpose.
+  """
+  type StaleCredentialPurposeStats {
+    purpose: SecretPurpose!
+    count: Int!
+  }
+
+  """
+  The passwords that have not changed for more than 12 months: those whose value was last written before the same instant a year
+  ago (UTC; from a 29 February, the 28 February of the year before). One changed exactly a year ago is not among them. A change of
+  the master key re-wraps the key of every secret but changes no password, so it makes none of them younger. byPurpose has one
+  entry for each purpose, 0 where there is none, and total is their sum.
+  """
+  type StaleCredentialStats {
+    total: Int!
+    byPurpose: [StaleCredentialPurposeStats!]!
+  }
+
+  """
   The dashboard: everything the agency keeps, counted. instances has one entry for each of the four engines, appDatabases one for
   each engine and each environment (and shared), 0 where there is none.
   """
@@ -91,6 +110,7 @@ export const typeDefs = /* GraphQL */ `
     appDatabases: [AppDatabaseStats!]!
     expiry: ExpiryStats!
     revenue: RevenueStats!
+    staleCredentials: StaleCredentialStats!
   }
 
   """

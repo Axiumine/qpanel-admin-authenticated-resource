@@ -1,8 +1,15 @@
 import type { Database } from '@thedoctorweb_agency/qpanel-common/db/schema'
 import type { Kysely } from 'kysely'
 
-import { utcDate, utcDateAfter } from '../../input/date.mts'
-import { appDatabaseCounts, type AppDatabaseCountView, engineCounts, type EngineCountView } from './grid.mts'
+import { utcDate, utcDateAfter, utcYearBefore } from '../../input/date.mts'
+import {
+  appDatabaseCounts,
+  type AppDatabaseCountView,
+  engineCounts,
+  type EngineCountView,
+  staleCredentialCounts,
+  type StaleCredentialsView
+} from './grid.mts'
 import { readAll, readOne } from './sql.mts'
 import {
   appDatabaseGrid,
@@ -11,6 +18,7 @@ import {
   globalCounts,
   registrarRevenue,
   revenueTotal,
+  staleSecrets,
   topClientRevenue
 } from './statements.mts'
 
@@ -45,11 +53,13 @@ export interface GlobalStatsView {
       readonly oneOffCents: number
     }[]
   }
+  readonly staleCredentials: StaleCredentialsView
 }
 
 /**
  * Every figure of the dashboard, one statement per group, all sent at once. `now` is the injected clock: "today" is its UTC date, and
- * the expiry windows count from it, never from the database's clock.
+ * the expiry windows count from it, never from the database's clock. A secret is old when its value last changed before the same
+ * instant a year earlier.
  */
 export async function readGlobalStats(db: Kysely<Database>, now: number): Promise<GlobalStatsView> {
   const today = utcDate(now)
@@ -57,14 +67,15 @@ export async function readGlobalStats(db: Kysely<Database>, now: number): Promis
   const in60 = utcDateAfter(now, 60)
   const in90 = utcDateAfter(now, 90)
 
-  const [counts, instances, appDatabases, expiry, revenue, registrars, topClients] = await Promise.all([
+  const [counts, instances, appDatabases, expiry, revenue, registrars, topClients, secrets] = await Promise.all([
     readOne(db, globalCounts()),
     readAll(db, engineInstances()),
     readAll(db, appDatabaseGrid()),
     readOne(db, expiryCounts(today, in30, in60, in90)),
     readOne(db, revenueTotal()),
     readAll(db, registrarRevenue()),
-    readAll(db, topClientRevenue())
+    readAll(db, topClientRevenue()),
+    readAll(db, staleSecrets(utcYearBefore(now)))
   ])
 
   return {
@@ -97,6 +108,7 @@ export async function readGlobalStats(db: Kysely<Database>, now: number): Promis
         yearlyCents: Number(row.yearlyCents),
         oneOffCents: Number(row.oneOffCents)
       }))
-    }
+    },
+    staleCredentials: staleCredentialCounts(secrets)
   }
 }

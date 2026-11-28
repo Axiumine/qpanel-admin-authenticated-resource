@@ -1,5 +1,6 @@
 import type { Database, DbEngine, Environment, InvoiceFrequency } from '@thedoctorweb_agency/qpanel-common/db/schema'
 import { DB_ENGINES, ENVIRONMENTS } from '@thedoctorweb_agency/qpanel-common/db/schema'
+import { SECRET_PURPOSES } from '@thedoctorweb_agency/qpanel-common/encryption/secretCipher'
 import type { Kysely } from 'kysely'
 
 /**
@@ -32,6 +33,7 @@ export interface Snapshot {
   readonly appDatabases: { id: string; idDbInstance: string }[]
   readonly users: { id: string; idAppDatabase: string }[]
   readonly links: { idSubdomain: string; idAppDatabaseUser: string }[]
+  readonly secrets: { purpose: string; valueChangedAt: Date }[]
 }
 
 /** Every table the statistics read, whole. Call it on the transaction that also runs the statement under test. */
@@ -51,7 +53,8 @@ export async function readSnapshot(trx: Kysely<Database>): Promise<Snapshot> {
     accounts: await trx.selectFrom('dbAccount').select('idDbInstance').execute(),
     appDatabases: await trx.selectFrom('appDatabase').select(['id', 'idDbInstance']).execute(),
     users: await trx.selectFrom('appDatabaseUser').select(['id', 'idAppDatabase']).execute(),
-    links: await trx.selectFrom('subdomainAppDatabase').select(['idSubdomain', 'idAppDatabaseUser']).execute()
+    links: await trx.selectFrom('subdomainAppDatabase').select(['idSubdomain', 'idAppDatabaseUser']).execute(),
+    secrets: await trx.selectFrom('secret').select(['purpose', 'valueChangedAt']).execute()
   }
 }
 
@@ -210,4 +213,12 @@ export function engineVersions(snapshot: Snapshot, engine: DbEngine): Map<string
   }
 
   return versions
+}
+
+/** The secrets whose value last changed before `cutoff`, of each purpose in the order of the list, 0 for a purpose with none. */
+export function staleSecrets(snapshot: Snapshot, cutoff: Date) {
+  return SECRET_PURPOSES.map((purpose) => ({
+    purpose,
+    count: snapshot.secrets.filter((secret) => secret.purpose === purpose && secret.valueChangedAt < cutoff).length
+  }))
 }

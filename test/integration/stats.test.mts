@@ -1,9 +1,10 @@
 import type { Database, DbEngine, Environment, InvoiceFrequency } from '@thedoctorweb_agency/qpanel-common/db/schema'
-import type { Kysely } from 'kysely'
+import type { SecretPurpose } from '@thedoctorweb_agency/qpanel-common/encryption/secretCipher'
+import { type Kysely, sql } from 'kysely'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 
-import { utcDate, utcDateAfter } from '../../src/input/date.mts'
-import { appDatabaseCounts, engineCounts } from '../../src/modules/stats/grid.mts'
+import { utcDate, utcDateAfter, utcYearBefore } from '../../src/input/date.mts'
+import { appDatabaseCounts, engineCounts, staleCredentialCounts } from '../../src/modules/stats/grid.mts'
 import { readAll, readOne } from '../../src/modules/stats/sql.mts'
 import {
   appDatabaseGrid,
@@ -15,6 +16,7 @@ import {
   globalCounts,
   registrarRevenue,
   revenueTotal,
+  staleSecrets,
   topClientRevenue
 } from '../../src/modules/stats/statements.mts'
 import { acquireStatsLock, type AdminLock, LOCK_HOOK_MS, openTestDatabase } from '../support/db.mts'
@@ -37,6 +39,8 @@ import * as reference from '../support/statsReference.mts'
  *   after it, so no other file's rows move the expiry figures while this one runs. They are checked as the difference between the
  *   figures read before the scene is written and after it, so a row this file did not write cannot count either. The service takes
  *   the clock as an argument; nothing else here depends on it.
+ * - The old secrets are counted the same way. The scene's passwords changed around the year 999, long before any real one, and are
+ *   deleted with their owners (a killed run's orphans by their date).
  * - A figure that other files' rows move (the count of clients, the instances of an engine) is read two ways inside one
  *   repeatable-read transaction: the service's own statement, and the independent count of `test/support/statsReference.mts`.
  *   The two must be equal, whatever else is in the tables.
@@ -65,6 +69,8 @@ let authorization: string
 let lock: AdminLock
 /** The expiry figures as they were under the lock, before this file wrote its scene. */
 let expiryBefore: Expiry
+/** The old secrets, read at the same moment. */
+let staleBefore: StaleCredentials
 
 beforeAll(async () => {
   lock = await acquireStatsLock()
@@ -72,7 +78,7 @@ beforeAll(async () => {
   service = await startLiveService({ now: () => NOW })
   authorization = (await service.login()).authorization
   await clean()
-  expiryBefore = (await globalStats()).expiry
+  ;({ expiry: expiryBefore, staleCredentials: staleBefore } = await globalStats())
   await buildScene()
 }, LOCK_HOOK_MS)
 
@@ -99,6 +105,11 @@ async function clean() {
   }
 
   await db.deleteFrom('dbInstance').where('name', 'like', `${F}%`).execute()
+  // The trigger deletes the secret of an owner with it: what is left is an orphan of a run killed between the two writes.
+  await db
+    .deleteFrom('secret')
+    .where('valueChangedAt', '<', sql<Date>`${'1001-01-01T00:00:00Z'}::timestamptz`)
+    .execute()
   await db.deleteFrom('datacenter').where('name', 'like', `${F}%`).execute()
 
   const clients = (await db.selectFrom('client').select('id').where('legalName', 'like', `${F}%`).execute()).map((row) => row.id)
@@ -208,6 +219,50 @@ async function link(idSubdomain: string, idAppDatabaseUser: string) {
   await db.insertInto('subdomainAppDatabase').values({ idSubdomain, idAppDatabaseUser }).execute()
 }
 
+/**
+ * A secret whose value last changed at `changed` (text, so that no time zone of this process can move an instant of the year 999),
+ * and its id. Its bytes are zeros: the statistics never read one.
+ */
+async function secret(purpose: SecretPurpose, changed: string): Promise<string> {
+  const row = await db
+    .insertInto('secret')
+    .values({
+      purpose,
+      ciphertext: Buffer.alloc(1),
+      iv: Buffer.alloc(12),
+      authTag: Buffer.alloc(16),
+      wrappedDek: Buffer.alloc(60),
+      keyVersion: 1,
+      valueChangedAt: sql<Date>`${changed}::timestamptz`
+    })
+    .returning('id')
+    .executeTakeFirstOrThrow()
+
+  return row.id
+}
+
+async function userPassword(idAppDatabaseUser: string, changed: string) {
+  await db
+    .updateTable('appDatabaseUser')
+    .set({ idSecret: await secret('app_database_user.password', changed) })
+    .where('id', '=', idAppDatabaseUser)
+    .execute()
+}
+
+/** When the scene's passwords last changed, around the instant a year before the service's clock: 0999-03-01 at noon. */
+const CHANGED = {
+  aMillisecondOverAYear: '0999-03-01T11:59:59.999Z',
+  exactlyAYear: '0999-03-01T12:00:00.000Z',
+  longAgo: '0998-06-01T00:00:00.000Z',
+  aMonthOverAYear: '0999-02-01T00:00:00.000Z',
+  aMonthAgo: '1000-02-01T00:00:00.000Z'
+}
+
+interface StaleCredentials {
+  total: number
+  byPurpose: { purpose: string; count: number }[]
+}
+
 interface Expiry {
   expired: number
   within30Days: number
@@ -310,8 +365,16 @@ async function buildScene() {
   await db
     .insertInto('dbAccount')
     .values([
-      { idDbInstance: pgProduction, username: 'root' },
-      { idDbInstance: pgProduction, username: 'backup' }
+      {
+        idDbInstance: pgProduction,
+        username: 'root',
+        idSecret: await secret('db_account.password', CHANGED.aMillisecondOverAYear)
+      },
+      {
+        idDbInstance: pgProduction,
+        username: 'backup',
+        idSecret: await secret('db_account.password', CHANGED.exactlyAYear)
+      }
     ])
     .execute()
 
@@ -330,6 +393,10 @@ async function buildScene() {
   await link(www, u3)
   await link(shop, u4)
   await link(blog, u1)
+
+  await userPassword(u1, CHANGED.longAgo)
+  await userPassword(u2, CHANGED.aMonthOverAYear)
+  await userPassword(u3, CHANGED.aMonthAgo)
 }
 
 const CLIENT_STATS = `query ($id: ID!) { clientStats(id: $id) {
@@ -350,6 +417,7 @@ const GLOBAL_STATS = `{ globalStats {
     byRegistrar { id name domains yearlyCents oneOffCents }
     topClients { id legalName yearlyCents oneOffCents }
   }
+  staleCredentials { total byPurpose { purpose count } }
 } }`
 
 const ENGINE_STATS = `query ($engine: DbEngine!) { engineStats(engine: $engine) {
@@ -380,6 +448,7 @@ async function globalStats() {
     instances: { engine: string; instances: number; nodes: number }[]
     appDatabases: { engine: string; environment: string | null; databases: number; users: number }[]
     expiry: Expiry
+    staleCredentials: StaleCredentials
     revenue: {
       yearlyCents: number
       oneOffCents: number
@@ -527,6 +596,21 @@ describe('globalStats', () => {
     expect(added).toStrictEqual({ expired: 2, within30Days: 2, within60Days: 4, within90Days: 5 })
   })
 
+  it('counts the passwords unchanged for more than a year, by purpose: exactly a year is not more, and no later update counts', async () => {
+    const after = (await globalStats()).staleCredentials
+    const added = after.byPurpose.map(({ purpose, count }) => ({
+      purpose,
+      count: count - (staleBefore.byPurpose.find((entry) => entry.purpose === purpose)?.count ?? 0)
+    }))
+
+    // every secret above was written just now, so its `updated_at` is today's: only `value_changed_at` makes any of them old
+    expect(after.total - staleBefore.total).toBe(3)
+    expect(added).toStrictEqual([
+      { purpose: 'DB_ACCOUNT_PASSWORD', count: 1 },
+      { purpose: 'APP_DATABASE_USER_PASSWORD', count: 2 }
+    ])
+  })
+
   it('lists every registrar with what its domains bill, the ones with none at 0, most yearly revenue first, then by name', async () => {
     const mine = (await globalStats()).revenue.byRegistrar.filter((entry) => entry.name.startsWith(F))
 
@@ -566,6 +650,11 @@ describe('globalStats', () => {
         const top = await readAll(trx, topClientRevenue())
         const [in30, in60, in90] = [utcDateAfter(NOW, 30), utcDateAfter(NOW, 60), utcDateAfter(NOW, 90)]
         const windows = await readOne(trx, expiryCounts(TODAY, in30, in60, in90))
+        const cutoff = utcYearBefore(NOW)
+
+        expect(staleCredentialCounts(await readAll(trx, staleSecrets(cutoff))).byPurpose).toStrictEqual(
+          reference.staleSecrets(snapshot, new Date(cutoff))
+        )
 
         expect(Object.fromEntries(Object.entries(counts).map(([key, value]) => [key, Number(value)]))).toStrictEqual(
           reference.counts(snapshot)

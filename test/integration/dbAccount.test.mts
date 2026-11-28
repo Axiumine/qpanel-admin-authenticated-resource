@@ -98,6 +98,13 @@ async function reveal(id: string, userAgent: string) {
   return (await response.json()) as { data: { revealSecret: string } | null; errors?: { extensions: { code: string } }[] }
 }
 
+/** A date long past, to give a secret before an update: a write of `value_changed_at` shows against it, a missing one too. */
+const AGED = new Date('2020-01-01T00:00:00.000Z')
+
+async function age(id: string) {
+  await db.updateTable('secret').set({ valueChangedAt: AGED }).where('id', '=', id).execute()
+}
+
 async function secretRow(id: string) {
   return await db.selectFrom('secret').selectAll().where('id', '=', id).executeTakeFirst()
 }
@@ -128,6 +135,7 @@ describe('createDbAccount', () => {
     const secret = await secretRow(account.secretId as string)
 
     expect(secret).toMatchObject({ id: account.secretId, purpose: 'db_account.password', keyVersion: 1, rotatedAt: null })
+    expect(secret?.valueChangedAt).toStrictEqual(secret?.createdAt)
     expect(secret?.ciphertext).toHaveLength(Buffer.byteLength(FAKE))
     expect(secret?.iv).toHaveLength(12)
     expect(secret?.authTag).toHaveLength(16)
@@ -264,6 +272,9 @@ describe('createDbAccount', () => {
 describe('updateDbAccount', () => {
   it('sets what is named and leaves the rest, and the password with it', async () => {
     const account = await create(await instance('upd'), { authDatabase: 'admin', roles: ['root'], password: FAKE, notes: 'n' })
+
+    await age(account.secretId as string)
+
     const before = await secretRow(account.secretId as string)
     const answer = await gql(service, authorization, UPDATE, { id: account.id, input: { username: ' admin2 ', notes: null } })
     const updated = answer.data?.['updateDbAccount'] as Account
@@ -280,10 +291,14 @@ describe('updateDbAccount', () => {
     })
     expect(after?.ciphertext.equals(before?.ciphertext as Buffer)).toBe(true)
     expect(after?.updatedAt).toStrictEqual(before?.updatedAt)
+    expect(after?.valueChangedAt).toStrictEqual(AGED)
   })
 
   it('re-encrypts the password in place: the same secret, a new ciphertext, the old password gone', async () => {
     const account = await create(await instance('rekey'), { password: FAKE })
+
+    await age(account.secretId as string)
+
     const before = await secretRow(account.secretId as string)
     const answer = await gql(service, authorization, UPDATE, { id: account.id, input: { password: OTHER_FAKE } })
     const updated = answer.data?.['updateDbAccount'] as Account
@@ -296,6 +311,9 @@ describe('updateDbAccount', () => {
     expect(after?.iv.equals(before?.iv as Buffer)).toBe(false)
     expect(after?.wrappedDek.equals(before?.wrappedDek as Buffer)).toBe(false)
     expect((after?.updatedAt.getTime() ?? 0) >= (before?.updatedAt.getTime() ?? 1)).toBe(true)
+    // one `now()` for both: the value changed in the statement that updated the row
+    expect(after?.valueChangedAt).toStrictEqual(after?.updatedAt)
+    expect(after?.valueChangedAt).not.toStrictEqual(AGED)
     expect(
       await db
         .selectFrom('secret')

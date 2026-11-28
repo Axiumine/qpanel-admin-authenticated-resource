@@ -824,7 +824,8 @@ describe('the statistics schema', () => {
       instances: '[EngineInstanceStats!]!',
       appDatabases: '[AppDatabaseStats!]!',
       expiry: 'ExpiryStats!',
-      revenue: 'RevenueStats!'
+      revenue: 'RevenueStats!',
+      staleCredentials: 'StaleCredentialStats!'
     })
     expect(typesOf('ClientCounts')).toEqual({ active: 'Int!', archived: 'Int!' })
     expect(typesOf('EngineInstanceStats')).toEqual({ engine: 'DbEngine!', instances: 'Int!', nodes: 'Int!' })
@@ -835,6 +836,19 @@ describe('the statistics schema', () => {
       users: 'Int!'
     })
     expect(typesOf('ExpiryStats')).toEqual({ expired: 'Int!', within30Days: 'Int!', within60Days: 'Int!', within90Days: 'Int!' })
+  })
+
+  it('counts the old secrets in all and by purpose, a purpose being an enum stored as the library spells it', () => {
+    const purposes = (schema.getType('SecretPurpose') as unknown as { getValues(): { name: string; value: unknown }[] })
+      .getValues()
+      .map((value) => [value.name, value.value])
+
+    expect(typesOf('StaleCredentialStats')).toEqual({ total: 'Int!', byPurpose: '[StaleCredentialPurposeStats!]!' })
+    expect(typesOf('StaleCredentialPurposeStats')).toEqual({ purpose: 'SecretPurpose!', count: 'Int!' })
+    expect(purposes).toEqual([
+      ['DB_ACCOUNT_PASSWORD', 'db_account.password'],
+      ['APP_DATABASE_USER_PASSWORD', 'app_database_user.password']
+    ])
   })
 
   it('keeps money in cents as a Float, so a large sum cannot overflow an Int', () => {

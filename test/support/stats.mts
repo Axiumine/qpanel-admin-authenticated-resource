@@ -19,7 +19,7 @@ const EVERY_ENVIRONMENT_SQL = 'unnest(array_append(enum_range(null::qpanel.envir
 const appDatabasesSql = (engines: string): string =>
   `select e.engine, v.environment, count(distinct d.id) as databases, count(u.id) as users from ${engines} cross join ${EVERY_ENVIRONMENT_SQL} left join (qpanel.db_instance i join qpanel.app_database d on d.id_db_instance = i.id ) on i.engine = e.engine and i.environment is not distinct from v.environment left join qpanel.app_database_user u on u.id_app_database = d.id group by e.engine, v.environment order by e.engine, v.environment`
 
-/** Every statement `globalStats` sends, and the parameters it sends with it, for a clock of 2026-11-27 (UTC). */
+/** Every statement `globalStats` sends, and the parameters it sends with it, for a clock of 2026-11-27 at noon (UTC). */
 export const GLOBAL_STATEMENTS: Record<string, readonly unknown[]> = {
   'select (select count(*) from qpanel.client where archived_at is null) as active_clients, (select count(*) from qpanel.client where archived_at is not null) as archived_clients, (select count(*) from qpanel.domain) as domains, (select count(*) from qpanel.subdomain) as subdomains, (select count(*) from qpanel.service) as services, (select count(*) from qpanel.datacenter) as datacenters':
     [],
@@ -32,7 +32,9 @@ export const GLOBAL_STATEMENTS: Record<string, readonly unknown[]> = {
   [`select r.id, r.name, count(b.id) as domains, ${YEARLY_SQL} as yearly_cents, ${ONE_OFF_SQL} as one_off_cents from qpanel.registrar r left join qpanel.domain b on b.id_registrar = r.id group by r.id, r.name order by yearly_cents desc, r.name asc, r.id asc`]:
     [],
   [`with ${BILLING_SQL} select t.id, t.legal_name, t.yearly_cents, t.one_off_cents from ( select c.id, c.legal_name, ${YEARLY_SQL} as yearly_cents, ${ONE_OFF_SQL} as one_off_cents from billing b join qpanel.client c on c.id = b.id_client group by c.id, c.legal_name ) t where t.yearly_cents > 0 order by t.yearly_cents desc, t.id asc limit $1`]:
-    [10]
+    [10],
+  'select p.purpose, count(s.id) as secrets from unnest($1::text[]) with ordinality as p(purpose, position) left join qpanel.secret s on s.purpose = p.purpose and s.value_changed_at < $2::timestamptz group by p.purpose, p.position order by p.position':
+    [['db_account.password', 'app_database_user.password'], '2025-11-27T12:00:00.000Z']
 }
 
 /** The ids the client and engine tests use. */
@@ -98,4 +100,12 @@ export function engineRows(figures: Record<string, [number, number]> = {}) {
 
     return { engine: engine.toLowerCase(), instances: String(instances), nodes: String(nodes) }
   })
+}
+
+/** The rows of the old secrets as PostgreSQL answers them: one for each purpose, in the order of the list, counts as text. */
+export function secretRows(dbAccounts = 0, appDatabaseUsers = 0) {
+  return [
+    { purpose: 'db_account.password', secrets: String(dbAccounts) },
+    { purpose: 'app_database_user.password', secrets: String(appDatabaseUsers) }
+  ]
 }

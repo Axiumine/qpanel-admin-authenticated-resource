@@ -10,7 +10,8 @@ import {
   expectedGrid,
   flat,
   GLOBAL_STATEMENTS,
-  gridRows
+  gridRows,
+  secretRows
 } from '../support/stats.mts'
 import { errorCodes } from '../support/vault.mts'
 
@@ -114,6 +115,7 @@ interface GlobalScene {
   readonly total?: Rows
   readonly registrars?: Rows
   readonly topClients?: Rows
+  readonly secrets?: Rows
 }
 
 /** The dashboard's statements, told apart by the text each is the only one to have. */
@@ -121,6 +123,7 @@ function dashboard(scene: GlobalScene = {}) {
   return (text: string): Rows => {
     if (text.includes('as active_clients')) return scene.counts ?? [ZERO_COUNTS]
     if (text.includes('as within_30_days')) return scene.expiry ?? [ZERO_EXPIRY]
+    if (text.includes('as secrets')) return scene.secrets ?? secretRows()
     if (text.endsWith('limit $1')) return scene.topClients ?? []
     if (text.includes('from qpanel.registrar r')) return scene.registrars ?? []
     if (text.startsWith('with billing')) return scene.total ?? [ZERO_MONEY]
@@ -141,6 +144,7 @@ const GLOBAL_QUERY = `{ globalStats {
     byRegistrar { id name domains yearlyCents oneOffCents }
     topClients { id legalName yearlyCents oneOffCents }
   }
+  staleCredentials { total byPurpose { purpose count } }
 } }`
 
 describe('globalStats', () => {
@@ -166,7 +170,8 @@ describe('globalStats', () => {
         topClients: [
           { id: 'c-1', legal_name: 'Acme Srl', yearly_cents: '700000', one_off_cents: '2500' },
           { id: 'c-2', legal_name: 'Beta SpA', yearly_cents: '1200', one_off_cents: '0' }
-        ]
+        ],
+        secrets: secretRows(3, 4)
       })
     )
     const response = await app.post({ query: GLOBAL_QUERY })
@@ -203,6 +208,13 @@ describe('globalStats', () => {
               { id: 'c-1', legalName: 'Acme Srl', yearlyCents: 700000, oneOffCents: 2500 },
               { id: 'c-2', legalName: 'Beta SpA', yearlyCents: 1200, oneOffCents: 0 }
             ]
+          },
+          staleCredentials: {
+            total: 7,
+            byPurpose: [
+              { purpose: 'DB_ACCOUNT_PASSWORD', count: 3 },
+              { purpose: 'APP_DATABASE_USER_PASSWORD', count: 4 }
+            ]
           }
         }
       }
@@ -229,20 +241,27 @@ describe('globalStats', () => {
           ],
           appDatabases: expectedGrid({}),
           expiry: { expired: 0, within30Days: 0, within60Days: 0, within90Days: 0 },
-          revenue: { yearlyCents: 0, oneOffCents: 0, byRegistrar: [], topClients: [] }
+          revenue: { yearlyCents: 0, oneOffCents: 0, byRegistrar: [], topClients: [] },
+          staleCredentials: {
+            total: 0,
+            byPurpose: [
+              { purpose: 'DB_ACCOUNT_PASSWORD', count: 0 },
+              { purpose: 'APP_DATABASE_USER_PASSWORD', count: 0 }
+            ]
+          }
         }
       }
     })
     expect(expectedGrid({})).toHaveLength(20)
   })
 
-  it('sends one statement per figure group, seven in all, as these texts and with these parameters', async () => {
+  it('sends one statement per figure group, eight in all, as these texts and with these parameters', async () => {
     const app = await start(dashboard())
 
     await app.post({ query: GLOBAL_QUERY })
 
     expect(sent(app)).toStrictEqual(GLOBAL_STATEMENTS)
-    expect(app.fakeDb.queries).toHaveLength(7)
+    expect(app.fakeDb.queries).toHaveLength(8)
   })
 
   it('counts the expiry windows from the UTC date of the injected clock: 2026-11-27 and the days 30, 60 and 90 after it', async () => {

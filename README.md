@@ -295,7 +295,7 @@ and a password that is **write-only**.
   an empty one is `BAD_USER_INPUT`, **not** a removal (`null` is). Validation runs before any statement.
 - **How it is stored** (`src/modules/secret/store.mts`, the one place that calls `encryptSecret`; ADR-007), always in the transaction of the account: a **new** secret takes its id from `SELECT uuidv7()` (the ciphertext is
   bound to the id, so the id comes first), is encrypted for the purpose `db_account.password` under the ring's current key and inserted, and the account's `id_secret` points at it; a **changed** password is re-encrypted
-  **in place** (same id and purpose, a fresh data key and IVs, the current `key_version`, `updated_at` set), so the pointer and the secret's identity do not move; a **removed** password clears the pointer first and then
+  **in place** (same id and purpose, a fresh data key and IVs, the current `key_version`, `updated_at` set), so the pointer and the secret's identity do not move; both writes set `value_changed_at` to `now()`, the age of the password that the statistics count, and an update that names no password writes nothing to the secret; a **removed** password clears the pointer first and then
   deletes the `secret` row. A failure anywhere rolls the account and its secret back together. `deleteDbAccount` and `deleteDbInstance` delete the secrets too (the migration's `AFTER DELETE` trigger).
 - **The engine decides which fields an account has.** `authDatabase` (up to 64 characters) is MongoDB's `authSource` and must be `null` for every other engine; `hostPattern` (up to 255 characters of letters, digits and
   `. - _ : / %`) is MySQL's host part, defaults to `%` (a blank or `null` one is `%` too) and must be `null` for every other engine. Both are `BAD_USER_INPUT`, checked against the **stored** engine of the instance (the
@@ -392,11 +392,11 @@ Three read-only queries (`src/modules/stats/`) answer every figure of the dashbo
   table is written `qpanel.<table>`: `WithSchemaPlugin` does not reach raw SQL), and every value that is not a constant is a parameter. The statements of one query are sent at once; the figures of one query are not one snapshot.
 - **Zeros are answered, not omitted**: `globalStats.instances` has an entry for each of the four engines, `appDatabases` one for each engine and each of the four environments **and shared** (`environment: null`, an instance that serves
   every environment), twenty in all, and `engineStats.appDatabases` its five. The rows come from the database's own enums (`unnest(enum_range(…))`, with `null` appended for shared) joined to the tables from the left, so an entry with nothing is a 0
-  PostgreSQL counted; they are ordered as the enums are declared, shared last.
+  PostgreSQL counted; they are ordered as the enums are declared, shared last. `globalStats.staleCredentials.byPurpose` has its two entries the same way, from qpanel-common's `SECRET_PURPOSES` (a purpose is text, not a database enum).
 - **Money is whole euro cents**, as `Float` in GraphQL (an `Int` is 32 bits and the yearly revenue of one client can pass it; a `Float` holds every integer up to 2^53). A price is widened to `bigint` before it is multiplied, and `sum` answers text,
   which the readers turn into a number. **Yearly** is each price times its invoices a year (MONTHLY 12, QUARTERLY 4, SEMIANNUAL 2, ANNUAL 1); **ONE_OFF** is invoiced once and is **not** part of it: it is `oneOffCents`. The figures
   come from every domain and from every service that has a price (a service's client is its domain's); archived clients count.
-- **`globalStats`**: `clients { active archived }`, `domains`, `subdomains`, `services`, `datacenters`; `instances` (instances and nodes per engine); `appDatabases` (databases and users per engine and environment); `expiry`; `revenue`.
+- **`globalStats`**: `clients { active archived }`, `domains`, `subdomains`, `services`, `datacenters`; `instances` (instances and nodes per engine); `appDatabases` (databases and users per engine and environment); `expiry`; `revenue`; `staleCredentials`.
   - `expiry { expired within30Days within60Days within90Days }` counts from **the UTC date of the injected clock** (`utcDate(ctx.now())`), never the database's. `expired` is the domains whose date is before today; the three windows are
     **cumulative** and run from today to the day 30, 60 and 90 after it, both ends included, and a domain that has expired is in none of them.
   - `revenue { yearlyCents oneOffCents byRegistrar topClients }`: `byRegistrar` lists **every registrar**, the ones with no domain at 0, most yearly revenue first, then by name, then id, and counts domains only (a service has no registrar).
@@ -406,12 +406,13 @@ Three read-only queries (`src/modules/stats/`) answer every figure of the dashbo
   domain is the one that has already lapsed), a tie to the lowest id, `null` for a client with no domain.
 - **`engineStats(engine)`**: figures of 0 for an engine nothing runs on, never `NOT_FOUND`. `instances`, `nodes`, `datacenters` (distinct datacenters holding a node), `accounts` (management accounts of its instances), `clients` (distinct clients that
   use one of its databases through a link), `versions` (each version in use with its instances, the most used first, then by version; `version: null` is "not known"), `appDatabases`.
-- **Not yet**: "secrets whose value is older than 12 months" needs `secret.value_changed_at`, which `qpanel-db-setup` 0.2.0 adds (a re-wrap bumps `updated_at`, so that column cannot answer it), and the secret store writing it on a create or a
-  change of a password (never on a re-wrap). Both come with the release of that migration: no statement of this service selects the column before it exists.
+  - `staleCredentials { total byPurpose { purpose count } }` (no field of an answer is named for a secret or a password: a schema test refuses it) counts **the passwords that have not changed for more than 12 months**: `secret.value_changed_at` before the instant a year before the injected clock (`utcYearBefore`: the same month, day and
+    time in UTC; from a 29 February, the 28 February before). A value changed exactly a year ago is not counted. The column (qpanel-db-setup 0.2.0) is written by the secret store on a create and on a change of a password, and by nothing else: a
+    master-key re-wrap updates every row, so `updated_at` could not say it. `total` is the sum of `byPurpose`. Nothing of a secret is read but its purpose and that date.
 
 **Tests.** The unit tests (`test/unit/statsModule.test.mts`, `statsGrid.test.mts`) assert the text and the parameters of every statement and what each row becomes. `test/integration/stats.test.mts` runs the real SQL. The figures are
 global and `qpanel_test` is shared, so the file holds a PostgreSQL advisory lock (`STATS_LOCK_KEY`) from its first row to its last and names every row `test-stats-…` (a killed run's leavings are deleted first). The service runs with **a clock
-in the year 1000** (`startServer`'s `now` option), where no other file has a domain, so the expiry windows and `expired` are checked as the exact difference the file's rows make. What other files' rows move is checked twice inside one repeatable-read transaction: the service's statement,
+in the year 1000** (`startServer`'s `now` option), where no other file has a domain, so the expiry windows, `expired` and the old secrets (the scene's passwords changed around the year 999) are checked as the exact difference the file's rows make. What other files' rows move is checked twice inside one repeatable-read transaction: the service's statement,
 and the independent count of `test/support/statsReference.mts`, which shares no code with the SQL.
 
 ## Health
@@ -581,6 +582,6 @@ Not in a transaction: the audit row is the only write, so there is nothing to ro
   credential rules (`readCredentialCreate` / `readCredentialUpdate`, `applyEngineRules`) and the secret writes (`storeNewPassword`, `updateWithPassword`) are shared between accounts and application users. No audit row for the CRUD or the links.
 - Audit log (Phase 11): `limit` defaults to 50 here (`readPaging` takes the default as a second argument), not the 25 of the other lists; the count scans the whole filtered table, which is fine for one admin's log and would want an index on `entity_type`,
   `occurred_at` or a cached count if it ever grows to millions.
-- Statistics (Phase 10): `globalStats` runs seven statements, `clientStats` four and `engineStats` three, each aggregating in PostgreSQL; the zero entries (every engine, every environment and shared) come from the database's enums, so only the integration
-  test can prove them. Money is a `Float` of whole cents. `startServer` takes a `now` option (the clock, `Date.now` by default) only so that the integration test can pin today. The
-  figure of secrets older than 12 months is not here yet (`secret.value_changed_at` arrives with `qpanel-db-setup` 0.2.0, and the secret store writes it then).
+- Statistics (Phase 10): `globalStats` runs eight statements, `clientStats` four and `engineStats` three, each aggregating in PostgreSQL; the zero entries (every engine, every environment and shared) come from the database's enums, so only the integration
+  test can prove them. Money is a `Float` of whole cents. `startServer` takes a `now` option (the clock, `Date.now` by default) only so that the integration test can pin today. "Older
+  than 12 months" is an instant, not a date: the secret changed before the same time of day a year earlier.

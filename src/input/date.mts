@@ -32,6 +32,21 @@ export function utcDateAfter(now: number, days: number): string {
   return utcDate(now + days * DAY_MS)
 }
 
+/**
+ * The instant twelve calendar months before `now`, as ISO 8601 in UTC: the same month, day and time a year earlier. The year before
+ * a 29 February has none, and the answer is its 28 February.
+ */
+export function utcYearBefore(now: number): string {
+  const instant = new Date(now)
+  const month = instant.getUTCMonth()
+
+  instant.setUTCFullYear(instant.getUTCFullYear() - 1)
+  // A 29 February has rolled over into March: day 0 of a month is the last day of the month before.
+  if (instant.getUTCMonth() !== month) instant.setUTCDate(0)
+
+  return instant.toISOString()
+}
+
 /** Whole days from the UTC date of `now` to `date` (negative once it has passed). Both are midnight UTC, so the result is whole. */
 export function daysUntil(date: string, now: number): number {
   return (Date.parse(date) - Date.parse(utcDate(now))) / DAY_MS

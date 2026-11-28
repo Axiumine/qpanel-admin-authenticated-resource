@@ -150,6 +150,13 @@ async function reveal(id: string, userAgent: string) {
   return (await response.json()) as { data: { revealSecret: string } | null; errors?: { extensions: { code: string } }[] }
 }
 
+/** A date long past, to give a secret before an update: a write of `value_changed_at` shows against it, a missing one too. */
+const AGED = new Date('2020-01-01T00:00:00.000Z')
+
+async function age(id: string) {
+  await db.updateTable('secret').set({ valueChangedAt: AGED }).where('id', '=', id).execute()
+}
+
 async function secretRow(id: string) {
   return await db.selectFrom('secret').selectAll().where('id', '=', id).executeTakeFirst()
 }
@@ -475,7 +482,12 @@ describe('updateAppDatabaseUser', () => {
   it('sets what is named and leaves the rest, and the password with it', async () => {
     const created = await createDatabase(await instance('patch'), 'shop')
     const user = await createUser(created.id, { roles: ['SUPERUSER'], password: FAKE, notes: 'n' })
+
+    await age(user.secretId as string)
+
     const answer = await gql(service, authorization, UPDATE_USER, { id: user.id, input: { username: ' renamed ', notes: null } })
+
+    expect((await secretRow(user.secretId as string))?.valueChangedAt).toStrictEqual(AGED)
 
     expect(answer.data?.['updateAppDatabaseUser']).toMatchObject({
       id: user.id,
@@ -494,6 +506,12 @@ describe('updateAppDatabaseUser', () => {
   it('re-encrypts the password in place: the same secret, a new ciphertext, the old password gone', async () => {
     const created = await createDatabase(await instance('rekey'), 'shop')
     const user = await createUser(created.id, { password: FAKE })
+
+    expect((await secretRow(user.secretId as string))?.valueChangedAt).toStrictEqual(
+      (await secretRow(user.secretId as string))?.createdAt
+    )
+    await age(user.secretId as string)
+
     const before = await secretRow(user.secretId as string)
     const answer = await gql(service, authorization, UPDATE_USER, { id: user.id, input: { password: OTHER_FAKE } })
     const after = await secretRow(user.secretId as string)
@@ -503,6 +521,8 @@ describe('updateAppDatabaseUser', () => {
     expect(after?.ciphertext.equals(before?.ciphertext as Buffer)).toBe(false)
     expect(after?.iv.equals(before?.iv as Buffer)).toBe(false)
     expect(after?.wrappedDek.equals(before?.wrappedDek as Buffer)).toBe(false)
+    expect(after?.valueChangedAt).toStrictEqual(after?.updatedAt)
+    expect(after?.valueChangedAt).not.toStrictEqual(AGED)
     expect((await reveal(user.secretId as string, uniqueUserAgent('rekey'))).data).toStrictEqual({ revealSecret: OTHER_FAKE })
   })
 

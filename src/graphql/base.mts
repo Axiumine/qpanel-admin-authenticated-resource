@@ -40,6 +40,14 @@ export const BASE_TYPE_DEFS = /* GraphQL */ `
   }
 
   """
+  What a stored secret is: the password of a management account, or of a user of an application database.
+  """
+  enum SecretPurpose {
+    DB_ACCOUNT_PASSWORD
+    APP_DATABASE_USER_PASSWORD
+  }
+
+  """
   The database engines qPanel keeps instances of.
   """
   enum DbEngine {

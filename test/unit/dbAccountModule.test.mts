@@ -155,7 +155,7 @@ describe('createDbAccount', () => {
     const account = sent(app, INSERT_ACCOUNT)
 
     expect(secret.sql).toBe(
-      'insert into "qpanel"."secret" ("id", "purpose", "ciphertext", "iv", "auth_tag", "wrapped_dek", "key_version") values ($1, $2, $3, $4, $5, $6, $7)'
+      'insert into "qpanel"."secret" ("id", "purpose", "ciphertext", "iv", "auth_tag", "wrapped_dek", "key_version", "value_changed_at") values ($1, $2, $3, $4, $5, $6, $7, now())'
     )
     // the ciphertext of a stream cipher is as long as the plaintext; the data key is wrapped with its own IV and tag (12 + 32 + 16)
     expect(shape(secret.parameters)).toStrictEqual([
@@ -355,7 +355,7 @@ describe('updateDbAccount', () => {
 
     expect(steps(app)).toStrictEqual(['select db_account', 'update secret', 'update db_account'])
     expect(sent(app, UPDATE_SECRET).sql).toBe(
-      'update "qpanel"."secret" set "ciphertext" = $1, "iv" = $2, "auth_tag" = $3, "wrapped_dek" = $4, "key_version" = $5, "updated_at" = now() where "id" = $6 returning "id"'
+      'update "qpanel"."secret" set "ciphertext" = $1, "iv" = $2, "auth_tag" = $3, "wrapped_dek" = $4, "key_version" = $5, "value_changed_at" = now(), "updated_at" = now() where "id" = $6 returning "id"'
     )
     expect(shape(sent(app, UPDATE_SECRET).parameters)).toStrictEqual([
       `bytes:${Buffer.byteLength(OTHER_FAKE)}`,

@@ -1,7 +1,8 @@
 import type { DbEngine } from '@thedoctorweb_agency/qpanel-common/db/schema'
+import { SECRET_PURPOSES } from '@thedoctorweb_agency/qpanel-common/encryption/secretCipher'
 import { type RawBuilder, sql } from 'kysely'
 
-import type { AppDatabaseCountRow, EngineCountRow } from './grid.mts'
+import type { AppDatabaseCountRow, EngineCountRow, StaleSecretRow } from './grid.mts'
 import { BILLING, type MoneyRow, ONE_OFF_CENTS, YEARLY_CENTS } from './sql.mts'
 
 /**
@@ -115,6 +116,19 @@ export function expiryCounts(today: string, in30: string, in60: string, in90: st
   count(*) filter (where expires_on between ${today}::date and ${in60}::date) as within_60_days,
   count(*) filter (where expires_on between ${today}::date and ${in90}::date) as within_90_days
 from qpanel.domain`
+}
+
+/**
+ * For each purpose of `SECRET_PURPOSES`, in that order, the secrets whose value last changed before `cutoff` (an ISO 8601 instant),
+ * 0 for a purpose with none. ⚠️ `value_changed_at`, never `updated_at`: a re-wrap of the master key updates every row and changes no
+ * value. The purpose of a secret is text, not a database enum, so the list is the library's.
+ */
+export function staleSecrets(cutoff: string) {
+  return sql<StaleSecretRow>`select p.purpose, count(s.id) as secrets
+from unnest(${SECRET_PURPOSES}::text[]) with ordinality as p(purpose, position)
+left join qpanel.secret s on s.purpose = p.purpose and s.value_changed_at < ${cutoff}::timestamptz
+group by p.purpose, p.position
+order by p.position`
 }
 
 /** What every priced domain and service bills in all. */

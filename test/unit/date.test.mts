@@ -1,6 +1,14 @@
 import { describe, expect, it } from 'vitest'
 
-import { daysUntil, endOfUtcDate, readCalendarDate, startOfUtcDate, utcDate, utcDateAfter } from '../../src/input/date.mts'
+import {
+  daysUntil,
+  endOfUtcDate,
+  readCalendarDate,
+  startOfUtcDate,
+  utcDate,
+  utcDateAfter,
+  utcYearBefore
+} from '../../src/input/date.mts'
 
 describe('readCalendarDate', () => {
   it.each([
@@ -107,5 +115,20 @@ describe('startOfUtcDate and endOfUtcDate', () => {
 
   it('is a whole day from one to the other', () => {
     expect(endOfUtcDate('2026-03-29').getTime() - startOfUtcDate('2026-03-29').getTime()).toBe(86_400_000)
+  })
+})
+
+describe('utcYearBefore', () => {
+  it.each([
+    ['an ordinary instant, to the millisecond', '2026-11-28T10:11:12.345Z', '2025-11-28T10:11:12.345Z'],
+    ['the first instant of a year', '2026-01-01T00:00:00.000Z', '2025-01-01T00:00:00.000Z'],
+    ['the last instant of a month', '2026-03-31T23:59:59.999Z', '2025-03-31T23:59:59.999Z'],
+    ['a 29 February, which the year before has not: its 28 February', '2028-02-29T06:00:00.000Z', '2027-02-28T06:00:00.000Z'],
+    ['a 28 February after a leap year: the 28th, not the 29th', '2029-02-28T06:00:00.000Z', '2028-02-28T06:00:00.000Z'],
+    ['a 1 March, a year after a leap year', '2029-03-01T00:00:00.000Z', '2028-03-01T00:00:00.000Z'],
+    ['a 1 March, a leap year itself', '2028-03-01T00:00:00.000Z', '2027-03-01T00:00:00.000Z'],
+    ['an instant of the year 1000', '1000-03-01T12:00:00.000Z', '0999-03-01T12:00:00.000Z']
+  ])('goes back twelve calendar months from %s', (_label, now, expected) => {
+    expect(utcYearBefore(Date.parse(now))).toBe(expected)
   })
 })
