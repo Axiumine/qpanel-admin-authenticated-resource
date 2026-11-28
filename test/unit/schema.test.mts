@@ -25,7 +25,10 @@ describe('buildSchema', () => {
   })
 
   it('has the Mutation root the account module extends', () => {
-    expect(Object.keys(buildSchema(MODULES).getMutationType()?.getFields() ?? {})).toEqual(['changePassword'])
+    expect(Object.keys(buildSchema(MODULES).getMutationType()?.getFields() ?? {})).toEqual([
+      'changePassword',
+      'requestEmailChange'
+    ])
   })
 
   it('does not validate when no module adds a mutation: an object type with no fields is an error', async () => {

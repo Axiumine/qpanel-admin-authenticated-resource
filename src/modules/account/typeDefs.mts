@@ -38,5 +38,12 @@ export const typeDefs = /* GraphQL */ `
     current password is wrong), WEAK_PASSWORD (the new one breaks the policy), RATE_LIMITED.
     """
     changePassword(currentPassword: String!, newPassword: String!): PasswordChange!
+
+    """
+    Starts an email change: a notice goes to the current address and a confirmation link, valid for 24 hours, to the new one. The
+    address changes only when the link is opened, and every session then ends. Answers true. Errors: BAD_USER_INPUT (not an address, or
+    the current one), INVALID_PASSWORD, RATE_LIMITED, MAIL_UNAVAILABLE (this server cannot send mail), MAIL_FAILED.
+    """
+    requestEmailChange(newEmail: String!, currentPassword: String!): Boolean!
   }
 `

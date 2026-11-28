@@ -1,5 +1,7 @@
 import { assertRedisPrefix } from '@thedoctorweb_agency/qpanel-common/session/keyspace'
 
+import { normalizeEmail } from './modules/account/credentials.mts'
+
 /** The port of this service (ADR-004). */
 export const DEFAULT_PORT = 4143
 
@@ -37,6 +39,26 @@ export const REQUIRED_ENV = [
 
 const REDIS_PORTS = ['REDIS_DB1_PORT', 'REDIS_DB2_PORT', 'REDIS_DB3_PORT'] as const
 
+/** The product name in the mails, when `PLATFORM_NAME` is empty. */
+export const DEFAULT_PLATFORM_NAME = 'qPanel'
+
+/**
+ * What sending mail needs. Present only when `SOCKETLABS_SERVER_ID`, `SOCKETLABS_SERVER_APIKEY` and `EMAIL_FROM` are all set: the
+ * service starts without them, and `requestEmailChange` then answers `MAIL_UNAVAILABLE` (the first thing `main` says is so).
+ */
+export interface MailConfig {
+  /** `SOCKETLABS_SERVER_ID`: a positive integer. */
+  readonly serverId: number
+  /** `SOCKETLABS_SERVER_APIKEY`. ⚠️ A credential: never logged, never in an error. */
+  readonly apiKey: string
+  /** `EMAIL_FROM`, in the normal form of an email address. */
+  readonly from: string
+  /** `PLATFORM_NAME`, `qPanel` when empty. */
+  readonly platformName: string
+  /** The origin of `APP_DOMAIN` (the SPA's base URL): the confirmation link is built on it. */
+  readonly appOrigin: string
+}
+
 export interface Config {
   /** The port to listen on; `0` asks the system for a free one (the tests). */
   readonly port: number
@@ -50,6 +72,8 @@ export interface Config {
   readonly databaseUrl: string
   /** `QPANEL_MASTER_KEY_PATH`: the master key file, read once at boot. */
   readonly masterKeyPath: string
+  /** The mail settings, or `undefined` when mail is not set up (optional: see `MailConfig`). */
+  readonly mail: MailConfig | undefined
 }
 
 /** A port in its canonical decimal form: `String(port) === value` refuses `08080`, `1e3`, `0x50`, ` 80` and `80.0` alike. */
@@ -57,6 +81,54 @@ function isPort(value: string, lowest: number): boolean {
   const port = Number(value)
 
   return Number.isInteger(port) && String(port) === value && port >= lowest && port <= 65535
+}
+
+/** The origin of an `http` or `https` URL, or `undefined` for anything else (an empty value included). */
+function originOf(value: string): string | undefined {
+  try {
+    const url = new URL(value)
+
+    return url.protocol === 'http:' || url.protocol === 'https:' ? url.origin : undefined
+  } catch {
+    return undefined
+  }
+}
+
+/**
+ * The mail settings. `undefined` when any of the three variables SocketLabs needs is empty (mail is optional); when all three are
+ * set they must be usable, and then `APP_DOMAIN` is needed too, because the mail carries a link. ⚠️ Messages name variables, never
+ * values: one of them is an API key.
+ */
+function readMailConfig(env: NodeJS.ProcessEnv): MailConfig | undefined {
+  const serverId = env['SOCKETLABS_SERVER_ID'] ?? ''
+  const apiKey = env['SOCKETLABS_SERVER_APIKEY'] ?? ''
+  const from = env['EMAIL_FROM'] ?? ''
+
+  if (serverId === '' || apiKey === '' || from === '') return undefined
+
+  const id = Number(serverId)
+
+  if (!Number.isSafeInteger(id) || id <= 0 || String(id) !== serverId) {
+    throw new ConfigError('Not a SocketLabs server id: SOCKETLABS_SERVER_ID')
+  }
+
+  const sender = normalizeEmail(from)
+
+  if (sender === null) throw new ConfigError('Not an email address: EMAIL_FROM')
+
+  const appOrigin = originOf(env['APP_DOMAIN'] ?? '')
+
+  if (appOrigin === undefined) throw new ConfigError('Not an http or https URL: APP_DOMAIN')
+
+  const platformName = env['PLATFORM_NAME'] ?? ''
+
+  return {
+    serverId: id,
+    apiKey,
+    from: sender,
+    platformName: platformName === '' ? DEFAULT_PLATFORM_NAME : platformName,
+    appOrigin
+  }
 }
 
 /**
@@ -98,6 +170,7 @@ export function readConfig(env: NodeJS.ProcessEnv = process.env): Config {
     trustProxy: env['TRUST_PROXY'] === '1',
     redisKey: values.REDIS_KEY,
     databaseUrl: values.DATABASE_URL,
-    masterKeyPath: values.QPANEL_MASTER_KEY_PATH
+    masterKeyPath: values.QPANEL_MASTER_KEY_PATH,
+    mail: readMailConfig(env)
   }
 }

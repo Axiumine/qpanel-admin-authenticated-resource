@@ -20,6 +20,7 @@ function context(ttl: number | undefined): RequestContext {
     masterKeyRing: { current: 1, keys: new Map() },
     now: () => NOW,
     passwords: createPasswordHasher(4),
+    mail: undefined,
     client: { ip: null, userAgent: null }
   }
 }
@@ -65,6 +66,7 @@ describe('buildContext', () => {
     masterKeyRing: { current: 1, keys: new Map() },
     now: () => NOW,
     passwords: createPasswordHasher(4),
+    mail: undefined,
     report: () => undefined
   }
   const client = { ip: '192.168.100.7', userAgent: 'curl/8.0' }
@@ -81,9 +83,20 @@ describe('buildContext', () => {
       masterKeyRing: deps.masterKeyRing,
       now: deps.now,
       passwords: deps.passwords,
+      mail: deps.mail,
       client
     })
-    expect(Object.keys(built).sort()).toEqual(['client', 'db', 'keys', 'masterKeyRing', 'now', 'passwords', 'redis', 'session'])
+    expect(Object.keys(built).sort()).toEqual([
+      'client',
+      'db',
+      'keys',
+      'mail',
+      'masterKeyRing',
+      'now',
+      'passwords',
+      'redis',
+      'session'
+    ])
   })
 
   it('refuses to build a context for a request that was never authenticated', () => {

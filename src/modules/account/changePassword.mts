@@ -8,6 +8,7 @@ import type { RequestContext } from '../../context.mts'
 import { AppError } from '../../errors/appError.mts'
 import { readEmailClaim } from './claims.mts'
 import { checkPassword } from './credentials.mts'
+import { assertCurrentPassword } from './currentPassword.mts'
 import { LOCAL_RATE_LIMITS } from './rateLimits.mts'
 
 export interface ChangePasswordArgs {
@@ -51,22 +52,7 @@ export async function changePassword(
 
   if (checkPassword(args.newPassword, email) !== null) throw new AppError('WEAK_PASSWORD')
 
-  const admin = await db.selectFrom('admin').select('passwordHash').where('id', '=', Number(ADMIN_ID)).executeTakeFirst()
-
-  // The session is valid and there is no admin row: it cannot be vouched for. The SPA refreshes, and the refresh ends the session.
-  if (admin === undefined) throw new AppError('UNAUTHENTICATED')
-
-  if (!(await passwords.verify(args.currentPassword, admin.passwordHash))) {
-    await writeAuditEvent(db, {
-      action: 'password_change_refused',
-      entityType: 'admin',
-      entityId: ADMIN_ID,
-      client,
-      detail: { reason: 'wrong_password' }
-    })
-
-    throw new AppError('INVALID_PASSWORD')
-  }
+  await assertCurrentPassword(context, args.currentPassword, 'password_change_refused')
 
   const passwordHash = await passwords.hash(args.newPassword)
   const familyId = session.claims['familyId']

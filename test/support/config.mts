@@ -16,3 +16,15 @@ export function validEnv(overrides: Record<string, string | undefined> = {}): No
     ...overrides
   }
 }
+
+/** The environment of a server that can send mail. Every value is made up: nothing here reaches SocketLabs. */
+export function mailEnv(overrides: Record<string, string | undefined> = {}): Record<string, string | undefined> {
+  return {
+    SOCKETLABS_SERVER_ID: '12345',
+    SOCKETLABS_SERVER_APIKEY: 'x-made-up-socketlabs-api-key',
+    EMAIL_FROM: 'noreply@example.test',
+    PLATFORM_NAME: 'Made-up Panel',
+    APP_DOMAIN: 'https://panel.example.test',
+    ...overrides
+  }
+}

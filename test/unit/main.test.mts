@@ -3,9 +3,9 @@ import { afterEach, describe, expect, it } from 'vitest'
 
 import { BOOT_MESSAGES } from '../../src/boot.mts'
 import type { Datastores, OpenDatastores } from '../../src/datastores.mts'
-import { main } from '../../src/main.mts'
+import { MAIL_NOT_SET_UP, main } from '../../src/main.mts'
 import type { RunningServer } from '../../src/server.mts'
-import { validEnv } from '../support/config.mts'
+import { mailEnv, validEnv } from '../support/config.mts'
 import { createFakeDb } from '../support/fakeDb.mts'
 import { createFakeRedis } from '../support/fakeRedis.mts'
 import { createKeyDir, type KeyDir } from '../support/masterKey.mts'
@@ -53,6 +53,25 @@ describe('main', () => {
     running = await main(validEnv({ PORT: '0', QPANEL_MASTER_KEY_PATH: keyDir.valid() }), open, logTo(lines))
 
     expect(running).toBeDefined()
+    expect(lines).toEqual([
+      `info: ${MAIL_NOT_SET_UP}`,
+      `info: qpanel-admin-authenticated-resource listening on port ${running?.port}`
+    ])
+  })
+
+  it('says, before it listens, that mail is not set up: the variable names, no value', () => {
+    expect(MAIL_NOT_SET_UP).toBe(
+      'Mail is not set up (SOCKETLABS_SERVER_ID, SOCKETLABS_SERVER_APIKEY and EMAIL_FROM must all be set): requestEmailChange answers MAIL_UNAVAILABLE.'
+    )
+  })
+
+  it('says nothing about mail when it is set up', async () => {
+    keyDir = createKeyDir()
+    const lines: string[] = []
+    const { open } = openFake()
+
+    running = await main(validEnv({ PORT: '0', QPANEL_MASTER_KEY_PATH: keyDir.valid(), ...mailEnv() }), open, logTo(lines))
+
     expect(lines).toEqual([`info: qpanel-admin-authenticated-resource listening on port ${running?.port}`])
   })
 
@@ -73,7 +92,7 @@ describe('main', () => {
     const { open, opened } = openFake()
 
     await expect(
-      main(validEnv({ PORT: '0', QPANEL_MASTER_KEY_PATH: keyDir.missing() }), open, logTo(lines))
+      main(validEnv({ PORT: '0', QPANEL_MASTER_KEY_PATH: keyDir.missing(), ...mailEnv() }), open, logTo(lines))
     ).resolves.toBeUndefined()
 
     expect(lines).toEqual([`error: ${BOOT_MESSAGES.MASTER_KEY_UNREADABLE}`])
@@ -87,7 +106,7 @@ describe('main', () => {
       Promise.reject(Object.assign(new Error('connect ECONNREFUSED 192.168.100.201:6379'), { code: 'ECONNREFUSED' }))
 
     await expect(
-      main(validEnv({ PORT: '0', QPANEL_MASTER_KEY_PATH: keyDir.valid() }), open, logTo(lines))
+      main(validEnv({ PORT: '0', QPANEL_MASTER_KEY_PATH: keyDir.valid(), ...mailEnv() }), open, logTo(lines))
     ).resolves.toBeUndefined()
 
     expect(lines).toEqual(['error: Startup failed (Error ECONNREFUSED)'])

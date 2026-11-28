@@ -14,6 +14,8 @@ import type { OpenDatastores } from './datastores.mts'
 import { type ErrorReporter, logError } from './errors/report.mts'
 import { MODULES } from './graphql/modules.mts'
 import { selectOne } from './health/health.mts'
+import { createMailSender } from './mail/createSender.mts'
+import { createMailer, type SendMail } from './mail/mailer.mts'
 import { createPasswordHasher, type PasswordHasher } from './modules/account/passwords.mts'
 
 export interface RunningServer {
@@ -80,9 +82,9 @@ export async function startServer(
   config: Config,
   open: OpenDatastores,
   report: ErrorReporter = logError,
-  options: { healthTimeoutMs?: number; passwords?: PasswordHasher } = {}
+  options: { healthTimeoutMs?: number; passwords?: PasswordHasher; sendMail?: SendMail } = {}
 ): Promise<RunningServer> {
-  const { passwords = createPasswordHasher(), ...appOptions } = options
+  const { passwords = createPasswordHasher(), sendMail, ...appOptions } = options
   const masterKeyRing = loadMasterKeyRing(config.masterKeyPath)
   const stores = await open(config, report)
 
@@ -99,6 +101,16 @@ export async function startServer(
       masterKeyRing,
       now: Date.now,
       passwords,
+      mail:
+        config.mail === undefined
+          ? undefined
+          : createMailer({
+              send: sendMail ?? createMailSender(config.mail),
+              report,
+              from: config.mail.from,
+              platformName: config.mail.platformName,
+              appOrigin: config.mail.appOrigin
+            }),
       report
     }
     const app = await createApp(deps, {

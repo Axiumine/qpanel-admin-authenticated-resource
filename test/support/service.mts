@@ -7,8 +7,10 @@ import { createSession } from '@thedoctorweb_agency/qpanel-common/session/lifecy
 
 import { readConfig } from '../../src/config.mts'
 import { openDatastores } from '../../src/datastores.mts'
+import type { SendMail } from '../../src/mail/mailer.mts'
 import { createPasswordHasher } from '../../src/modules/account/passwords.mts'
 import { type RunningServer, startServer } from '../../src/server.mts'
+import { mailEnv } from './config.mts'
 import { testDatabaseUrl } from './db.mts'
 import { loadTestEnv } from './env.mts'
 import { createKeyDir, type KeyDir } from './masterKey.mts'
@@ -34,12 +36,14 @@ export interface LiveService {
  *   namespace nobody seeded. The record is deleted with the run.
  * - Sessions are written with qpanel-common's own `createSession`, never by hand.
  * - The master key file is a throwaway under the OS temp directory.
+ * - **No test reaches SocketLabs.** The mail variables are overwritten whatever the environment holds: made-up ones with a `sendMail`
+ *   the test hands in, empty ones (mail not set up) without it.
  * - Nothing here reads, writes or counts rows of any table: a test that needs the `admin` row takes the admin lock (`test/support/db.mts`).
  *
  * `koa-utils`' Redis client is a singleton built from `REDIS_*` when it first loads, so a test file starts at most one of
  * these, and starts it only after `loadTestEnv()` ran (this function calls it first).
  */
-export async function startLiveService(options: { seedNamespace?: boolean } = {}): Promise<LiveService> {
+export async function startLiveService(options: { seedNamespace?: boolean; sendMail?: SendMail } = {}): Promise<LiveService> {
   loadTestEnv()
 
   const databaseUrl = testDatabaseUrl()
@@ -58,12 +62,16 @@ export async function startLiveService(options: { seedNamespace?: boolean } = {}
       DATABASE_URL: databaseUrl,
       QPANEL_MASTER_KEY_PATH: keyDir.valid(),
       NODE_ENV: 'test',
-      PORT: '0'
+      PORT: '0',
+      ...(options.sendMail === undefined
+        ? { SOCKETLABS_SERVER_ID: '', SOCKETLABS_SERVER_APIKEY: '', EMAIL_FROM: '' }
+        : mailEnv())
     })
     const reported: unknown[] = []
     // bcrypt at 4 rounds, the cheapest it allows: the tests make the `admin` hash they sign in against with the same cost
     const server = await startServer(config, openDatastores, (error) => reported.push(error), {
-      passwords: createPasswordHasher(4)
+      passwords: createPasswordHasher(4),
+      ...(options.sendMail === undefined ? {} : { sendMail: options.sendMail })
     })
 
     return {

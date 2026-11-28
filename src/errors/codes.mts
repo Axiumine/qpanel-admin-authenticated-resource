@@ -38,6 +38,10 @@ export const ERROR_DEFINITIONS = {
   PAYLOAD_TOO_LARGE: { status: 413, message: 'Payload too large' },
   /** A rate limit of qpanel-common (`revealSecret`, ...) is over its ceiling. */
   RATE_LIMITED: { status: 429, message: 'Too many requests' },
+  /** The server cannot send mail: `SOCKETLABS_SERVER_ID`, `SOCKETLABS_SERVER_APIKEY` or `EMAIL_FROM` is not set. `requestEmailChange` says so after the password check. */
+  MAIL_UNAVAILABLE: { status: 503, message: 'Email is not available' },
+  /** A mail of an email change was refused by SocketLabs. The pending change is cancelled; the cause is reported as a SocketLabs result name. */
+  MAIL_FAILED: { status: 502, message: 'The email could not be sent' },
   /** Anything else: a bug, a datastore failure, a thrown string. Masked: the cause is reported to the log, never to the client. */
   INTERNAL_SERVER_ERROR: { status: 500, message: 'Internal server error' }
 } as const satisfies Record<string, { readonly status: number; readonly message: string }>

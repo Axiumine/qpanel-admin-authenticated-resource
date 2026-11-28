@@ -5,6 +5,7 @@ import { type App, type AppOptions, createApp } from '../../src/app.mts'
 import type { AppDeps } from '../../src/context.mts'
 import type { GraphQLModule } from '../../src/graphql/module.mts'
 import { MODULES } from '../../src/graphql/modules.mts'
+import type { Mailer } from '../../src/mail/mailer.mts'
 import { createPasswordHasher } from '../../src/modules/account/passwords.mts'
 import { createFakeDb, type FakeDb, type FakeDbOptions } from './fakeDb.mts'
 import { createFakeRedis, type FakeRedis, type FakeRedisOptions } from './fakeRedis.mts'
@@ -29,6 +30,8 @@ export interface TestAppOptions {
   readonly dbFails?: boolean
   /** What the fake PostgreSQL answers (rows by SQL) and refuses. */
   readonly db?: FakeDbOptions
+  /** The mails of an email change; none by default, as a server with no mail set up. */
+  readonly mail?: Mailer
   readonly modules?: readonly GraphQLModule[]
   readonly options?: Partial<AppOptions>
 }
@@ -46,6 +49,7 @@ export async function startTestApp(config: TestAppOptions = {}): Promise<TestApp
     now: () => NOW,
     // bcrypt at 4 rounds, the cheapest it allows: the hash a test verifies against is made with the same cost
     passwords: createPasswordHasher(4),
+    mail: config.mail,
     report: (error) => reported.push(error)
   }
   const app = await createApp(deps, {

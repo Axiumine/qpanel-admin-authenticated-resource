@@ -3,6 +3,10 @@ import { readConfig } from './config.mts'
 import type { OpenDatastores } from './datastores.mts'
 import { type RunningServer, startServer } from './server.mts'
 
+/** What `main` says when mail is not set up: the names of the variables, never a value. */
+export const MAIL_NOT_SET_UP =
+  'Mail is not set up (SOCKETLABS_SERVER_ID, SOCKETLABS_SERVER_APIKEY and EMAIL_FROM must all be set): requestEmailChange answers MAIL_UNAVAILABLE.'
+
 /**
  * Reads the configuration and starts the service, or says in one fixed line why it cannot. Returns the running server,
  * or `undefined` after printing the failure (the caller sets the exit code).
@@ -13,7 +17,11 @@ export async function main(
   log: { info(line: string): void; error(line: string): void }
 ): Promise<RunningServer | undefined> {
   try {
-    const running = await startServer(readConfig(env), open)
+    const config = readConfig(env)
+
+    if (config.mail === undefined) log.info(MAIL_NOT_SET_UP)
+
+    const running = await startServer(config, open)
 
     log.info(`qpanel-admin-authenticated-resource listening on port ${running.port}`)
 

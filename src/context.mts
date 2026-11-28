@@ -1,11 +1,13 @@
 import type { Database } from '@thedoctorweb_agency/qpanel-common/db/schema'
 import type { MasterKeyRing } from '@thedoctorweb_agency/qpanel-common/encryption/masterKeyRing'
 import type { Keyspace } from '@thedoctorweb_agency/qpanel-common/session/keyspace'
+import type { OneShotStore } from '@thedoctorweb_agency/qpanel-common/session/oneShotTokens'
 import type { SessionStore } from '@thedoctorweb_agency/qpanel-common/session/sessionData'
 import type { Kysely } from 'kysely'
 
 import type { ErrorReporter } from './errors/report.mts'
 import type { ClientInfo } from './http/client.mts'
+import type { Mailer } from './mail/mailer.mts'
 import type { PasswordHasher } from './modules/account/passwords.mts'
 
 /**
@@ -13,9 +15,8 @@ import type { PasswordHasher } from './modules/account/passwords.mts'
  * passes a stub with these members. `ping` is the health probe. The rest is what qpanel-common's session, revocation and
  * rate-limit helpers take. Never a multi-key command: on a cluster it fails with CROSSSLOT.
  */
-export type AppRedis = Pick<SessionStore, 'hGetAll' | 'hGet' | 'hKeys' | 'hDel' | 'del' | 'ttl' | 'incr' | 'expire'> & {
-  ping(): Promise<unknown>
-}
+export type AppRedis = Pick<SessionStore, 'hGetAll' | 'hGet' | 'hKeys' | 'hDel' | 'del' | 'ttl' | 'incr' | 'expire'> &
+  Pick<OneShotStore, 'set'> & { ping(): Promise<unknown> }
 
 /** What the service holds for its whole life, built once at boot and shared by every request. */
 export interface AppDeps {
@@ -33,6 +34,8 @@ export interface AppDeps {
   readonly now: () => number
   /** Hashes the admin's new password and checks the current one: bcrypt at 14 rounds in production, a cheap cost in the tests. */
   readonly passwords: PasswordHasher
+  /** The mails of an email change, or `undefined` when mail is not set up (`requestEmailChange` then answers `MAIL_UNAVAILABLE`). */
+  readonly mail: Mailer | undefined
   readonly report: ErrorReporter
 }
 
@@ -60,6 +63,7 @@ export interface RequestContext {
   readonly masterKeyRing: MasterKeyRing
   readonly now: () => number
   readonly passwords: PasswordHasher
+  readonly mail: Mailer | undefined
   /** Who is calling: the address (`ctx.ip`) and the `User-Agent`, as the audit trail keeps them. */
   readonly client: ClientInfo
 }

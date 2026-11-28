@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 
-import { ConfigError, DEFAULT_PORT, readConfig, REQUIRED_ENV } from '../../src/config.mts'
-import { validEnv } from '../support/config.mts'
+import { ConfigError, DEFAULT_PLATFORM_NAME, DEFAULT_PORT, readConfig, REQUIRED_ENV } from '../../src/config.mts'
+import { mailEnv, validEnv } from '../support/config.mts'
 
 describe('readConfig', () => {
   it('reads a complete environment', () => {
@@ -11,7 +11,8 @@ describe('readConfig', () => {
       trustProxy: false,
       redisKey: 'qpanel_dev:',
       databaseUrl: validEnv()['DATABASE_URL'],
-      masterKeyPath: '/nonexistent/qpanel-master.key'
+      masterKeyPath: '/nonexistent/qpanel-master.key',
+      mail: undefined
     })
   })
 
@@ -115,5 +116,113 @@ describe('readConfig', () => {
 
     expect(error).toBeInstanceOf(Error)
     expect(error.name).toBe('ConfigError')
+  })
+})
+
+describe('readConfig: mail', () => {
+  const mail = (overrides: Record<string, string | undefined> = {}) => readConfig(validEnv(mailEnv(overrides))).mail
+
+  it('is optional: with no mail variable the service has no mail settings', () => {
+    expect(readConfig(validEnv()).mail).toBeUndefined()
+  })
+
+  it.each([['SOCKETLABS_SERVER_ID'], ['SOCKETLABS_SERVER_APIKEY'], ['EMAIL_FROM']])(
+    'has no mail settings when %s is missing or empty, and says nothing else is wrong',
+    (name) => {
+      expect(mail({ [name]: undefined })).toBeUndefined()
+      expect(mail({ [name]: '' })).toBeUndefined()
+    }
+  )
+
+  it('reads the settings of a server that can send mail', () => {
+    expect(mail()).toEqual({
+      serverId: 12345,
+      apiKey: 'x-made-up-socketlabs-api-key',
+      from: 'noreply@example.test',
+      platformName: 'Made-up Panel',
+      appOrigin: 'https://panel.example.test'
+    })
+  })
+
+  it('writes the sender in the normal form of an email address', () => {
+    expect(mail({ EMAIL_FROM: ' NoReply@Example.TEST ' })?.from).toBe('noreply@example.test')
+  })
+
+  it('names the product qPanel when PLATFORM_NAME is missing or empty', () => {
+    expect(DEFAULT_PLATFORM_NAME).toBe('qPanel')
+    expect(mail({ PLATFORM_NAME: undefined })?.platformName).toBe('qPanel')
+    expect(mail({ PLATFORM_NAME: '' })?.platformName).toBe('qPanel')
+  })
+
+  it.each([
+    ['an origin', 'https://panel.example.test', 'https://panel.example.test'],
+    ['an origin with a trailing slash', 'https://panel.example.test/', 'https://panel.example.test'],
+    ['a URL with a path and a query', 'https://panel.example.test/app/?x=1#top', 'https://panel.example.test'],
+    ['a plain http URL with a port', 'http://127.0.0.1:3141', 'http://127.0.0.1:3141']
+  ])('builds the confirmation link on the origin of APP_DOMAIN: %s', (_label, value, expected) => {
+    expect(mail({ APP_DOMAIN: value })?.appOrigin).toBe(expected)
+  })
+
+  it.each([
+    ['one', '1', 1],
+    ['an ordinary id', '12345', 12345],
+    ['the highest safe integer', '9007199254740991', 9007199254740991]
+  ])('accepts a SocketLabs server id of %s', (_label, value, expected) => {
+    expect(mail({ SOCKETLABS_SERVER_ID: value })?.serverId).toBe(expected)
+  })
+
+  it.each([
+    ['zero', '0'],
+    ['a negative number', '-1'],
+    ['a fraction', '12.5'],
+    ['text', 'abc'],
+    ['a leading zero', '012'],
+    ['an exponent', '1e3'],
+    ['a leading space', ' 5'],
+    ['a number past the safe integers', '9007199254740992'],
+    ['a number far past them', '9007199254740993']
+  ])('refuses a SocketLabs server id that is %s, and names the variable', (_label, value) => {
+    expect(() => mail({ SOCKETLABS_SERVER_ID: value })).toThrow(
+      new ConfigError('Not a SocketLabs server id: SOCKETLABS_SERVER_ID')
+    )
+  })
+
+  it('refuses a sender that is not an email address, and names the variable', () => {
+    expect(() => mail({ EMAIL_FROM: 'not an address' })).toThrow(new ConfigError('Not an email address: EMAIL_FROM'))
+  })
+
+  it.each([
+    ['missing', undefined],
+    ['empty', ''],
+    ['not a URL', 'panel.example.test'],
+    ['an ftp URL', 'ftp://panel.example.test'],
+    ['a javascript URL', 'javascript:alert(1)']
+  ])('refuses an APP_DOMAIN that is %s once mail is set up, and names the variable', (_label, value) => {
+    expect(() => mail({ APP_DOMAIN: value })).toThrow(new ConfigError('Not an http or https URL: APP_DOMAIN'))
+  })
+
+  it('does not look at APP_DOMAIN while mail is not set up', () => {
+    expect(readConfig(validEnv(mailEnv({ SOCKETLABS_SERVER_APIKEY: '', APP_DOMAIN: 'nonsense' }))).mail).toBeUndefined()
+  })
+
+  it('never puts the API key or another value in an error message', () => {
+    for (const overrides of [
+      { SOCKETLABS_SERVER_ID: 'x-secret-looking-id' },
+      { EMAIL_FROM: 'secret-looking-sender' },
+      { APP_DOMAIN: 'secret-looking-url' }
+    ]) {
+      const message = (() => {
+        try {
+          mail(overrides)
+          return ''
+        } catch (error) {
+          return (error as Error).message
+        }
+      })()
+
+      expect(message).not.toBe('')
+      expect(message).not.toContain('secret-looking')
+      expect(message).not.toContain('x-made-up-socketlabs-api-key')
+    }
   })
 })

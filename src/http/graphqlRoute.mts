@@ -30,6 +30,7 @@ export function buildContext(deps: AppDeps, state: AppState, client: ClientInfo)
     masterKeyRing: deps.masterKeyRing,
     now: deps.now,
     passwords: deps.passwords,
+    mail: deps.mail,
     client
   }
 }

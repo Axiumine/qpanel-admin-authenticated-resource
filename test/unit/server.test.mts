@@ -10,9 +10,10 @@ import { BOOT_MESSAGES, BootError } from '../../src/boot.mts'
 import type { Config } from '../../src/config.mts'
 import { readConfig } from '../../src/config.mts'
 import type { Datastores, OpenDatastores } from '../../src/datastores.mts'
+import type { SendMail } from '../../src/mail/mailer.mts'
 import { createPasswordHasher } from '../../src/modules/account/passwords.mts'
 import { type RunningServer, startServer } from '../../src/server.mts'
-import { validEnv } from '../support/config.mts'
+import { mailEnv, validEnv } from '../support/config.mts'
 import { createFakeDb, type FakeDbOptions } from '../support/fakeDb.mts'
 import { createFakeRedis, type FakeRedisOptions } from '../support/fakeRedis.mts'
 import { createKeyDir, type KeyDir } from '../support/masterKey.mts'
@@ -33,6 +34,7 @@ afterEach(async () => {
   running = undefined
   keyDir.remove()
   vi.restoreAllMocks()
+  vi.unstubAllGlobals()
 })
 
 function config(overrides: Record<string, string | undefined> = {}): Config {
@@ -317,5 +319,76 @@ describe('startServer: the password hasher', () => {
     const injected = { hash: () => Promise.resolve('made-up-new-hash'), verify: () => Promise.resolve(true) }
 
     expect(await newHashWrittenBy({ passwords: injected })).toBe('made-up-new-hash')
+  })
+})
+
+describe('startServer: the mail of an email change', () => {
+  const REQUEST = `mutation {
+    requestEmailChange(newEmail: "new.address@example.test", currentPassword: "Current-Passw0rd!")
+  }`
+
+  async function requestChange(mail: Record<string, string | undefined>, options?: Parameters<typeof startServer>[3]) {
+    const stored = await createPasswordHasher(4).hash('Current-Passw0rd!')
+    const { open } = opener(seeded(liveSession(600, undefined, createKeyspace(PREFIX))), false, {
+      rows: (sql) => (sql.startsWith('select "password_hash"') ? [{ password_hash: stored }] : [])
+    })
+
+    running = await startServer(config(mail), open, undefined, { passwords: createPasswordHasher(4), ...options })
+
+    const response = await fetch(`http://127.0.0.1:${running.port}/admin-authenticated-resource`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', authorization: `Bearer ${TOKEN}` },
+      body: JSON.stringify({ query: REQUEST })
+    })
+
+    return (await response.json()) as { data: unknown; errors?: { extensions: { code: string } }[] }
+  }
+
+  it('answers MAIL_UNAVAILABLE when mail is not set up', async () => {
+    const answer = await requestChange({})
+
+    expect(answer.errors?.map((error) => error.extensions.code)).toEqual(['MAIL_UNAVAILABLE'])
+  })
+
+  it('sends both mails through the sender it is given, from the configured sender and on the configured origin', async () => {
+    const send = vi.fn<SendMail>(() => Promise.resolve({ ok: true }))
+    const answer = await requestChange(mailEnv(), { sendMail: send })
+
+    expect(answer).toEqual({ data: { requestEmailChange: true } })
+    expect(send.mock.calls.map(([message]) => [message.from, message.fromName, message.to])).toEqual([
+      ['noreply@example.test', 'Made-up Panel', 'admin@example.test'],
+      ['noreply@example.test', 'Made-up Panel', 'new.address@example.test']
+    ])
+    expect(send.mock.calls[1]?.[0].text).toMatch(/https:\/\/panel\.example\.test\/confirm-email\?token=[A-Za-z0-9_-]{43}\n/u)
+  })
+
+  it('posts to SocketLabs with the configured server id and API key when no sender is injected', async () => {
+    const real = globalThis.fetch
+    const posted: { url: string; body: { serverId: number; apiKey: string } }[] = []
+
+    vi.stubGlobal('fetch', (input: Parameters<typeof fetch>[0], init?: Parameters<typeof fetch>[1]) => {
+      const url = String(input)
+
+      if (!url.startsWith('https://inject.socketlabs.com/')) return real(input, init)
+
+      posted.push({ url, body: JSON.parse(String(init?.body)) as { serverId: number; apiKey: string } })
+
+      return Promise.resolve(new Response(JSON.stringify({ ErrorCode: 'Success' }), { status: 200 }))
+    })
+
+    const answer = await requestChange(mailEnv())
+
+    expect(answer).toEqual({ data: { requestEmailChange: true } })
+    expect(posted.map((request) => request.url)).toEqual(Array<string>(2).fill('https://inject.socketlabs.com/api/v1/email'))
+    expect(posted.map((request) => [request.body.serverId, request.body.apiKey])).toEqual(
+      Array<[number, string]>(2).fill([12345, 'x-made-up-socketlabs-api-key'])
+    )
+  })
+
+  it('answers MAIL_FAILED when SocketLabs refuses, and reports the result name only', async () => {
+    const send = vi.fn<SendMail>(() => Promise.resolve({ ok: false, code: 'InvalidAuthentication' }))
+    const answer = await requestChange(mailEnv(), { sendMail: send })
+
+    expect(answer.errors?.map((error) => error.extensions.code)).toEqual(['MAIL_FAILED'])
   })
 })

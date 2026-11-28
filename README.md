@@ -94,6 +94,7 @@ Authentication runs before the body is read. A Redis failure is a 500 `INTERNAL_
 | `session { expiresAt }` | `session` | when the access token stops working (its Redis TTL); the SPA schedules its refresh before it |
 | `me { email }` | `account` | the admin's email, from the access hash's `email` claim: no database read. A hash with no email answers `UNAUTHENTICATED`, and the SPA's refresh writes the claim back |
 | `changePassword(currentPassword, newPassword) { endedSessions signedOut }` | `account` | below |
+| `requestEmailChange(newEmail, currentPassword)` | `account` | below; answers `true` |
 
 ### `changePassword`
 
@@ -113,6 +114,31 @@ The caller stays signed in on this device. An access hash minted before `familyI
 spare: `revokeAllSessions` runs, the caller's session ends too, and the answer says `signedOut: true`. `endedSessions` is the number of other sessions it ended
 (every session, in that case).
 
+### `requestEmailChange`
+
+Starts an email change (ADR-009). In this order, cheapest and least revealing first (`src/modules/account/requestEmailChange.mts`):
+
+1. the session must carry an email claim (`UNAUTHENTICATED` otherwise), then the rate limit, qpanel-common's `RATE_LIMITS.emailChange`: **5 requests per admin
+   per hour** (`RATE_LIMITED`; every request sends two mails);
+2. the new address in the `admin` table's normal form (trimmed, lower-cased, one `@`). Anything else, and the address the admin already has, is `BAD_USER_INPUT`;
+3. the current password against the `admin` row (`INVALID_PASSWORD`, audited as `email_change_refused`), the same check `changePassword` makes;
+4. mail must be set up, else `MAIL_UNAVAILABLE` (503). This comes **after** the password check, so a stranger learns nothing about the server;
+5. the `email_change_requested` audit row, **before** anything leaves the server: a request that cannot be written down sends no mail and stores no token;
+6. the token (`issueEmailChangeToken`: 32 random bytes, stored as a digest under `email-change:<digest>` for 24 hours, holding the new address), then the notice
+   to the **old** address (no link: it confirms nothing), and only then the link `<APP_DOMAIN origin>/confirm-email?token=<token>` to the **new** one. If either
+   mail is refused, the token is deleted and the answer is `MAIL_FAILED` (502): a link nobody received must not stay valid. The audit row stays: the request was made.
+
+Nothing changes in the `admin` row. The address changes when the link is opened (`confirmEmailChange` in qpanel-public-authorization), and every session then
+ends. ⚠️ The token goes into the link and nowhere else: not into the audit row, a log, an error or the answer. Mail failures are reported as SocketLabs' result
+name (`MailSendError`, one fixed message), never a recipient, a receipt or the raw rejection (`createMailSender` passes no `onError`).
+
+### Mail
+
+Mail is optional. `SOCKETLABS_SERVER_ID`, `SOCKETLABS_SERVER_APIKEY` and `EMAIL_FROM` all set turns it on, and then `APP_DOMAIN` must be an http or https URL;
+`PLATFORM_NAME` defaults to `qPanel`. A half-set configuration with a bad value fails at boot, naming the variable and never the value. With any of the first
+three empty the service starts and `main` logs once that mail is not set up. The sender is `createSocketLabsSender` of `@axiumine/koa-utils` (a `fetch` to the
+SocketLabs Injection API, no environment read, never `SocketLabsLib`). Tests inject the send function (`startServer`'s `sendMail` option); none reaches SocketLabs.
+
 ## Errors
 
 Every error that leaves the service is `{ message, extensions: { code } }`: **a code and the code's one fixed message**. No stack, no
@@ -127,9 +153,11 @@ in the `errors` array of a **200** response, as GraphQL does: the client branche
 | `FORBIDDEN` | 403 | Forbidden | see above |
 | `BAD_REQUEST` | 400 | Bad request | bad JSON, a body with no operation, a syntax error, a validation error, a query over the depth limit, failed CSRF prevention |
 | `BAD_USER_INPUT` | 400 | Invalid input | a variable that does not coerce, or an argument a module refuses |
-| `INVALID_PASSWORD` | 400 | Invalid password | the "current password" of `changePassword` (or of a later account mutation) is not the admin's. Audited |
+| `INVALID_PASSWORD` | 400 | Invalid password | the "current password" of `changePassword` or `requestEmailChange` is not the admin's. Audited |
 | `WEAK_PASSWORD` | 400 | Password does not meet the policy | the new password of `changePassword` breaks the policy |
 | `NOT_FOUND` | 404 | Not found | an unknown path, or a missing row |
+| `MAIL_UNAVAILABLE` | 503 | Email is not available | `requestEmailChange` on a server with no mail set up, after the password check |
+| `MAIL_FAILED` | 502 | The email could not be sent | SocketLabs refused one of the two mails of `requestEmailChange`; the pending change was cancelled |
 | `METHOD_NOT_ALLOWED` | 405 | Method not allowed | anything but POST on the endpoint (GET included) |
 | `CONFLICT` | 409 | Conflict | a unique name taken, a row still referenced |
 | `PAYLOAD_TOO_LARGE` | 413 | Payload too large | a body over 100 KB |
@@ -137,8 +165,8 @@ in the `errors` array of a **200** response, as GraphQL does: the client branche
 | `INTERNAL_SERVER_ERROR` | 500 | Internal server error | anything else. **Masked**: the cause goes to `src/errors/report.mts` as a name and a code, never a message or a stack |
 
 **The codes are a contract with the SPA.** Never rename one. A new one goes in `src/errors/codes.mts` with its message and in this table.
-`INVALID_PASSWORD` and `WEAK_PASSWORD` are answered inside a resolver, so they travel in the `errors` array of a **200**: the status above is the one a client
-would get outside execution, and neither is a session-ending status (the SPA ends a session on 401, 412, 499 and `FORBIDDEN`).
+`INVALID_PASSWORD`, `WEAK_PASSWORD`, `MAIL_UNAVAILABLE` and `MAIL_FAILED` are answered inside a resolver, so they travel in the `errors` array of a **200**: the
+status above is the one a client would get outside execution, and none is a session-ending status (the SPA ends a session on 401, 412, 499 and `FORBIDDEN`).
 
 ## Audit trail
 
@@ -149,6 +177,8 @@ password, a hash or a token in `detail`.** A rate-limited request writes no row.
 |---|---|---|---|
 | `password_changed` | `changePassword`, in the transaction that changes the hash | `admin` / `1` | `{ endedSessions }` |
 | `password_change_refused` | `changePassword`, for a wrong current password | `admin` / `1` | `{ reason: 'wrong_password' }` |
+| `email_change_requested` | `requestEmailChange`, once the password is right and mail is set up, before any mail | `admin` / `1` | `{ newEmail }` |
+| `email_change_refused` | `requestEmailChange`, for a wrong current password | `admin` / `1` | `{ reason: 'wrong_password' }` |
 
 Apollo runs with `csrfPrevention: true`, stack traces off, introspection off when `NODE_ENV=production`, a query depth limit of 10, batching off
 and no landing page (a GET never reaches it). The endpoint is POST only, and the only body type read is JSON.
@@ -189,6 +219,7 @@ A failure after step 3 closes the datastores first. SIGINT and SIGTERM stop the 
 | `PORT` | no | default 4143; `0` asks for a free one |
 | `NODE_ENV` | no | `production` turns introspection off |
 | `TRUST_PROXY` | no | `1` behind nginx |
+| `SOCKETLABS_SERVER_ID` `SOCKETLABS_SERVER_APIKEY` `EMAIL_FROM` | no | mail for the email change; all three or none (`### Mail`). `APP_DOMAIN` (base URL of the SPA) and `PLATFORM_NAME` go with them |
 | `DSN` | no | reserved for Sentry; not read yet |
 | `DATABASE_URL_TEST` | tests | `qpanel_test_app` on `qpanel_test`; the test helper refuses any other role or database |
 | `QODANA_TOKEN` | hooks | this repository's Qodana project token (`env.example`) |
@@ -268,5 +299,7 @@ Not implemented. The pieces it needs are already in place, so adding it is a mod
 - `TODO(common)` copies, to move into qpanel-common 0.3.0: `src/modules/account/credentials.mts` (the password policy and the email normal form, a verbatim copy of
   qpanel-public-authorization's, which the SPA needs too), `src/http/client.mts` and `src/audit/writeAuditEvent.mts` (copies of public-authorization's), and the
   `passwordChange` rate limit (`src/modules/account/rateLimits.mts`, next to qpanel-common's `RATE_LIMITS.emailChange`).
+- The mailer (`src/mail/`) is this service's own: it is the only one that sends mail today. If a second service sends, the two messages and `createMailer` are
+  candidates for qpanel-common.
 - Error reporting is a log line (`src/errors/report.mts`): Sentry (`DSN`, with its own scrubbing) is a later change.
 - Apollo's `stopOnTerminationSignals` is off: the process entry owns SIGINT and SIGTERM.

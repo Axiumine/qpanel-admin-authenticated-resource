@@ -23,9 +23,15 @@ qpanel-common's `readAccessSession`; a raw `access:<uuid>` key, or a key built b
 one key: no `DEL a b`, no `MULTI`, no Lua (CROSSSLOT on the cluster).
 
 ⚠️ **A resolver never touches the `admin` row for authentication.** The session is in Redis (`me` reads the email claim, not the row). The one reads and
-writes of `admin` are the account mutations': the current password's hash and the new one (`changePassword`). **Only `test/integration/account.test.mts` touches
-`admin`**, under the advisory lock `ADMIN_LOCK_KEY` of `test/support/db.mts` (the same key as qpanel-public-authorization's: the table is a singleton every suite
+writes of `admin` are the account mutations': the current password's hash (`changePassword` and `requestEmailChange`) and the new one (`changePassword`).
+**Only `test/integration/account.test.mts` and `emailChange.test.mts` touch `admin`**, under the advisory lock `ADMIN_LOCK_KEY` of `test/support/db.mts` (the same key as qpanel-public-authorization's: the table is a singleton every suite
 shares), with the table emptied before and after. `audit_event` cannot be cleaned: a test finds its own rows by a `User-Agent` of its own.
+
+⚠️ **The email-change token is a credential, and mail is optional.** It goes into the link (`src/mail/messages.mts`) and nowhere else: not into the audit row, a
+log, an error, a report or the answer. A mail failure is reported as SocketLabs' result name only (`MailSendError`): `createMailSender` passes no `onError`, because
+the raw rejection can hold recipients and a receipt. The sender is koa-utils' env-free `createSocketLabsSender`, never `SocketLabsLib` (it reads `process.env`). No test
+reaches SocketLabs: `startLiveService` blanks or makes up the mail variables whatever the environment holds, and injects `sendMail`. `requestEmailChange` audits before it
+sends, and answers `MAIL_UNAVAILABLE` only after the password check.
 
 ⚠️ **Plaintext secrets exist only in `src/modules/secret/`**, and only `revealSecret` returns one (semgrep rule `qpanel-decrypt-only-in-secret-module`).
 The master key ring is read once at boot (`QPANEL_MASTER_KEY_PATH`); the service refuses to start without it, with a fixed message that quotes neither the path

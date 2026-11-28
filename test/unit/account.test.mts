@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it } from 'vitest'
 
 import { changePassword } from '../../src/modules/account/changePassword.mts'
 import { readEmailClaim } from '../../src/modules/account/claims.mts'
+import { requestEmailChange } from '../../src/modules/account/requestEmailChange.mts'
 import { readMe, resolvers } from '../../src/modules/account/resolvers.mts'
 import { startTestApp, type TestApp } from '../support/app.mts'
 import { liveSession, TOKEN } from '../support/session.mts'
@@ -37,7 +38,7 @@ describe('readEmailClaim', () => {
 
 describe('Query.me', () => {
   it('is wired to readMe', () => {
-    expect(resolvers).toEqual({ Query: { me: readMe }, Mutation: { changePassword } })
+    expect(resolvers).toEqual({ Query: { me: readMe }, Mutation: { changePassword, requestEmailChange } })
   })
 
   it('answers the email of the session, over HTTP, with no database read and one Redis read, the access hash', async () => {
