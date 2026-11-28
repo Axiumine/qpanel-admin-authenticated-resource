@@ -88,10 +88,11 @@ function matching(db: Kysely<Database>, filters: Filters) {
   return instances
 }
 
-/** The nodes of these instances, with their datacenter's name, in the order of each instance's list: one statement for all of them. */
+/**
+ * The nodes of these instances, with their datacenter's name, in the order of each instance's list: one statement for all of them.
+ * ⚠️ `ids` is never empty (an `in ()` is not SQL): an instance has an id, and a page with no instance never asks.
+ */
 async function nodesOf(db: Kysely<Database>, ids: readonly string[]): Promise<DbNodeRow[]> {
-  if (ids.length === 0) return []
-
   return await db
     .selectFrom('dbInstanceNode')
     .innerJoin('datacenter', 'datacenter.id', 'dbInstanceNode.idDatacenter')
@@ -133,6 +134,11 @@ export async function listDbInstances(
     matches.selectAll().orderBy(SORTS[sort.field], direction).orderBy('id', direction).limit(limit).offset(offset).execute(),
     matches.select((eb) => eb.fn.countAll<string>().as('total')).executeTakeFirstOrThrow()
   ])
+  const total = Number(count.total)
+
+  // A page with no instance reads no node: its answer is the empty list itself.
+  if (rows.length === 0) return { items: [], total }
+
   const nodes = await nodesOf(
     db,
     rows.map((row) => row.id)
@@ -145,7 +151,7 @@ export async function listDbInstances(
         nodes.filter((node) => node.idDbInstance === row.id)
       )
     ),
-    total: Number(count.total)
+    total
   }
 }
 

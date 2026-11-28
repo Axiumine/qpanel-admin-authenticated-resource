@@ -149,10 +149,7 @@ export function readParams(raw: unknown): string {
   const params: Record<string, string | number | boolean> = {}
 
   for (const [key, value] of Object.entries(raw)) {
-    const isValue =
-      typeof value === 'boolean' ||
-      (typeof value === 'number' && Number.isFinite(value)) ||
-      (typeof value === 'string' && isStorableText(value))
+    const isValue = typeof value === 'boolean' || Number.isFinite(value) || (typeof value === 'string' && isStorableText(value))
 
     if (!PARAM_KEY.test(key) || !isValue) throw new AppError('BAD_USER_INPUT')
 
