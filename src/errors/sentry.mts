@@ -1,5 +1,9 @@
+import type { EventEmitter } from 'node:events'
+
 import type * as Sentry from '@sentry/node'
 import { buildSentryOptions } from '@thedoctorweb_agency/qpanel-common/observability/sentry'
+
+import { logError } from './report.mts'
 
 /** How long a process about to end waits for the Sentry events it still holds. */
 export const FLUSH_TIMEOUT_MS = 2000
@@ -36,20 +40,20 @@ export function withholdText(event: Sentry.ErrorEvent): Sentry.ErrorEvent {
  * qpanel-common's, and `withholdText` runs before the scrubber on every error event, whoever captured it (this service,
  * koa-utils' Redis client, the SDK's own process handlers).
  *
- * ⚠️ **An unhandled rejection still ends the process** (`mode: 'strict'`). The SDK listens for it, and a listener is what stops
- * Node from ending the process: with the default mode a service with a `DSN` would carry on where the same service without one
- * stops.
+ * ⚠️ **The SDK prints nothing of what nothing caught.** Its rejection handler is told `mode: 'none'` (the other modes write the
+ * reason, with its message and stack, to stderr), and its exception handler stays quiet because `watchUncaught` listens too. Ending
+ * the process is `watchUncaught`'s: with the SDK's handlers alone, a `DSN` would leave a rejection swallowed.
  */
 export function startSentry(env: NodeJS.ProcessEnv, sentry: SentryApi): void {
   const options = buildSentryOptions({ dsn: env['DSN'], environment: env['NODE_ENV'] }, sentry.httpIntegration)
 
   if (options === undefined) return
 
-  const fatalRejections = sentry.onUnhandledRejectionIntegration({ mode: 'strict' })
+  const quietRejections = sentry.onUnhandledRejectionIntegration({ mode: 'none' })
 
   sentry.init({
     ...options,
-    integrations: [...options.integrations, fatalRejections],
+    integrations: [...options.integrations, quietRejections],
     beforeSend: (event) => options.beforeSend(withholdText(event))
   })
 }
@@ -67,4 +71,19 @@ export async function exitAfterFlush(code: number, { flush, exit }: ExitDeps): P
   } finally {
     exit(code)
   }
+}
+
+/**
+ * Takes over what nothing caught, on `emitter` (the process): an unhandled rejection and an uncaught exception each go to
+ * `logError` (one line, a name and a code), then the process exits 1 after the flush, with a `DSN` or without. Call it before
+ * anything that can fail.
+ */
+export function watchUncaught(emitter: Pick<EventEmitter, 'on'>, deps: ExitDeps): void {
+  const onUncaught = (error: unknown): void => {
+    logError(error)
+    void exitAfterFlush(1, deps)
+  }
+
+  emitter.on('unhandledRejection', onUncaught)
+  emitter.on('uncaughtException', onUncaught)
 }

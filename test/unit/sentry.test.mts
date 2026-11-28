@@ -1,3 +1,10 @@
+import { type ExecException, execFile } from 'node:child_process'
+import { EventEmitter } from 'node:events'
+import { createServer } from 'node:http'
+import type { AddressInfo } from 'node:net'
+import { fileURLToPath } from 'node:url'
+import { promisify } from 'node:util'
+
 import * as Sentry from '@sentry/node'
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
 
@@ -10,6 +17,7 @@ import {
   FLUSH_TIMEOUT_MS,
   type SentryApi,
   startSentry,
+  watchUncaught,
   WITHHELD,
   withholdText
 } from '../../src/errors/sentry.mts'
@@ -90,13 +98,13 @@ describe('startSentry', () => {
     expect(sentry.onUnhandledRejectionIntegration).not.toHaveBeenCalled()
   })
 
-  it('initialises the SDK with the shared options of the DSN and the environment, and rejections that still end the process', () => {
+  it('initialises the SDK with the shared options of the DSN and the environment, and a silent rejection handler', () => {
     const sentry = fakeSentry()
 
     startSentry({ DSN, NODE_ENV: 'staging' }, sentry as unknown as SentryApi)
 
     expect(sentry.httpIntegration).toHaveBeenCalledExactlyOnceWith({ maxIncomingRequestBodySize: 'none' })
-    expect(sentry.onUnhandledRejectionIntegration).toHaveBeenCalledExactlyOnceWith({ mode: 'strict' })
+    expect(sentry.onUnhandledRejectionIntegration).toHaveBeenCalledExactlyOnceWith({ mode: 'none' })
     expect(sentry.init).toHaveBeenCalledExactlyOnceWith(
       expect.objectContaining({
         dsn: DSN,
@@ -154,6 +162,101 @@ describe('exitAfterFlush', () => {
   })
 })
 
+describe('watchUncaught', () => {
+  it.each(['unhandledRejection', 'uncaughtException'])('logs a name and a code, flushes and exits 1 on %s', async (event) => {
+    const done: unknown[] = []
+    const written = vi.spyOn(console, 'error').mockImplementation((...line: unknown[]) => {
+      done.push(line)
+    })
+    const emitter = new EventEmitter()
+
+    try {
+      watchUncaught(emitter, {
+        flush: (timeout) => {
+          done.push(`flush ${String(timeout)}`)
+
+          return Promise.resolve(true)
+        },
+        exit: (code) => {
+          done.push(`exit ${String(code)}`)
+        }
+      })
+      emitter.emit(event, Object.assign(new TypeError('Tr0ub4dor'), { code: 'ERR_MADE_UP' }), 'the second argument Node adds')
+      await new Promise((resolve) => setImmediate(resolve))
+    } finally {
+      written.mockRestore()
+    }
+
+    expect(done).toStrictEqual([['Unhandled error', { name: 'TypeError', code: 'ERR_MADE_UP' }], 'flush 2000', 'exit 1'])
+  })
+})
+
+// A process of its own, wired as src/index.mts is (test/support/crashChild.mts), so that what answers is Node, the service and the
+// SDK's own handlers together. Its events go to a collector on the loopback.
+describe('an error nothing caught, in a process of its own', () => {
+  const CHILD = fileURLToPath(new URL('../support/crashChild.mts', import.meta.url))
+  const received: string[] = []
+  const collector = createServer((request, response) => {
+    let body = ''
+
+    request
+      .setEncoding('utf8')
+      .on('data', (chunk: string) => {
+        body += chunk
+      })
+      .on('end', () => {
+        received.push(body)
+        response.end('{}')
+      })
+  })
+
+  beforeAll(async () => {
+    await new Promise<void>((resolve) => collector.listen(0, '127.0.0.1', resolve))
+  })
+
+  afterAll(() => {
+    collector.close()
+  })
+
+  /** Runs the child, which must end badly, and answers how. */
+  const run = (failure: string, env: NodeJS.ProcessEnv) =>
+    promisify(execFile)(process.execPath, ['--no-deprecation', CHILD, failure], { env, timeout: 20_000 }).then(
+      () => {
+        throw new Error('the child ended with exit 0')
+      },
+      (error: unknown) => {
+        const { code, stdout, stderr } = error as ExecException
+
+        return { code, stdout, stderr }
+      }
+    )
+
+  it.each([
+    ['rejection', 'without', 0],
+    ['exception', 'without', 0],
+    ['rejection', 'with', 1],
+    ['exception', 'with', 1]
+  ])('ends it with exit 1 and one line (%s, %s a DSN)', async (failure, dsn, events) => {
+    const { port } = collector.address() as AddressInfo
+
+    received.length = 0
+
+    const ended = await run(failure, {
+      NODE_ENV: 'test',
+      ...(dsn === 'with' ? { DSN: `http://public@127.0.0.1:${String(port)}/1` } : {})
+    })
+
+    expect(ended).toStrictEqual({
+      code: 1,
+      stdout: '',
+      stderr: "Unhandled error { name: 'TypeError', code: 'ERR_MADE_UP' }\n"
+    })
+    // The event left before the process did, and without a word of the error.
+    expect(received.join('\n').split('{"type":"event"')).toHaveLength(events + 1)
+    expect(received.join('\n')).not.toContain('Tr0ub4dor')
+  })
+})
+
 // The SDK itself, the real `beforeSend` and a transport that keeps the envelopes in memory: nothing leaves the process. The tests
 // of this block run in order: the SDK is started once and stays.
 describe('with the real SDK', () => {
@@ -192,7 +295,7 @@ describe('with the real SDK', () => {
     vi.spyOn(console, 'error').mockImplementation(() => undefined)
   })
 
-  // The SDK's process listeners go with the tests that needed them: its rejection handler ends the process it runs in.
+  // The SDK's process listeners go with the tests that needed them.
   afterAll(async () => {
     await Sentry.close()
     for (const event of processEvents) {

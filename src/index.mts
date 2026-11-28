@@ -3,9 +3,13 @@ import * as Sentry from '@sentry/node'
 
 import { openDatastores } from './datastores.mts'
 import { loadEnvFiles } from './env.mts'
-import { exitAfterFlush, FLUSH_TIMEOUT_MS, startSentry } from './errors/sentry.mts'
+import { exitAfterFlush, type ExitDeps, FLUSH_TIMEOUT_MS, startSentry, watchUncaught } from './errors/sentry.mts'
 import { main } from './main.mts'
 
+const processExit: ExitDeps = { flush: Sentry.flush, exit: (code) => process.exit(code) }
+
+// Before anything that can fail: what nothing catches ends the process the same way, with Sentry on or off.
+watchUncaught(process, processExit)
 loadEnvFiles()
 // Right after the env files, where `DSN` may come from, and before anything that can fail on its own.
 startSentry(process.env, Sentry)
@@ -16,9 +20,8 @@ if (running === undefined) {
   process.exitCode = 1
   await Sentry.flush(FLUSH_TIMEOUT_MS)
 } else {
-  const exit = (code: number): void => process.exit(code)
   const shutdown = (): void => {
-    void running.stop().then(() => exitAfterFlush(0, { flush: Sentry.flush, exit }))
+    void running.stop().then(() => exitAfterFlush(0, processExit))
   }
 
   process.once('SIGTERM', shutdown)

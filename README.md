@@ -358,14 +358,17 @@ status above is the one a client would get outside execution, and none is a sess
 
 ### Error reporting
 
-With a `DSN`, every error the reporter logs (a masked `500`, a failed mail, an idle PostgreSQL client, a datastore that did not close),
-a failed boot and an exception or rejection nothing caught are also sent to Sentry. A refusal (any code above but
+With a `DSN`, every error the reporter logs (a masked `500`, a failed mail, an idle PostgreSQL client, a datastore that did not close,
+an error nothing caught) and a failed boot are also sent to Sentry. A refusal (any code above but
 `INTERNAL_SERVER_ERROR`) is never sent. The options and the scrubber are qpanel-common's (`observability/sentry`), and
 `src/errors/sentry.mts` takes the text out of every error event first: **no exception message, message, extra or breadcrumb leaves the
 service**, only the class of the error, the stack frames and the runtime. The service adds no tag, extra or request data. koa-utils
 reports its Redis client's connection errors through the same SDK, so they lose their text too. `NODE_ENV` is the Sentry environment.
-An unhandled rejection still ends the process (the SDK prints it, sends it and exits 1). A process about to end waits at most 2 s for
+A process about to end waits at most 2 s for
 the events still held. Without a `DSN`, Sentry is not started and nothing is sent.
+
+An error nothing caught (a rejection or an exception) ends the process with exit 1, with a `DSN` or without: the reporter's one line,
+a name and a code, never the message or the stack, then the flush. `watchUncaught` does it, and the SDK's own handlers print nothing.
 
 ## Audit trail
 
