@@ -27,8 +27,10 @@ src/
   app.mts                the Koa app and the Apollo server
   auth/                  parseBearer, authenticate, the Koa middleware
   errors/                codes (the contract), AppError, classify, format (Apollo formatError), handler (Koa), report
+  audit/                 writeAuditEvent: one append-only `audit_event` row, inside the caller's transaction when it has one
   health/health.mts      checkHealth and the /health middleware
   http/graphqlRoute.mts  POST-only route: method check, auth, JSON body, Apollo, and buildContext
+  http/client.mts        who is calling (`ctx.ip` and the `User-Agent`), as the audit trail keeps them
   graphql/               GraphQLModule, the base root types, buildSchema, MODULES (the registry)
   modules/<domain>/      one folder per domain: typeDefs.mts, resolvers.mts, index.mts   (today: session, account)
 test/
@@ -41,10 +43,10 @@ test/
 
 A module is a folder under `src/modules/` and one line in `src/graphql/modules.mts`. Take `src/modules/session/` as the model.
 
-1. **`typeDefs.mts`**: SDL as a string. Declare the module's types and **extend** the roots: `extend type Query { clients: [Client!]! }`.
-   Never `type Query`: the base schema owns it (`src/graphql/base.mts`). A schema with an empty `type Mutation` does not
-   validate, so `type Mutation` is not in the base yet: **the first module that has a mutation adds `type Mutation` to
-   `BASE_TYPE_DEFS` in the same change**, and every later module writes `extend type Mutation`.
+1. **`typeDefs.mts`**: SDL as a string. Declare the module's types and **extend** the roots: `extend type Query { clients: [Client!]! }`,
+   `extend type Mutation { createClient(...): Client! }`. Never `type Query` or `type Mutation`: the base schema owns them
+   (`src/graphql/base.mts`). An object type with no fields does not validate, so a schema built from modules that add no mutation
+   is invalid: the `account` module's `changePassword` is the one that makes `Mutation` valid in production.
 2. **`resolvers.mts`**: a graphql-tools resolver map. The third argument is a `RequestContext`:
 
    | Field | What |
@@ -54,6 +56,8 @@ A module is a folder under `src/modules/` and one line in `src/graphql/modules.m
    | `redis`, `keys` | the Redis client and the keyspace. **Every key comes from `keys`**; never build one by hand. One command, one key: no `DEL a b`, no `MULTI`, no Lua (CROSSSLOT) |
    | `masterKeyRing` | the master key ring, loaded at boot. Only the secret module uses it |
    | `now` | the clock. Never `Date.now()` in a resolver |
+   | `passwords` | the bcrypt hasher (`hash`, `verify`): 14 rounds in production, 4 in the tests |
+   | `client` | `{ ip, userAgent }` of the caller, as an `audit_event` row keeps them (`ip` is `null` when it is not an address) |
 
 3. **`index.mts`**: `export const clientModule: GraphQLModule = { name: 'client', typeDefs, resolvers }`.
 4. **Register it** in `MODULES` (`src/graphql/modules.mts`).
@@ -89,6 +93,25 @@ Authentication runs before the body is read. A Redis failure is a 500 `INTERNAL_
 |---|---|---|
 | `session { expiresAt }` | `session` | when the access token stops working (its Redis TTL); the SPA schedules its refresh before it |
 | `me { email }` | `account` | the admin's email, from the access hash's `email` claim: no database read. A hash with no email answers `UNAUTHENTICATED`, and the SPA's refresh writes the claim back |
+| `changePassword(currentPassword, newPassword) { endedSessions signedOut }` | `account` | below |
+
+### `changePassword`
+
+In this order, cheapest and least revealing first (`src/modules/account/changePassword.mts`):
+
+1. the session must carry an email claim (`UNAUTHENTICATED` otherwise), then the rate limit: **10 attempts per admin per hour**, counted before the
+   password is looked at (`RATE_LIMITED`; a refused caller costs one `INCR` and no bcrypt);
+2. the policy on the new password, against the session's email (`WEAK_PASSWORD`: at least 12 characters, at most 72 bytes, three of the four character
+   classes, not the name part of the email). The error carries the code and nothing else: the SPA checks the same policy before it sends, and says its own words;
+3. the current password against the `admin` row, one bcrypt comparison. A wrong one is audited (`password_change_refused`) and answers `INVALID_PASSWORD`;
+4. one bcrypt hash at 14 rounds, outside any transaction;
+5. **one transaction**: `UPDATE admin SET password_hash, password_changed_at = now()`, then every other session ends (`revokeOtherSessions`, which spares the login
+   family the access hash names), then the `password_changed` audit row. It commits only once the other sessions are gone, so a password that changed never
+   leaves an old session alive; a failure of the revocation or of the audit write rolls the row back.
+
+The caller stays signed in on this device. An access hash minted before `familyId` existed (qpanel-common 0.1.0, at most 90 minutes ago) cannot name a family to
+spare: `revokeAllSessions` runs, the caller's session ends too, and the answer says `signedOut: true`. `endedSessions` is the number of other sessions it ended
+(every session, in that case).
 
 ## Errors
 
@@ -104,6 +127,8 @@ in the `errors` array of a **200** response, as GraphQL does: the client branche
 | `FORBIDDEN` | 403 | Forbidden | see above |
 | `BAD_REQUEST` | 400 | Bad request | bad JSON, a body with no operation, a syntax error, a validation error, a query over the depth limit, failed CSRF prevention |
 | `BAD_USER_INPUT` | 400 | Invalid input | a variable that does not coerce, or an argument a module refuses |
+| `INVALID_PASSWORD` | 400 | Invalid password | the "current password" of `changePassword` (or of a later account mutation) is not the admin's. Audited |
+| `WEAK_PASSWORD` | 400 | Password does not meet the policy | the new password of `changePassword` breaks the policy |
 | `NOT_FOUND` | 404 | Not found | an unknown path, or a missing row |
 | `METHOD_NOT_ALLOWED` | 405 | Method not allowed | anything but POST on the endpoint (GET included) |
 | `CONFLICT` | 409 | Conflict | a unique name taken, a row still referenced |
@@ -112,6 +137,18 @@ in the `errors` array of a **200** response, as GraphQL does: the client branche
 | `INTERNAL_SERVER_ERROR` | 500 | Internal server error | anything else. **Masked**: the cause goes to `src/errors/report.mts` as a name and a code, never a message or a stack |
 
 **The codes are a contract with the SPA.** Never rename one. A new one goes in `src/errors/codes.mts` with its message and in this table.
+`INVALID_PASSWORD` and `WEAK_PASSWORD` are answered inside a resolver, so they travel in the `errors` array of a **200**: the status above is the one a client
+would get outside execution, and neither is a session-ending status (the SPA ends a session on 401, 412, 499 and `FORBIDDEN`).
+
+## Audit trail
+
+The app role appends to `audit_event` and cannot update or delete it. Every row carries the caller's `ip` and `user_agent` (`src/http/client.mts`). **Never a
+password, a hash or a token in `detail`.** A rate-limited request writes no row. The root `docs/data-model.md` lists every action.
+
+| Action | Written by | `entity_type` / `entity_id` | `detail` |
+|---|---|---|---|
+| `password_changed` | `changePassword`, in the transaction that changes the hash | `admin` / `1` | `{ endedSessions }` |
+| `password_change_refused` | `changePassword`, for a wrong current password | `admin` / `1` | `{ reason: 'wrong_password' }` |
 
 Apollo runs with `csrfPrevention: true`, stack traces off, introspection off when `NODE_ENV=production`, a query depth limit of 10, batching off
 and no landing page (a GET never reaches it). The endpoint is POST only, and the only body type read is JSON.
@@ -187,12 +224,15 @@ The gates are the same in `.githooks/` and in `.github/workflows/gates.yml`. Nev
 - **Integration** (`test/integration/`): the real service. PostgreSQL as `qpanel_test_app` on `qpanel_test` (migrated already; a service never runs
   DDL). Redis as `qpanel_dev` under `qpanel_dev:test:<run id>:`: the helper refuses any other user, mints a unique run id per test file, and deletes
   exactly the keys it saw (the ACL has no `SCAN`). Sessions are written with qpanel-common's `createSession`, and the Keygrip record the namespace
-  check needs is seeded under the prefix with a throwaway key. **Nothing here reads or writes the `admin` row**, and no test counts rows.
+  check needs is seeded under the prefix with a throwaway key. **Only `test/integration/account.test.mts` touches the `admin` row**, under the admin advisory lock
+  (`test/support/db.mts`, the same key as qpanel-public-authorization's): the table is a singleton shared by every suite and every Stryker worker, so such a test
+  takes the lock, empties the table, inserts the one row it needs and empties it again. `audit_event` cannot be cleaned: a test sends a `User-Agent` of its own and
+  reads back only the rows that carry it.
   `@axiumine/koa-utils`' Redis client is a singleton built from `REDIS_*` at first import, so a file that boots the service boots it once.
 
 ## Preparing `revealSecret`
 
-Not implemented. The pieces it needs are already in place, so adding it is a module (and the `type Mutation` line):
+Not implemented. The pieces it needs are already in place, so adding it is a module:
 
 - **Where**: `src/modules/secret/`, the only folder allowed to call `decryptSecret` (semgrep rule `qpanel-decrypt-only-in-secret-module`).
 - **Master key**: `context.masterKeyRing`, read once at boot. A service that cannot read the file never starts (above).
@@ -200,7 +240,7 @@ Not implemented. The pieces it needs are already in place, so adding it is a mod
   any database read. Over the limit it throws qpanel-common's `RateLimitError`, which the error model already answers as `RATE_LIMITED` (429).
 - **Audit**: one `audit_event` row in the same request, `action = 'secret_revealed'`, `entity_type = 'secret'`, `entity_id` the secret's id, an empty `detail`
   (parent `docs/data-model.md`), written by the app role (append-only: it has `INSERT` and no `UPDATE` or `DELETE`). Never the plaintext.
-- **Shape**: `revealSecret(id)` is a **mutation** (never cached), so it is the module that adds `type Mutation` to the base schema.
+- **Shape**: `revealSecret(id)` is a **mutation** (never cached): `extend type Mutation`.
 - **Plaintext**: returned by this one mutation and by nothing else; never logged, never in an error (`AppError` carries no data). List and detail queries return
   `hasSecret` and masked values only. `decryptSecret` raises one error for every failure, which the error model masks as 500.
 
@@ -225,5 +265,8 @@ Not implemented. The pieces it needs are already in place, so adding it is a mod
 
 - `session { expiresAt }` has no `rememberMe`: that value lives on the refresh hash, which this service does not read, and the access hash holds only `adminId` and
   the claims the login service chose.
+- `TODO(common)` copies, to move into qpanel-common 0.3.0: `src/modules/account/credentials.mts` (the password policy and the email normal form, a verbatim copy of
+  qpanel-public-authorization's, which the SPA needs too), `src/http/client.mts` and `src/audit/writeAuditEvent.mts` (copies of public-authorization's), and the
+  `passwordChange` rate limit (`src/modules/account/rateLimits.mts`, next to qpanel-common's `RATE_LIMITS.emailChange`).
 - Error reporting is a log line (`src/errors/report.mts`): Sentry (`DSN`, with its own scrubbing) is a later change.
 - Apollo's `stopOnTerminationSignals` is off: the process entry owns SIGINT and SIGTERM.

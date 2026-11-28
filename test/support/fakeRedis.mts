@@ -1,32 +1,73 @@
 import type { AppRedis } from '../../src/context.mts'
 
 export interface FakeRedisOptions {
-  /** Hashes by Redis key, as `hGetAll` returns them. */
+  /** Hashes by Redis key, as `hGetAll` returns them. The fake owns a copy: `hDel` and `del` change it. */
   readonly hashes?: Readonly<Record<string, Readonly<Record<string, string>>>>
   /** Remaining TTL in seconds by Redis key (`-2` when absent, as Redis answers). */
   readonly ttls?: Readonly<Record<string, number>>
-  /** Makes `ping` reject (or `hGetAll` when `failReads`). */
+  /** What `incr` finds under a key before it counts: a limiter already near its ceiling. */
+  readonly counters?: Readonly<Record<string, number>>
+  /** Makes `ping` reject. */
   readonly pingFails?: boolean
+  /** Makes `hGetAll` reject. */
   readonly failReads?: boolean
+  /** Makes `del` reject: a revocation that fails half-way. */
+  readonly failDeletes?: boolean
 }
 
 export interface FakeRedis extends AppRedis {
-  /** Every command, as `name key`, in order. The keys are the whole point of the assertions. */
+  /** Every command, as `name key` (`name key field` for a hash field), in order. The keys are the whole point of the assertions. */
   readonly calls: string[]
+  /** The hash under `key` as it is now, or `undefined` when the key does not exist. Never logged. */
+  hash(key: string): Record<string, string> | undefined
 }
 
-/** An in-memory stand-in for the four commands plus `ping` the service uses. Logs every call. */
+/** An in-memory stand-in for the commands the service uses, plus `ping`. Logs every call. */
 export function createFakeRedis(options: FakeRedisOptions = {}): FakeRedis {
   const calls: string[] = []
+  const hashes = new Map(Object.entries(options.hashes ?? {}).map(([key, hash]) => [key, { ...hash }]))
+  const counters = new Map(Object.entries(options.counters ?? {}))
 
   return {
     calls,
+    hash: (key) => {
+      const hash = hashes.get(key)
+
+      return hash === undefined ? undefined : { ...hash }
+    },
     hGetAll(key) {
       calls.push(`hGetAll ${key}`)
 
-      return options.failReads === true
+      return options.failReads === true ? Promise.reject(new Error('redis is down')) : Promise.resolve({ ...hashes.get(key) })
+    },
+    hGet(key, field) {
+      calls.push(`hGet ${key} ${field}`)
+
+      return Promise.resolve(hashes.get(key)?.[field] ?? null)
+    },
+    hKeys(key) {
+      calls.push(`hKeys ${key}`)
+
+      return Promise.resolve(Object.keys(hashes.get(key) ?? {}))
+    },
+    hDel(key, field) {
+      calls.push(`hDel ${key} ${field}`)
+
+      const hash = hashes.get(key)
+
+      if (hash === undefined || !(field in hash)) return Promise.resolve(0)
+
+      delete hash[field]
+      if (Object.keys(hash).length === 0) hashes.delete(key)
+
+      return Promise.resolve(1)
+    },
+    del(key) {
+      calls.push(`del ${key}`)
+
+      return options.failDeletes === true
         ? Promise.reject(new Error('redis is down'))
-        : Promise.resolve({ ...options.hashes?.[key] })
+        : Promise.resolve(hashes.delete(key) ? 1 : 0)
     },
     ttl(key) {
       calls.push(`ttl ${key}`)
@@ -36,7 +77,11 @@ export function createFakeRedis(options: FakeRedisOptions = {}): FakeRedis {
     incr(key) {
       calls.push(`incr ${key}`)
 
-      return Promise.resolve(1)
+      const count = (counters.get(key) ?? 0) + 1
+
+      counters.set(key, count)
+
+      return Promise.resolve(count)
     },
     expire(key) {
       calls.push(`expire ${key}`)

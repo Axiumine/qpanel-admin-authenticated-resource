@@ -5,13 +5,17 @@ import type { SessionStore } from '@thedoctorweb_agency/qpanel-common/session/se
 import type { Kysely } from 'kysely'
 
 import type { ErrorReporter } from './errors/report.mts'
+import type { ClientInfo } from './http/client.mts'
+import type { PasswordHasher } from './modules/account/passwords.mts'
 
 /**
  * The Redis commands this service uses, and no more. The real client is `@axiumine/koa-utils`' cluster client; a unit test
- * passes a stub with these members. `ping` is the health probe. The rest is what qpanel-common's session and rate-limit
- * helpers take. Never a multi-key command: on a cluster it fails with CROSSSLOT.
+ * passes a stub with these members. `ping` is the health probe. The rest is what qpanel-common's session, revocation and
+ * rate-limit helpers take. Never a multi-key command: on a cluster it fails with CROSSSLOT.
  */
-export type AppRedis = Pick<SessionStore, 'hGetAll' | 'ttl' | 'incr' | 'expire'> & { ping(): Promise<unknown> }
+export type AppRedis = Pick<SessionStore, 'hGetAll' | 'hGet' | 'hKeys' | 'hDel' | 'del' | 'ttl' | 'incr' | 'expire'> & {
+  ping(): Promise<unknown>
+}
 
 /** What the service holds for its whole life, built once at boot and shared by every request. */
 export interface AppDeps {
@@ -27,6 +31,8 @@ export interface AppDeps {
   readonly masterKeyRing: MasterKeyRing
   /** The clock, in epoch milliseconds. Injected so nothing in a resolver reads the global one. */
   readonly now: () => number
+  /** Hashes the admin's new password and checks the current one: bcrypt at 14 rounds in production, a cheap cost in the tests. */
+  readonly passwords: PasswordHasher
   readonly report: ErrorReporter
 }
 
@@ -53,4 +59,7 @@ export interface RequestContext {
   readonly keys: Keyspace
   readonly masterKeyRing: MasterKeyRing
   readonly now: () => number
+  readonly passwords: PasswordHasher
+  /** Who is calling: the address (`ctx.ip`) and the `User-Agent`, as the audit trail keeps them. */
+  readonly client: ClientInfo
 }

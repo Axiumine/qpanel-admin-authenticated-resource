@@ -14,6 +14,7 @@ import type { OpenDatastores } from './datastores.mts'
 import { type ErrorReporter, logError } from './errors/report.mts'
 import { MODULES } from './graphql/modules.mts'
 import { selectOne } from './health/health.mts'
+import { createPasswordHasher, type PasswordHasher } from './modules/account/passwords.mts'
 
 export interface RunningServer {
   /** The Koa application and Apollo server, for a test that needs to look inside. */
@@ -79,8 +80,9 @@ export async function startServer(
   config: Config,
   open: OpenDatastores,
   report: ErrorReporter = logError,
-  options: { healthTimeoutMs?: number } = {}
+  options: { healthTimeoutMs?: number; passwords?: PasswordHasher } = {}
 ): Promise<RunningServer> {
+  const { passwords = createPasswordHasher(), ...appOptions } = options
   const masterKeyRing = loadMasterKeyRing(config.masterKeyPath)
   const stores = await open(config, report)
 
@@ -90,12 +92,20 @@ export async function startServer(
     await assertRedisNamespace(stores.redis, keys)
     await selectOne(stores.db)
 
-    const deps: AppDeps = { redis: stores.redis, db: stores.db, keys, masterKeyRing, now: Date.now, report }
+    const deps: AppDeps = {
+      redis: stores.redis,
+      db: stores.db,
+      keys,
+      masterKeyRing,
+      now: Date.now,
+      passwords,
+      report
+    }
     const app = await createApp(deps, {
       modules: MODULES,
       production: config.production,
       trustProxy: config.trustProxy,
-      ...options
+      ...appOptions
     })
     const server = await serve(app, config.port)
 

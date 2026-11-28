@@ -7,6 +7,7 @@ import compose from 'koa-compose'
 import { type AppState, createAuthMiddleware } from '../auth/middleware.mts'
 import type { AppDeps, RequestContext } from '../context.mts'
 import { AppError } from '../errors/appError.mts'
+import { type ClientInfo, describeClient } from './client.mts'
 
 /** Where the GraphQL endpoint answers. nginx maps the SPA's path onto it (parent `docs/architecture.md`, Phase 11). */
 export const GRAPHQL_PATH = '/admin-authenticated-resource'
@@ -14,8 +15,11 @@ export const GRAPHQL_PATH = '/admin-authenticated-resource'
 /** The most a request body may hold. A GraphQL document of this service is a few KB. */
 export const BODY_LIMIT = '100kb'
 
-/** The context of one operation: the request's session, plus what the service holds. A request with no session never gets here. */
-export function buildContext(deps: AppDeps, state: AppState): RequestContext {
+/**
+ * The context of one operation: the request's session and caller, plus what the service holds. A request with no session never
+ * gets here.
+ */
+export function buildContext(deps: AppDeps, state: AppState, client: ClientInfo): RequestContext {
   if (state.session === undefined) throw new AppError('UNAUTHENTICATED')
 
   return {
@@ -24,7 +28,9 @@ export function buildContext(deps: AppDeps, state: AppState): RequestContext {
     redis: deps.redis,
     keys: deps.keys,
     masterKeyRing: deps.masterKeyRing,
-    now: deps.now
+    now: deps.now,
+    passwords: deps.passwords,
+    client
   }
 }
 
@@ -43,7 +49,10 @@ export function createGraphqlRoute(apollo: ApolloServer<RequestContext>, deps: A
   const handle = compose<Koa.ParameterizedContext>([
     createAuthMiddleware(deps),
     koaBodyparser({ enableTypes: ['json'], jsonLimit: BODY_LIMIT }),
-    koaMiddleware(apollo, { context: ({ ctx }) => Promise.resolve(buildContext(deps, ctx.state as AppState)) })
+    koaMiddleware(apollo, {
+      context: ({ ctx }) =>
+        Promise.resolve(buildContext(deps, ctx.state as AppState, describeClient(ctx.ip, ctx.get('user-agent'))))
+    })
   ])
 
   return async (ctx, next) => {

@@ -24,8 +24,15 @@ describe('buildSchema', () => {
     expect(Object.keys(schema.getQueryType()?.getFields() ?? {}).sort()).toEqual(['one', 'two'])
   })
 
-  it('has no Mutation type until a module adds one (an empty one would not validate)', () => {
-    expect(buildSchema(MODULES).getMutationType()).toBeUndefined()
+  it('has the Mutation root the account module extends', () => {
+    expect(Object.keys(buildSchema(MODULES).getMutationType()?.getFields() ?? {})).toEqual(['changePassword'])
+  })
+
+  it('does not validate when no module adds a mutation: an object type with no fields is an error', async () => {
+    const probe: GraphQLModule = { name: 'probe', typeDefs: 'extend type Query { who: String }', resolvers: {} }
+    const result = await graphql({ schema: buildSchema([probe]), source: '{ who }' })
+
+    expect(result.errors?.map((error) => error.message)).toEqual(['Type Mutation must define one or more fields.'])
   })
 
   it('registers the session and the account modules', () => {
@@ -42,7 +49,11 @@ describe('buildSchema', () => {
       resolvers: { Query: { who: (_parent: unknown, _args: unknown, context: { name: string }) => context.name } }
     }
 
-    const result = await graphql({ schema: buildSchema([probe]), source: '{ who }', contextValue: { name: 'ada' } })
+    const result = await graphql({
+      schema: buildSchema([accountModule, probe]),
+      source: '{ who }',
+      contextValue: { name: 'ada' }
+    })
 
     expect(result).toEqual({ data: { who: 'ada' } })
   })

@@ -10,9 +10,10 @@ import { BOOT_MESSAGES, BootError } from '../../src/boot.mts'
 import type { Config } from '../../src/config.mts'
 import { readConfig } from '../../src/config.mts'
 import type { Datastores, OpenDatastores } from '../../src/datastores.mts'
+import { createPasswordHasher } from '../../src/modules/account/passwords.mts'
 import { type RunningServer, startServer } from '../../src/server.mts'
 import { validEnv } from '../support/config.mts'
-import { createFakeDb } from '../support/fakeDb.mts'
+import { createFakeDb, type FakeDbOptions } from '../support/fakeDb.mts'
 import { createFakeRedis, type FakeRedisOptions } from '../support/fakeRedis.mts'
 import { createKeyDir, type KeyDir } from '../support/masterKey.mts'
 import { liveSession, TOKEN } from '../support/session.mts'
@@ -52,10 +53,10 @@ interface Opened {
   readonly fake: ReturnType<typeof createFakeDb>
 }
 
-function opener(redisOptions: FakeRedisOptions = seeded(), dbFails = false): Opened {
+function opener(redisOptions: FakeRedisOptions = seeded(), dbFails = false, db: FakeDbOptions = {}): Opened {
   const events: string[] = []
   const redis = createFakeRedis(redisOptions)
-  const fake = createFakeDb({ fails: dbFails })
+  const fake = createFakeDb({ fails: dbFails, ...db })
   const open: OpenDatastores = () => {
     events.push('open')
 
@@ -278,5 +279,43 @@ describe('startServer: the running service', () => {
     expect(
       (running.app.apollo as unknown as { internals: { stopOnTerminationSignals: boolean } }).internals.stopOnTerminationSignals
     ).toBe(false)
+  })
+})
+
+describe('startServer: the password hasher', () => {
+  const CURRENT = 'Current-Passw0rd!'
+  const CHANGE = `mutation {
+    changePassword(currentPassword: "${CURRENT}", newPassword: "Brand-New-Passw0rd!") { endedSessions signedOut }
+  }`
+
+  /** The service over fakes, whose `admin` row holds a hash of `CURRENT`, asked to change the password. Answers the new hash it wrote. */
+  async function newHashWrittenBy(options?: Parameters<typeof startServer>[3]): Promise<unknown> {
+    const stored = await createPasswordHasher(4).hash(CURRENT)
+    const { open, fake } = opener(seeded(liveSession(600, undefined, createKeyspace(PREFIX))), false, {
+      rows: (sql) =>
+        sql.startsWith('select "password_hash"') ? [{ password_hash: stored }] : sql.startsWith('update') ? [{ id: 1 }] : []
+    })
+
+    running = await startServer(config(), open, undefined, options)
+
+    const response = await fetch(`http://127.0.0.1:${running.port}/admin-authenticated-resource`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', authorization: `Bearer ${TOKEN}` },
+      body: JSON.stringify({ query: CHANGE })
+    })
+
+    expect(await response.json()).toEqual({ data: { changePassword: { endedSessions: 0, signedOut: true } } })
+
+    return fake.queries.find((query) => query.sql.startsWith('update'))?.parameters[0]
+  }
+
+  it('hashes with bcrypt at 14 rounds when no hasher is injected', async () => {
+    expect(await newHashWrittenBy()).toMatch(/^\$2[aby]\$14\$/u)
+  })
+
+  it('uses the hasher it is given', async () => {
+    const injected = { hash: () => Promise.resolve('made-up-new-hash'), verify: () => Promise.resolve(true) }
+
+    expect(await newHashWrittenBy({ passwords: injected })).toBe('made-up-new-hash')
   })
 })

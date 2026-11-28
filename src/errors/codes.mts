@@ -28,6 +28,10 @@ export const ERROR_DEFINITIONS = {
   NOT_FOUND: { status: 404, message: 'Not found' },
   /** The GraphQL endpoint is POST only. */
   METHOD_NOT_ALLOWED: { status: 405, message: 'Method not allowed' },
+  /** The password the caller sent as "current" is not the admin's. One code for `changePassword` and `requestEmailChange`; a refusal is audited. */
+  INVALID_PASSWORD: { status: 400, message: 'Invalid password' },
+  /** The new password breaks the policy (`checkPassword`). The SPA checks the same policy before it sends, and shows its own words. */
+  WEAK_PASSWORD: { status: 400, message: 'Password does not meet the policy' },
   /** The change conflicts with the current state: a unique name taken, a row still referenced. */
   CONFLICT: { status: 409, message: 'Conflict' },
   /** The request body is over the parser's limit. */

@@ -16,6 +16,8 @@ describe('ERROR_DEFINITIONS', () => {
       FORBIDDEN: { status: 403, message: 'Forbidden' },
       BAD_REQUEST: { status: 400, message: 'Bad request' },
       BAD_USER_INPUT: { status: 400, message: 'Invalid input' },
+      INVALID_PASSWORD: { status: 400, message: 'Invalid password' },
+      WEAK_PASSWORD: { status: 400, message: 'Password does not meet the policy' },
       NOT_FOUND: { status: 404, message: 'Not found' },
       METHOD_NOT_ALLOWED: { status: 405, message: 'Method not allowed' },
       CONFLICT: { status: 409, message: 'Conflict' },

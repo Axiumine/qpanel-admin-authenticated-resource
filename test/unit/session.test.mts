@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest'
 
 import type { RequestContext } from '../../src/context.mts'
 import { buildContext } from '../../src/http/graphqlRoute.mts'
+import { createPasswordHasher } from '../../src/modules/account/passwords.mts'
 import { readSession, resolvers } from '../../src/modules/session/resolvers.mts'
 import { createFakeDb } from '../support/fakeDb.mts'
 import { createFakeRedis } from '../support/fakeRedis.mts'
@@ -17,7 +18,9 @@ function context(ttl: number | undefined): RequestContext {
     redis: createFakeRedis(ttl === undefined ? {} : { ttls: { [ACCESS_KEY]: ttl } }),
     keys: KEYS,
     masterKeyRing: { current: 1, keys: new Map() },
-    now: () => NOW
+    now: () => NOW,
+    passwords: createPasswordHasher(4),
+    client: { ip: null, userAgent: null }
   }
 }
 
@@ -61,12 +64,14 @@ describe('buildContext', () => {
     keys: KEYS,
     masterKeyRing: { current: 1, keys: new Map() },
     now: () => NOW,
+    passwords: createPasswordHasher(4),
     report: () => undefined
   }
+  const client = { ip: '192.168.100.7', userAgent: 'curl/8.0' }
 
-  it('carries the session and what the service holds, and not the reporter', () => {
+  it('carries the session, the caller and what the service holds, and not the reporter', () => {
     const session = { adminId: ADMIN_ID, claims: { email: 'a@example.test' }, accessKey: ACCESS_KEY }
-    const built = buildContext(deps, { session })
+    const built = buildContext(deps, { session }, client)
 
     expect(built).toEqual({
       session,
@@ -74,12 +79,14 @@ describe('buildContext', () => {
       redis: deps.redis,
       keys: deps.keys,
       masterKeyRing: deps.masterKeyRing,
-      now: deps.now
+      now: deps.now,
+      passwords: deps.passwords,
+      client
     })
-    expect(Object.keys(built).sort()).toEqual(['db', 'keys', 'masterKeyRing', 'now', 'redis', 'session'])
+    expect(Object.keys(built).sort()).toEqual(['client', 'db', 'keys', 'masterKeyRing', 'now', 'passwords', 'redis', 'session'])
   })
 
   it('refuses to build a context for a request that was never authenticated', () => {
-    expect(() => buildContext(deps, {})).toThrow(expect.objectContaining({ code: 'UNAUTHENTICATED' }) as Error)
+    expect(() => buildContext(deps, {}, client)).toThrow(expect.objectContaining({ code: 'UNAUTHENTICATED' }) as Error)
   })
 })

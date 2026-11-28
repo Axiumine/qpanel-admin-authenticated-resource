@@ -1,0 +1,258 @@
+import { afterEach, beforeAll, describe, expect, it } from 'vitest'
+
+import { ERROR_DEFINITIONS } from '../../src/errors/codes.mts'
+import { createPasswordHasher } from '../../src/modules/account/passwords.mts'
+import { LOCAL_RATE_LIMITS } from '../../src/modules/account/rateLimits.mts'
+import { startTestApp, type TestApp } from '../support/app.mts'
+import type { FakeRedisOptions } from '../support/fakeRedis.mts'
+import { KEYS, liveSession, LOGINS, OTHER_FAMILY, OWN_FAMILY, twoLogins } from '../support/session.mts'
+
+const CURRENT = 'Current-Passw0rd!'
+const NEW = 'Brand-New-Passw0rd!'
+const CHANGE = `mutation ($currentPassword: String!, $newPassword: String!) {
+  changePassword(currentPassword: $currentPassword, newPassword: $newPassword) { endedSessions signedOut }
+}`
+const USER_AGENT = 'qpanel-test/change-password'
+const SELECT = 'select "password_hash" from "qpanel"."admin" where "id" = $1'
+const UPDATE = 'update "qpanel"."admin" set "password_hash" = $1, "password_changed_at" = now() where "id" = $2 returning "id"'
+const AUDIT =
+  'insert into "qpanel"."audit_event" ("action", "entity_type", "entity_id", "ip", "user_agent", "detail") values ($1, $2, $3, $4, $5, $6)'
+
+const hasher = createPasswordHasher(4)
+let storedHash = ''
+
+beforeAll(async () => {
+  storedHash = await hasher.hash(CURRENT)
+})
+
+let running: TestApp | undefined
+
+afterEach(async () => {
+  await running?.stop()
+  running = undefined
+})
+
+/** The service over fakes; the `admin` row answers `password_hash` (or nothing) and the update answers its row. */
+async function start(
+  config: { redis?: FakeRedisOptions; admin?: boolean; updateRows?: number; failsOn?: RegExp } = {}
+): Promise<TestApp> {
+  running = await startTestApp({
+    redis: config.redis ?? twoLogins(),
+    db: {
+      ...(config.failsOn === undefined ? {} : { failsOn: config.failsOn }),
+      rows: (sql) => {
+        if (sql.startsWith('select "password_hash"')) return config.admin === false ? [] : [{ password_hash: storedHash }]
+        if (sql.startsWith('update "qpanel"."admin"')) return Array.from({ length: config.updateRows ?? 1 }, () => ({ id: 1 }))
+
+        return []
+      }
+    }
+  })
+
+  return running
+}
+
+function change(app: TestApp, currentPassword: string, newPassword: string) {
+  return app.post({ query: CHANGE, variables: { currentPassword, newPassword } }, { 'user-agent': USER_AGENT })
+}
+
+const errorCode = (response: { json: () => unknown }) =>
+  ((response.json() as { errors?: { extensions: { code: string } }[] }).errors ?? []).map((error) => error.extensions.code)
+
+describe('Mutation.changePassword', () => {
+  it('changes the password and ends every other session, and keeps the caller signed in', async () => {
+    const app = await start()
+    const response = await change(app, CURRENT, NEW)
+
+    expect(response.status).toBe(200)
+    expect(response.json()).toEqual({ data: { changePassword: { endedSessions: 1, signedOut: false } } })
+    expect(app.redis.hash(LOGINS.otherAccess)).toBeUndefined()
+    expect(app.redis.hash(LOGINS.otherRefresh)).toBeUndefined()
+    expect(app.redis.hash(LOGINS.ownAccess)).toMatchObject({ familyId: OWN_FAMILY })
+    expect(app.redis.hash(LOGINS.ownRefresh)).toMatchObject({ familyId: OWN_FAMILY })
+    expect(app.redis.hash(LOGINS.index)).toEqual({ 'made-up-field-of-the-caller': '1' })
+  })
+
+  it('reads the row, writes the new hash with the time, then the audit row, in one transaction', async () => {
+    const app = await start()
+
+    await change(app, CURRENT, NEW)
+
+    expect(app.fakeDb.queries.map((query) => query.sql)).toEqual([SELECT, UPDATE, AUDIT])
+    expect(app.fakeDb.queries[0]?.parameters).toEqual([1])
+    expect(app.fakeDb.queries[1]?.parameters).toHaveLength(2)
+    expect(app.fakeDb.queries[1]?.parameters[1]).toBe(1)
+    expect(app.fakeDb.queries[2]?.parameters).toEqual([
+      'password_changed',
+      'admin',
+      '1',
+      '127.0.0.1',
+      USER_AGENT,
+      '{"endedSessions":1}'
+    ])
+    expect(app.fakeDb.transactions).toEqual(['begin', 'commit'])
+  })
+
+  it('stores a bcrypt hash of the new password, never the password itself', async () => {
+    const app = await start()
+
+    await change(app, CURRENT, NEW)
+
+    const stored = app.fakeDb.queries[1]?.parameters[0]
+
+    expect(stored).toMatch(/^\$2[aby]\$04\$[./A-Za-z0-9]{53}$/)
+    expect(await hasher.verify(NEW, stored as string)).toBe(true)
+    expect(await hasher.verify(CURRENT, stored as string)).toBe(false)
+  })
+
+  it('counts one hit of the password-change limiter for the admin, a key of its own', async () => {
+    const app = await start()
+
+    await change(app, CURRENT, NEW)
+
+    const limiterKey = KEYS.rateLimit('password-change', '1')
+
+    expect(LOCAL_RATE_LIMITS.passwordChange).toEqual({ bucket: 'password-change', limit: 10, windowSeconds: 3600 })
+    expect(app.redis.calls.slice(0, 3)).toEqual([`hGetAll ${LOGINS.ownAccess}`, `incr ${limiterKey}`, `expire ${limiterKey}`])
+  })
+
+  it('ends every session, the caller included, when the access hash carries no login family, and says so', async () => {
+    const app = await start({ redis: twoLogins({ withFamily: false }) })
+    const response = await change(app, CURRENT, NEW)
+
+    expect(response.json()).toEqual({ data: { changePassword: { endedSessions: 2, signedOut: true } } })
+    for (const key of Object.values(LOGINS)) expect(app.redis.hash(key)).toBeUndefined()
+    expect(app.fakeDb.queries[2]?.parameters[5]).toBe('{"endedSessions":2}')
+  })
+
+  it('answers INVALID_PASSWORD for a wrong current password, audits the refusal, and changes nothing', async () => {
+    const app = await start()
+    const response = await change(app, 'Another-Passw0rd!', NEW)
+
+    expect(response.json()).toEqual({
+      data: null,
+      errors: [{ message: ERROR_DEFINITIONS.INVALID_PASSWORD.message, extensions: { code: 'INVALID_PASSWORD' } }]
+    })
+    expect(app.fakeDb.queries.map((query) => query.sql)).toEqual([SELECT, AUDIT])
+    expect(app.fakeDb.queries[1]?.parameters).toEqual([
+      'password_change_refused',
+      'admin',
+      '1',
+      '127.0.0.1',
+      USER_AGENT,
+      '{"reason":"wrong_password"}'
+    ])
+    expect(app.fakeDb.transactions).toEqual([])
+    expect(app.redis.hash(LOGINS.otherAccess)).toBeDefined()
+    expect(app.redis.hash(LOGINS.otherRefresh)).toBeDefined()
+  })
+
+  it('answers WEAK_PASSWORD for a new password that breaks the policy, before it reads the row', async () => {
+    const app = await start()
+    const response = await change(app, CURRENT, 'short')
+
+    expect(response.json()).toEqual({
+      data: null,
+      errors: [{ message: ERROR_DEFINITIONS.WEAK_PASSWORD.message, extensions: { code: 'WEAK_PASSWORD' } }]
+    })
+    expect(app.fakeDb.statements).toEqual([])
+  })
+
+  it('refuses a new password that contains the name part of the session email', async () => {
+    const app = await start()
+
+    expect(errorCode(await change(app, CURRENT, 'My-Admin-Passw0rd!'))).toEqual(['WEAK_PASSWORD'])
+  })
+
+  it('answers RATE_LIMITED past the tenth attempt of the hour, without a database read, a bcrypt or a revocation', async () => {
+    const app = await start({
+      redis: { ...twoLogins(), counters: { [KEYS.rateLimit('password-change', '1')]: LOCAL_RATE_LIMITS.passwordChange.limit } }
+    })
+    const response = await change(app, CURRENT, NEW)
+
+    expect(errorCode(response)).toEqual(['RATE_LIMITED'])
+    expect(app.fakeDb.statements).toEqual([])
+    expect(app.redis.hash(LOGINS.otherAccess)).toBeDefined()
+  })
+
+  it('lets the tenth attempt of the hour through', async () => {
+    const app = await start({
+      redis: {
+        ...twoLogins(),
+        counters: { [KEYS.rateLimit('password-change', '1')]: LOCAL_RATE_LIMITS.passwordChange.limit - 1 }
+      }
+    })
+
+    expect((await change(app, CURRENT, NEW)).json()).toMatchObject({ data: { changePassword: { signedOut: false } } })
+  })
+
+  it('answers UNAUTHENTICATED, without counting an attempt, when the session carries no email', async () => {
+    const app = await start({ redis: liveSession(1800, { adminId: '1', familyId: OWN_FAMILY }) })
+    const response = await change(app, CURRENT, NEW)
+
+    expect(errorCode(response)).toEqual(['UNAUTHENTICATED'])
+    expect(app.redis.calls).toEqual([`hGetAll ${LOGINS.ownAccess}`])
+    expect(app.fakeDb.statements).toEqual([])
+  })
+
+  it('answers UNAUTHENTICATED when there is no admin row behind a valid session', async () => {
+    const app = await start({ admin: false })
+
+    expect(errorCode(await change(app, CURRENT, NEW))).toEqual(['UNAUTHENTICATED'])
+    expect(app.fakeDb.statements).toEqual([SELECT])
+  })
+
+  it('rolls the change back and answers 500 when the audit row cannot be written, and reports it once', async () => {
+    const app = await start({ failsOn: /insert into "qpanel"."audit_event"/u })
+    const response = await change(app, CURRENT, NEW)
+
+    expect(errorCode(response)).toEqual(['INTERNAL_SERVER_ERROR'])
+    expect(app.fakeDb.transactions).toEqual(['begin', 'rollback'])
+    expect(app.reported).toHaveLength(1)
+  })
+
+  it('rolls the change back when the other sessions cannot be ended', async () => {
+    const app = await start({ redis: { ...twoLogins(), failDeletes: true } })
+    const response = await change(app, CURRENT, NEW)
+
+    expect(errorCode(response)).toEqual(['INTERNAL_SERVER_ERROR'])
+    expect(app.fakeDb.transactions).toEqual(['begin', 'rollback'])
+    expect(app.fakeDb.statements).toEqual([SELECT, UPDATE])
+  })
+
+  it('rolls the change back when the update finds no row to change', async () => {
+    const app = await start({ updateRows: 0 })
+
+    expect(errorCode(await change(app, CURRENT, NEW))).toEqual(['INTERNAL_SERVER_ERROR'])
+    expect(app.fakeDb.transactions).toEqual(['begin', 'rollback'])
+    expect(app.fakeDb.statements).toEqual([SELECT, UPDATE])
+  })
+
+  it('never puts a password in a response, an error or the audit row', async () => {
+    const app = await start()
+    const refused = await change(app, 'Another-Passw0rd!', NEW)
+    const changed = await change(app, CURRENT, NEW)
+
+    for (const response of [refused, changed]) {
+      for (const secret of [CURRENT, NEW, 'Another-Passw0rd!', storedHash]) expect(response.text).not.toContain(secret)
+    }
+    for (const query of app.fakeDb.queries.filter((candidate) => candidate.sql === AUDIT)) {
+      expect(JSON.stringify(query.parameters)).not.toMatch(/Passw0rd|\$2[aby]\$/u)
+    }
+  })
+
+  it('needs a session: the mutation is not reachable without the access token', async () => {
+    const app = await start()
+    const response = await app.post(
+      { query: CHANGE, variables: { currentPassword: CURRENT, newPassword: NEW } },
+      { authorization: '' }
+    )
+
+    expect(response.status).toBe(498)
+    expect(app.fakeDb.statements).toEqual([])
+  })
+
+  it('other family, other fixtures: the login of another device is the one that goes', () => {
+    expect(OTHER_FAMILY).not.toBe(OWN_FAMILY)
+  })
+})

@@ -22,7 +22,10 @@ Every error that leaves the service is a code and its fixed message. `AppError` 
 qpanel-common's `readAccessSession`; a raw `access:<uuid>` key, or a key built by hand, is a bug (semgrep rule `qpanel-no-hand-built-redis-key`). One command,
 one key: no `DEL a b`, no `MULTI`, no Lua (CROSSSLOT on the cluster).
 
-⚠️ **A resolver never touches the `admin` row for authentication.** The session is in Redis. The integration tests never read or write `admin`: other suites do.
+⚠️ **A resolver never touches the `admin` row for authentication.** The session is in Redis (`me` reads the email claim, not the row). The one reads and
+writes of `admin` are the account mutations': the current password's hash and the new one (`changePassword`). **Only `test/integration/account.test.mts` touches
+`admin`**, under the advisory lock `ADMIN_LOCK_KEY` of `test/support/db.mts` (the same key as qpanel-public-authorization's: the table is a singleton every suite
+shares), with the table emptied before and after. `audit_event` cannot be cleaned: a test finds its own rows by a `User-Agent` of its own.
 
 ⚠️ **Plaintext secrets exist only in `src/modules/secret/`**, and only `revealSecret` returns one (semgrep rule `qpanel-decrypt-only-in-secret-module`).
 The master key ring is read once at boot (`QPANEL_MASTER_KEY_PATH`); the service refuses to start without it, with a fixed message that quotes neither the path
@@ -50,7 +53,8 @@ explicit cleanup, tolerate leftovers.
 only, and says so. Never read or print that file.
 
 ⚠️ **`qpanel-common` reaches this repo only by being published.** Never `yarn link`, `file:` or `portal:`. A missing helper is implemented locally and marked
-`// TODO(common):` (none today).
+`// TODO(common):` (today: `src/modules/account/credentials.mts`, `src/http/client.mts`, `src/audit/writeAuditEvent.mts` and the `passwordChange` limit in
+`src/modules/account/rateLimits.mts`, for qpanel-common 0.3.0). `credentials.mts` is a verbatim copy of qpanel-public-authorization's: change the two together.
 
 ## Version control
 

@@ -5,7 +5,8 @@ import { type App, type AppOptions, createApp } from '../../src/app.mts'
 import type { AppDeps } from '../../src/context.mts'
 import type { GraphQLModule } from '../../src/graphql/module.mts'
 import { MODULES } from '../../src/graphql/modules.mts'
-import { createFakeDb, type FakeDb } from './fakeDb.mts'
+import { createPasswordHasher } from '../../src/modules/account/passwords.mts'
+import { createFakeDb, type FakeDb, type FakeDbOptions } from './fakeDb.mts'
 import { createFakeRedis, type FakeRedis, type FakeRedisOptions } from './fakeRedis.mts'
 import { KEYS, liveSession, NOW, TOKEN } from './session.mts'
 
@@ -26,6 +27,8 @@ export interface TestApp {
 export interface TestAppOptions {
   readonly redis?: FakeRedisOptions
   readonly dbFails?: boolean
+  /** What the fake PostgreSQL answers (rows by SQL) and refuses. */
+  readonly db?: FakeDbOptions
   readonly modules?: readonly GraphQLModule[]
   readonly options?: Partial<AppOptions>
 }
@@ -33,7 +36,7 @@ export interface TestAppOptions {
 /** The real Koa and Apollo stack over fakes of the two datastores, listening on an ephemeral port. */
 export async function startTestApp(config: TestAppOptions = {}): Promise<TestApp> {
   const redis = createFakeRedis(config.redis ?? liveSession(1800))
-  const fakeDb = createFakeDb({ fails: config.dbFails === true })
+  const fakeDb = createFakeDb({ fails: config.dbFails === true, ...config.db })
   const reported: unknown[] = []
   const deps: AppDeps = {
     redis,
@@ -41,6 +44,8 @@ export async function startTestApp(config: TestAppOptions = {}): Promise<TestApp
     keys: KEYS,
     masterKeyRing: { current: 1, keys: new Map() },
     now: () => NOW,
+    // bcrypt at 4 rounds, the cheapest it allows: the hash a test verifies against is made with the same cost
+    passwords: createPasswordHasher(4),
     report: (error) => reported.push(error)
   }
   const app = await createApp(deps, {
