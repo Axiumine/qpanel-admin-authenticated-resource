@@ -4,9 +4,8 @@ qPanel's domain service: **every domain query and mutation** (clients, domains, 
 authenticated GraphQL endpoint, plus a health endpoint. Port **4143**. Koa 3 + Apollo Server 5 over PostgreSQL (Kysely, through
 `@thedoctorweb_agency/qpanel-common`) and the Redis cluster. One tier, one admin, no roles (ADR-004, ADR-008).
 
-> **Status:** skeleton. The wiring, the auth middleware, the error model, the health endpoint and one query (`session`) are in.
-> No domain module exists yet: the first one is Phase 4's. The authorization service (4142) mints the tokens; this service only
-> reads them.
+> **Status:** the wiring, the auth middleware, the error model, the health endpoint and the account operations (`session`, `me`; below) are in.
+> No domain module (clients, domains, ...) exists yet. The authorization service (4142) mints the tokens; this service only reads them.
 
 | Endpoint | What |
 |---|---|
@@ -31,7 +30,7 @@ src/
   health/health.mts      checkHealth and the /health middleware
   http/graphqlRoute.mts  POST-only route: method check, auth, JSON body, Apollo, and buildContext
   graphql/               GraphQLModule, the base root types, buildSchema, MODULES (the registry)
-  modules/<domain>/      one folder per domain: typeDefs.mts, resolvers.mts, index.mts   (today: session)
+  modules/<domain>/      one folder per domain: typeDefs.mts, resolvers.mts, index.mts   (today: session, account)
 test/
   unit/                  the whole Koa + Apollo stack over small fakes of Redis and PostgreSQL, on an ephemeral port
   integration/           the real service against `qpanel_test` and the Redis cluster
@@ -83,6 +82,13 @@ that one hash (`readAccessSession`). The access session has a TTL and never slid
 | a live session that is not the admin's (there is one tier, so this should never fire) | 403 | `FORBIDDEN` | end the session |
 
 Authentication runs before the body is read. A Redis failure is a 500 `INTERNAL_SERVER_ERROR`: the request is refused, never let through.
+
+## Operations
+
+| Operation | Module | What |
+|---|---|---|
+| `session { expiresAt }` | `session` | when the access token stops working (its Redis TTL); the SPA schedules its refresh before it |
+| `me { email }` | `account` | the admin's email, from the access hash's `email` claim: no database read. A hash with no email answers `UNAUTHENTICATED`, and the SPA's refresh writes the claim back |
 
 ## Errors
 

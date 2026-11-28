@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest'
 import type { GraphQLModule } from '../../src/graphql/module.mts'
 import { MODULES } from '../../src/graphql/modules.mts'
 import { buildSchema } from '../../src/graphql/schema.mts'
+import { accountModule } from '../../src/modules/account/index.mts'
 import { sessionModule } from '../../src/modules/session/index.mts'
 import { graphql } from '../support/graphql.mts'
 
@@ -27,10 +28,11 @@ describe('buildSchema', () => {
     expect(buildSchema(MODULES).getMutationType()).toBeUndefined()
   })
 
-  it('registers the session module, and only it, for now', () => {
-    expect(MODULES).toEqual([sessionModule])
+  it('registers the session and the account modules', () => {
+    expect(MODULES).toEqual([sessionModule, accountModule])
     expect(sessionModule.name).toBe('session')
-    expect(Object.keys(buildSchema(MODULES).getQueryType()?.getFields() ?? {})).toEqual(['session'])
+    expect(accountModule.name).toBe('account')
+    expect(Object.keys(buildSchema(MODULES).getQueryType()?.getFields() ?? {})).toEqual(['session', 'me'])
   })
 
   it('hands each resolver the context it is executed with', async () => {

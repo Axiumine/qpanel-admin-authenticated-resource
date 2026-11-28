@@ -26,6 +26,16 @@ function post(authorization: string | undefined, query: string) {
   })
 }
 
+describe('Query.me against the real Redis', () => {
+  it('answers the email the login service wrote into the access hash, without a database read', async () => {
+    const { authorization } = await service.login()
+    const response = await post(authorization, '{ me { email } }')
+
+    expect(response.status).toBe(200)
+    expect(await response.json()).toEqual({ data: { me: { email: 'admin@example.test' } } })
+  })
+})
+
 describe('GET /health', () => {
   it('answers ok: Redis answers PING and the app role answers SELECT 1', async () => {
     const response = await fetch(`${service.url}/health`)
