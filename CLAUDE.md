@@ -19,7 +19,8 @@ Every error that leaves the service is a code and its fixed message. `AppError` 
 `error.message`, a stack, a SQL fragment or a value in a response, a log line or a thrown message. `src/errors/report.mts` logs a name and a code, nothing more.
 
 ⚠️ **Sentry gets no error text, and a process error is one line.** `logError` is the one report point. `src/errors/sentry.mts` starts Sentry (only with a `DSN`);
-`withholdText` drops exception messages, extra data and breadcrumbs before qpanel-common's scrubber, so a bare stored secret cannot leave. Uncaught errors belong to
+`withholdText` drops exception messages, extra data, breadcrumbs, the request and the user before qpanel-common's scrubber, so a bare stored secret cannot leave,
+and every transaction is dropped. Uncaught errors belong to
 `watchUncaught`, installed first: one line with name and code, events flushed, exit 1. The SDK's rejection mode stays `'none'`, and Apollo keeps
 `stopOnTerminationSignals: false`.
 
