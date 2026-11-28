@@ -1,0 +1,235 @@
+import type { DbEngine, DbTopology, Environment } from '@thedoctorweb_agency/qpanel-common/db/schema'
+
+import { AppError } from '../../errors/appError.mts'
+import { normalizeHost } from '../../input/dns.mts'
+import { readReferenceId } from '../../input/id.mts'
+import { orInvalid, readNotes, readOptionalText, readRequiredText } from '../../input/text.mts'
+import { readPort } from '../service/input.mts'
+
+/** The caps of the instance's texts. The columns are unbounded `text`; these are the limits of this service, and the SPA's. */
+export const DB_INSTANCE_NAME_MAX = 100
+export const DB_INSTANCE_VERSION_MAX = 50
+export const DB_INSTANCE_REPLICA_SET_NAME_MAX = 100
+export const DB_NODE_ROLE_MAX = 100
+
+/** The longest host: a host name of 253 characters (an IPv6 literal is shorter). */
+export const DB_HOST_MAX = 253
+
+/** The most nodes one instance has. */
+export const DB_NODES_MAX = 50
+
+/** What `params` may hold: at most this many bytes of JSON text, under keys of this shape. */
+export const DB_PARAMS_MAX_BYTES = 4096
+const PARAM_KEY = /^[A-Za-z][A-Za-z0-9_]{0,63}$/u
+
+/** The topologies each engine has. Anything else is `BAD_USER_INPUT`. */
+export const TOPOLOGIES: Readonly<Record<DbEngine, readonly DbTopology[]>> = {
+  mongodb: ['standalone', 'replica_set', 'sharded'],
+  redis: ['standalone', 'cluster', 'sentinel'],
+  postgres: ['standalone', 'replica_set', 'cluster'],
+  mysql: ['standalone', 'replica_set', 'cluster']
+}
+
+/** One server of an instance as an operation receives it. */
+export interface DbNodeInput {
+  readonly idDatacenter: string
+  readonly host: string
+  readonly port: number
+  readonly nodeRole?: string | null
+}
+
+/** A node as it is stored, validated; `position` and the instance are the caller's. */
+export interface DbNodeValues {
+  idDatacenter: string
+  host: string
+  port: number
+  nodeRole: string | null
+}
+
+/**
+ * The fields of an instance as an operation receives them: every one may be absent. `name`, `topology`, `tls` and `params` take no
+ * `null` (their columns require a value); `version`, `replicaSetName`, `environment`, `srvHost` and `notes` do (which clears them).
+ */
+export interface DbInstanceFieldsInput {
+  readonly name?: string | null
+  readonly version?: string | null
+  readonly topology?: DbTopology | null
+  readonly replicaSetName?: string | null
+  readonly environment?: Environment | null
+  readonly tls?: boolean | null
+  readonly srvHost?: string | null
+  readonly params?: unknown
+  readonly notes?: string | null
+  readonly nodes?: readonly DbNodeInput[] | null
+}
+
+/** What `createDbInstance` receives: the schema makes the engine, the name, the topology and the nodes required. */
+export type DbInstanceCreateInput = DbInstanceFieldsInput & {
+  readonly engine: DbEngine
+  readonly name: string
+  readonly topology: DbTopology
+  readonly nodes: readonly DbNodeInput[]
+}
+
+/** What `updateDbInstance` receives: every field may be absent. The engine is not one of them: an instance keeps its engine. */
+export type DbInstanceUpdateInput = DbInstanceFieldsInput
+
+/** The columns an operation writes, validated. A column that is absent here is not written. */
+export interface DbInstanceValues {
+  name?: string
+  version?: string | null
+  topology?: DbTopology
+  replicaSetName?: string | null
+  environment?: Environment | null
+  tls?: boolean
+  srvHost?: string | null
+  /** The JSON text of the object, which is how the column is written. */
+  params?: string
+  notes?: string | null
+}
+
+/** What an operation writes: the instance's columns and, when it names them, the whole list of its nodes. */
+export interface DbInstanceWrite<Values extends DbInstanceValues, Nodes = DbNodeValues[] | undefined> {
+  readonly values: Values
+  readonly nodes: Nodes
+}
+
+/** What the rules of an instance read: the three fields that depend on each other. */
+export interface DbInstanceShape {
+  readonly engine: DbEngine
+  readonly topology: DbTopology
+  readonly replicaSetName: string | null
+}
+
+/**
+ * `BAD_USER_INPUT` unless the topology is one the engine has, and unless a replica set name goes with a MongoDB replica set and
+ * with nothing else.
+ */
+export function assertCoherent({ engine, topology, replicaSetName }: DbInstanceShape): void {
+  if (!TOPOLOGIES[engine].includes(topology)) throw new AppError('BAD_USER_INPUT')
+
+  if (replicaSetName !== null && !(engine === 'mongodb' && topology === 'replica_set')) throw new AppError('BAD_USER_INPUT')
+}
+
+/** The name, trimmed, 1 to 100 characters. A `null` (an update that names the field and gives no value) is as blank as `''`. */
+export function readDbInstanceName(raw: string | null): string {
+  return readRequiredText(raw ?? '', DB_INSTANCE_NAME_MAX)
+}
+
+/** An optional text: trimmed, `null` for a blank one and for a `null`, `BAD_USER_INPUT` for one over `max` characters. */
+function readOptional(raw: string | null, max: number): string | null {
+  return raw === null ? null : readOptionalText(raw, max)
+}
+
+/** A host or an IP literal as `normalizeHost` stores it, or `BAD_USER_INPUT`. */
+export function readHost(raw: string): string {
+  return orInvalid(normalizeHost(readRequiredText(raw, DB_HOST_MAX)))
+}
+
+/** The address of a SRV record (`srvHost`): a host as `readHost` reads it, or `null` for a blank one. */
+function readSrvHost(raw: string | null): string | null {
+  const text = readOptional(raw, DB_HOST_MAX)
+
+  return text === null ? null : orInvalid(normalizeHost(text))
+}
+
+/** `true` for a string a `jsonb` value can hold: no NUL (PostgreSQL refuses it) and no lone surrogate (which JSON escapes as `\ud800`, also refused). */
+function isStorableText(text: string): boolean {
+  return !text.includes('\u0000') && text.isWellFormed()
+}
+
+/**
+ * The `params` of an instance: a flat JSON object, every key a letter and then up to 63 letters, digits and underscores, every value a
+ * string, a finite number or a boolean, at most 4096 bytes as JSON text. `BAD_USER_INPUT` for anything else (a `null`, an array, a
+ * nested value, a key like `__proto__`). Answers the JSON text, which is how the column is written.
+ */
+export function readParams(raw: unknown): string {
+  if (typeof raw !== 'object' || raw === null || Array.isArray(raw)) throw new AppError('BAD_USER_INPUT')
+
+  const params: Record<string, string | number | boolean> = {}
+
+  for (const [key, value] of Object.entries(raw)) {
+    const isValue =
+      typeof value === 'boolean' ||
+      (typeof value === 'number' && Number.isFinite(value)) ||
+      (typeof value === 'string' && isStorableText(value))
+
+    if (!PARAM_KEY.test(key) || !isValue) throw new AppError('BAD_USER_INPUT')
+
+    params[key] = value
+  }
+
+  const json = JSON.stringify(params)
+
+  if (Buffer.byteLength(json) > DB_PARAMS_MAX_BYTES) throw new AppError('BAD_USER_INPUT')
+
+  return json
+}
+
+/** One node, validated: a UUID for the datacenter (whether it exists is the caller's to check), a host, a port, a free role. */
+function readNode(raw: DbNodeInput): DbNodeValues {
+  return {
+    idDatacenter: readReferenceId(raw.idDatacenter),
+    host: readHost(raw.host),
+    port: readPort(raw.port),
+    nodeRole: readOptional(raw.nodeRole ?? null, DB_NODE_ROLE_MAX)
+  }
+}
+
+/** The node list: 1 to 50 nodes, each valid. An instance with no server cannot be connected to, so an empty list is refused. */
+export function readNodes(raw: readonly DbNodeInput[]): DbNodeValues[] {
+  if (raw.length < 1 || raw.length > DB_NODES_MAX) throw new AppError('BAD_USER_INPUT')
+
+  return raw.map(readNode)
+}
+
+/**
+ * The columns the input names besides the name and the nodes, each validated. `topology`, `tls` and `params` take no `null`. A field
+ * the input does not name is not in the answer, so it is not written.
+ */
+function readDbInstanceFields(input: DbInstanceFieldsInput): DbInstanceValues {
+  const values: DbInstanceValues = {}
+
+  if (input.version !== undefined) values.version = readOptional(input.version, DB_INSTANCE_VERSION_MAX)
+  if (input.topology !== undefined) values.topology = orInvalid(input.topology)
+  if (input.replicaSetName !== undefined) {
+    values.replicaSetName = readOptional(input.replicaSetName, DB_INSTANCE_REPLICA_SET_NAME_MAX)
+  }
+  if (input.environment !== undefined) values.environment = input.environment
+  if (input.tls !== undefined) values.tls = orInvalid(input.tls)
+  if (input.srvHost !== undefined) values.srvHost = readSrvHost(input.srvHost)
+  if (input.params !== undefined) values.params = readParams(input.params)
+  if (input.notes !== undefined) values.notes = readNotes(input.notes)
+
+  return values
+}
+
+/** The instance to insert and its nodes. The engine, the topology and the replica set name must go together (`assertCoherent`). */
+export function readDbInstanceCreate(
+  input: DbInstanceCreateInput
+): DbInstanceWrite<DbInstanceValues & { engine: DbEngine; name: string; topology: DbTopology }, DbNodeValues[]> {
+  const values = {
+    ...readDbInstanceFields(input),
+    engine: input.engine,
+    name: readDbInstanceName(input.name),
+    topology: input.topology
+  }
+
+  assertCoherent({ engine: values.engine, topology: values.topology, replicaSetName: values.replicaSetName ?? null })
+
+  return { values, nodes: readNodes(input.nodes) }
+}
+
+/**
+ * The columns `updateDbInstance` sets and, when the input names `nodes`, the list that replaces the old one: only what the input names.
+ * The rules that join several fields (`assertCoherent`) need the row as it is, so the caller applies them to the merge.
+ */
+export function readDbInstanceUpdate(input: DbInstanceUpdateInput): DbInstanceWrite<DbInstanceValues> {
+  return {
+    values: {
+      ...readDbInstanceFields(input),
+      ...(input.name === undefined ? {} : { name: readDbInstanceName(input.name) })
+    },
+    nodes: input.nodes === undefined ? undefined : readNodes(orInvalid(input.nodes))
+  }
+}

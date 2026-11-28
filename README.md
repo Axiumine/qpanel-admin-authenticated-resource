@@ -5,7 +5,7 @@ authenticated GraphQL endpoint, plus a health endpoint. Port **4143**. Koa 3 + A
 `@thedoctorweb_agency/qpanel-common`) and the Redis cluster. One tier, one admin, no roles (ADR-004, ADR-008).
 
 > **Status:** the wiring, the auth middleware, the error model, the health endpoint, the account operations (`session`, `me`, `changePassword`,
-> `requestEmailChange`) and the registrar, client, domain, subdomain, service and datacenter modules (below) are in. Database instances, secrets and statistics do not exist yet. The
+> `requestEmailChange`) and the registrar, client, domain, subdomain, service, datacenter and database instance modules (below) are in. Management accounts, secrets and statistics do not exist yet. The
 > authorization service (4142) mints the tokens; this service only reads them.
 
 | Endpoint | What |
@@ -36,7 +36,7 @@ src/
   input/                 what every module reads its arguments with: text (trim, blank is null, caps, no NUL), ids (a UUID or NOT_FOUND / BAD_USER_INPUT), IBAN,
                          DNS names (IDN, FQDN), calendar dates and the clock's dates, billing (price, payment terms)
   lists/                 what every list shares: paging (limit 1-100, offset), the escaped ILIKE pattern, the `sort` argument
-  modules/<domain>/      one folder per domain: typeDefs.mts, resolvers.mts, index.mts   (today: session, account, registrar, client, domain, subdomain, service, datacenter)
+  modules/<domain>/      one folder per domain: typeDefs.mts, resolvers.mts, index.mts   (today: session, account, registrar, client, domain, subdomain, service, datacenter, dbInstance)
 test/
   unit/                  the whole Koa + Apollo stack over small fakes of Redis and PostgreSQL, on an ephemeral port
   integration/           the real service against `qpanel_test` and the Redis cluster
@@ -105,6 +105,7 @@ Authentication runs before the body is read. A Redis failure is a 500 `INTERNAL_
 | `createSubdomain`, `updateSubdomain`, `deleteSubdomain`, `Domain.subdomains` | `subdomain` | [Subdomains and services](#subdomains-and-services) |
 | `createService`, `updateService`, `deleteService`, `Subdomain.services` | `service` | [Subdomains and services](#subdomains-and-services) |
 | `datacenters`, `datacenter`, `createDatacenter`, `updateDatacenter`, `deleteDatacenter` | `datacenter` | [Datacenters, database instances and accounts](#datacenters-database-instances-and-accounts) |
+| `dbInstances`, `dbInstance`, `createDbInstance`, `updateDbInstance`, `deleteDbInstance` | `dbInstance` | [Datacenters, database instances and accounts](#datacenters-database-instances-and-accounts) |
 
 ### `changePassword`
 
@@ -252,12 +253,32 @@ absent one counting as `null`, so `priceCents: null` alone clears the group, and
 
 ## Datacenters, database instances and accounts
 
-The rules of [Registrars and clients](#registrars-and-clients) hold here too (session, **no audit row** for the CRUD, lists, patches, trimmed text, the error codes). The SDL: `src/modules/datacenter/typeDefs.mts`.
+The rules of [Registrars and clients](#registrars-and-clients) hold here too (session, **no audit row** for the CRUD, lists, patches, trimmed text, the error codes). The SDL: `src/modules/datacenter/typeDefs.mts`, `src/modules/dbInstance/typeDefs.mts`; the shared enums `DbEngine` and `DbTopology` and the scalar `JSONObject` are in `src/graphql/base.mts`.
 
 **Datacenters.** `datacenters(search, sort, limit, offset)`, `datacenter(id)`, `createDatacenter(input: { name, provider, region, notes })`, `updateDatacenter(id, input)`, `deleteDatacenter(id)`. `name` is 1 to 100
 characters and unique (`CONFLICT`); `provider` and `region` are up to 100 characters, `notes` up to 10000; a blank text or `null` clears an optional field, and `name` cannot be cleared. `search` matches the
 name, the provider and the region; the sort fields are `NAME`, `CREATED_AT`, `UPDATED_AT` (default `NAME ASC`). A datacenter that a database instance still has a node in cannot be deleted: `CONFLICT`
 (`db_instance_node.id_datacenter` is `ON DELETE RESTRICT`).
+
+**Database instances.** `dbInstances(search, sort, limit, offset, engine, environment, idDatacenter)`, `dbInstance(id)`, `createDbInstance(input)`, `updateDbInstance(id, input)`, `deleteDbInstance(id)`.
+An instance is the row (`engine`, `name` unique, `version`, `topology`, `replicaSetName`, `environment`, `tls`, `srvHost`, `params`, `notes`) and its **nodes**: `nodes: [{ idDatacenter, host, port, nodeRole }]`,
+answered with `datacenterName` joined in and in the order the admin wrote them (`position`, the index in the list).
+
+- **The engine does not change.** `DbInstanceUpdateInput` has no `engine`: an instance keeps it, because its accounts (a MongoDB `authDatabase`, a MySQL `hostPattern`) and its topology depend on it. A wrong engine is a delete and a create.
+- **Engine and topology must make sense** (`TOPOLOGIES` in `src/modules/dbInstance/input.mts`): MongoDB `STANDALONE`, `REPLICA_SET`, `SHARDED`; Redis `STANDALONE`, `CLUSTER`, `SENTINEL`; PostgreSQL and MySQL `STANDALONE`,
+  `REPLICA_SET`, `CLUSTER`. `replicaSetName` goes with a MongoDB `REPLICA_SET` and with nothing else. Both rules are `BAD_USER_INPUT`, and on an update they are checked against the instance **as it would be after the
+  update** (the stored engine, the new or the stored topology, the new or the stored replica set name): moving a MongoDB replica set to another topology takes `replicaSetName: null` in the same call.
+- **Nodes** are 1 to 50. `host` is a host name (one or more labels, so `db1` and `postgres.gio.lan` are hosts) or an IP literal, lower-cased, up to 253 characters, with no scheme, port, path, user, bracket or zone id
+  (`normalizeHost`, `src/input/dns.mts`); `port` 1 to 65535; `nodeRole` free text up to 100. Every `idDatacenter` must name a datacenter (`BAD_USER_INPUT`: it is a reference inside an input). On create **and update** the
+  list **replaces** the old one in the same transaction (the old rows are deleted, the new ones inserted, so their ids change); on an update an absent `nodes` leaves the list alone, and an empty or `null` one is `BAD_USER_INPUT`.
+  A failure anywhere (a taken name, a datacenter that is not there) rolls the whole update back, nodes included.
+- **`params`** is the `JSONObject` scalar (a JSON object, as it comes in a variable or a literal and as it is answered). The module accepts a **flat** object only: keys `^[A-Za-z][A-Za-z0-9_]{0,63}$`, values strings, finite
+  numbers or booleans, at most 4096 bytes as JSON text; a string with a NUL or a lone surrogate is refused (`jsonb` would). `params` is stored and answered as it is: never put a password or a key in it, those are the management accounts' and are encrypted. `null`, an array or a nested value is `BAD_USER_INPUT`. An update **replaces** the object (`{}` clears it).
+  `tls` and `params` take no `null`; `version` (50), `replicaSetName` (100), `environment`, `srvHost` (a host) and `notes` clear with `null` or a blank text. `environment: null` means the instance is shared by every environment.
+- **Lists** search the name, the version, the replica set name, the SRV host and the **host of any node**. `engine` and `environment` keep exactly that value (a shared instance has no environment, so an `environment` filter
+  does not match it), `idDatacenter` keeps the instances with a node in that datacenter; all of them narrow the page and the total. Sort fields `NAME`, `CREATED_AT`, `UPDATED_AT` (default `NAME ASC`). Each page reads its nodes
+  with **one more statement** for all of its instances, so a list costs three statements however many instances it has.
+- `deleteDbInstance` deletes the instance, its nodes and its management accounts (`ON DELETE CASCADE`), unless an application database still uses it: `CONFLICT` (`app_database.id_db_instance` is `ON DELETE RESTRICT`).
 
 ## Errors
 

@@ -38,4 +38,31 @@ export const BASE_TYPE_DEFS = /* GraphQL */ `
     ANNUAL
     ONE_OFF
   }
+
+  """
+  The database engines qPanel keeps instances of.
+  """
+  enum DbEngine {
+    MONGODB
+    REDIS
+    POSTGRES
+    MYSQL
+  }
+
+  """
+  How a database instance is laid out. Which ones an engine has is the instance's rule (MongoDB: STANDALONE, REPLICA_SET, SHARDED;
+  Redis: STANDALONE, CLUSTER, SENTINEL; PostgreSQL and MySQL: STANDALONE, REPLICA_SET, CLUSTER).
+  """
+  enum DbTopology {
+    STANDALONE
+    REPLICA_SET
+    SHARDED
+    CLUSTER
+    SENTINEL
+  }
+
+  """
+  A JSON object, as it is in the request and the answer. The operation that takes one says what it may hold.
+  """
+  scalar JSONObject
 `

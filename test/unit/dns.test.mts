@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest'
 import {
   FQDN_MAX,
   normalizeDomainName,
+  normalizeHost,
   normalizeSubdomainLabel,
   toAsciiSearch,
   toFqdn,
@@ -199,5 +200,58 @@ describe('toAsciiSearch', () => {
     ['a mixed A-label', 'xn--müller']
   ])('keeps what was typed when %s stops the conversion', (_label, raw) => {
     expect(toAsciiSearch(raw)).toBe(raw)
+  })
+})
+
+describe('normalizeHost', () => {
+  it.each([
+    ['a single label', 'db1', 'db1'],
+    ['a single label that ends in digits', 'db12', 'db12'],
+    ['a LAN name', 'postgres.gio.lan', 'postgres.gio.lan'],
+    ['capitals', 'DB1.Example.COM', 'db1.example.com'],
+    ['hyphens', 'my-db-1.a-b.example', 'my-db-1.a-b.example'],
+    ['a label that is all digits, not the last', '1.example.com', '1.example.com'],
+    ['a last label with a digit', 'example.c0m', 'example.c0m'],
+    ['an A-label', 'xn--mller-kva.de', 'xn--mller-kva.de'],
+    ['one final dot, dropped', 'example.com.', 'example.com'],
+    ['an IPv4 address', '192.168.100.7', '192.168.100.7'],
+    ['an IPv6 address', '::1', '::1'],
+    ['an IPv6 address in capitals', '2001:DB8::AB', '2001:db8::ab'],
+    ['a label of 63 characters', `${label(63)}.com`, `${label(63)}.com`],
+    ['a name of 253 characters', nameOfLength(FQDN_MAX), nameOfLength(FQDN_MAX)],
+    ['a name of 253 characters and a final dot', `${nameOfLength(FQDN_MAX)}.`, nameOfLength(FQDN_MAX)]
+  ])('stores %s as the host it is', (_label, raw, expected) => {
+    expect(normalizeHost(raw)).toBe(expected)
+  })
+
+  it.each([
+    ['nothing', ''],
+    ['a dot', '.'],
+    ['an empty label', 'a..com'],
+    ['a leading dot', '.example.com'],
+    ['two final dots', 'example.com..'],
+    ['a leading hyphen', '-a.com'],
+    ['a trailing hyphen', 'a-.com'],
+    ['an underscore', 'a_b.com'],
+    ['a space inside', 'a b.com'],
+    ['a scheme', 'http://db1'],
+    ['a port', 'db1:5432'],
+    ['a path', 'db1/path'],
+    ['a user', 'user@db1'],
+    ['a query', 'db1?x=1'],
+    ['brackets around an IPv6 address', '[::1]'],
+    ['a zone id', 'fe80::1%eth0'],
+    ['a percent escape', 'a%41.com'],
+    ['a non-ASCII letter', 'müller.de'],
+    ['a number', '5432'],
+    ['a last label that is all digits', 'example.123'],
+    ['a short dotted number that is no address', '1.2.3'],
+    ['an IPv4 address that is not one', '256.1.1.1'],
+    ['a label of 64 characters', `${label(64)}.com`],
+    ['a name of 254 characters', nameOfLength(FQDN_MAX + 1)],
+    ['a name of 254 characters and a final dot', `${nameOfLength(FQDN_MAX + 1)}.`],
+    ['a bad label after a good one', 'good.-bad']
+  ])('refuses %s', (_label, raw) => {
+    expect(normalizeHost(raw)).toBeNull()
   })
 })

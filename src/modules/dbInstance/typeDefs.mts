@@ -1,0 +1,215 @@
+export const typeDefs = /* GraphQL */ `
+  """
+  One server of a database instance: where it runs and how it is reached.
+  """
+  type DbInstanceNode {
+    id: ID!
+    idDatacenter: ID!
+
+    """
+    The datacenter's name, so a list needs no second query.
+    """
+    datacenterName: String!
+
+    """
+    A host name or an IP literal, lower case, with no scheme, port or path.
+    """
+    host: String!
+    port: Int!
+
+    """
+    What the server does in the instance (primary, secondary, arbiter, master, replica, sentinel, a shard...). Free text.
+    """
+    nodeRole: String
+  }
+
+  """
+  A database instance the agency runs: a MongoDB replica set, a Redis cluster, a PostgreSQL server. It has one or more nodes, and
+  management accounts (DbInstance.accounts).
+  """
+  type DbInstance {
+    id: ID!
+    engine: DbEngine!
+
+    """
+    Unique.
+    """
+    name: String!
+    version: String
+    topology: DbTopology!
+
+    """
+    MongoDB replica sets only.
+    """
+    replicaSetName: String
+
+    """
+    Null means the instance is shared by every environment.
+    """
+    environment: Environment
+    tls: Boolean!
+
+    """
+    The SRV record host of a mongodb+srv connection.
+    """
+    srvHost: String
+
+    """
+    Connection options a connection string carries (a flat object of string, number or boolean values). Never a password or a key:
+    those belong to the management accounts, which are encrypted.
+    """
+    params: JSONObject!
+    notes: String
+
+    """
+    In the order the admin wrote them.
+    """
+    nodes: [DbInstanceNode!]!
+
+    """
+    ISO 8601, UTC.
+    """
+    createdAt: String!
+
+    """
+    ISO 8601, UTC.
+    """
+    updatedAt: String!
+  }
+
+  """
+  One page of database instances and how many match in all.
+  """
+  type DbInstancePage {
+    items: [DbInstance!]!
+    total: Int!
+  }
+
+  """
+  What database instances can be sorted by. NAME is compared case-insensitively.
+  """
+  enum DbInstanceSortField {
+    NAME
+    CREATED_AT
+    UPDATED_AT
+  }
+
+  input DbInstanceSort {
+    field: DbInstanceSortField!
+    direction: SortDirection! = ASC
+  }
+
+  """
+  One server of an instance. idDatacenter must name a datacenter (BAD_USER_INPUT otherwise). host is a host name (one or more
+  labels) or an IP literal, up to 253 characters. port is 1 to 65535. nodeRole is up to 100 characters.
+  """
+  input DbInstanceNodeInput {
+    idDatacenter: ID!
+    host: String!
+    port: Int!
+    nodeRole: String
+  }
+
+  """
+  A new instance. The topology must be one the engine has (MONGODB: STANDALONE, REPLICA_SET, SHARDED; REDIS: STANDALONE, CLUSTER,
+  SENTINEL; POSTGRES and MYSQL: STANDALONE, REPLICA_SET, CLUSTER). replicaSetName goes with a MONGODB REPLICA_SET and with nothing
+  else. nodes has 1 to 50 entries. params is a flat object: keys a letter followed by up to 63 letters, digits or underscores,
+  values strings, numbers or booleans, 4096 bytes of JSON at most. A field left out takes the column's default: no environment,
+  tls false, params {}. tls and params take no null.
+  """
+  input DbInstanceInput {
+    engine: DbEngine!
+
+    """
+    1 to 100 characters, unique.
+    """
+    name: String!
+
+    """
+    Up to 50 characters.
+    """
+    version: String
+    topology: DbTopology!
+
+    """
+    Up to 100 characters.
+    """
+    replicaSetName: String
+    environment: Environment
+    tls: Boolean
+
+    """
+    A host name or an IP literal.
+    """
+    srvHost: String
+    params: JSONObject
+
+    """
+    Up to 10000 characters.
+    """
+    notes: String
+    nodes: [DbInstanceNodeInput!]!
+  }
+
+  """
+  What updateDbInstance changes. The engine is not here: an instance keeps its engine. A field that is absent stays as it is;
+  version, replicaSetName, environment, srvHost and notes accept null to clear the value. nodes, when present, replaces the whole
+  list (1 to 50 entries). The topology and the replica set name are checked as they would be after the update: moving a MongoDB
+  replica set to another topology needs replicaSetName: null in the same call.
+  """
+  input DbInstanceUpdateInput {
+    name: String
+    version: String
+    topology: DbTopology
+    replicaSetName: String
+    environment: Environment
+    tls: Boolean
+    srvHost: String
+    params: JSONObject
+    notes: String
+    nodes: [DbInstanceNodeInput!]
+  }
+
+  extend type Query {
+    """
+    A page of database instances. search matches the name, the version, the replica set name, the SRV host and the host of any node
+    anywhere in them, ignoring case (% and _ match themselves). engine and environment keep exactly that engine or environment (a
+    shared instance has no environment, so an environment filter does not match it); idDatacenter keeps the instances that have a
+    node in that datacenter. sort defaults to NAME ASC; limit is 1 to 100; ties are broken by id, so pages are stable. Errors:
+    BAD_USER_INPUT.
+    """
+    dbInstances(
+      search: String
+      sort: DbInstanceSort
+      limit: Int = 25
+      offset: Int = 0
+      engine: DbEngine
+      environment: Environment
+      idDatacenter: ID
+    ): DbInstancePage!
+
+    """
+    One database instance. Errors: NOT_FOUND.
+    """
+    dbInstance(id: ID!): DbInstance!
+  }
+
+  extend type Mutation {
+    """
+    Errors: BAD_USER_INPUT (a field, the engine and topology together, a node or a datacenter that does not exist is refused),
+    CONFLICT (the name is taken).
+    """
+    createDbInstance(input: DbInstanceInput!): DbInstance!
+
+    """
+    Errors: NOT_FOUND, BAD_USER_INPUT, CONFLICT (the name is taken).
+    """
+    updateDbInstance(id: ID!, input: DbInstanceUpdateInput!): DbInstance!
+
+    """
+    Deletes the instance, its nodes and its management accounts (with their passwords). Answers true. Errors: NOT_FOUND, CONFLICT
+    (an application database still uses the instance).
+    """
+    deleteDbInstance(id: ID!): Boolean!
+  }
+`

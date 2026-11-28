@@ -1,4 +1,4 @@
-import { ENVIRONMENTS, INVOICE_FREQUENCIES } from '@thedoctorweb_agency/qpanel-common/db/schema'
+import { DB_ENGINES, DB_TOPOLOGIES, ENVIRONMENTS, INVOICE_FREQUENCIES } from '@thedoctorweb_agency/qpanel-common/db/schema'
 
 /**
  * A GraphQL enum maps its upper-case names to the values the database stores: `{ ONE_OFF: 'one_off' }`. Resolvers answer and
@@ -13,5 +13,7 @@ function enumValues<Value extends string>(values: readonly Value[]): Record<stri
 /** The resolver map of the enums of `base.mts`. */
 export const ENUM_RESOLVERS = {
   Environment: enumValues(ENVIRONMENTS),
+  DbEngine: enumValues(DB_ENGINES),
+  DbTopology: enumValues(DB_TOPOLOGIES),
   InvoiceFrequency: enumValues(INVOICE_FREQUENCIES)
 }

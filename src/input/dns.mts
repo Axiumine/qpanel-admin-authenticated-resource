@@ -1,3 +1,4 @@
+import { isIP } from 'node:net'
 import { domainToASCII, domainToUnicode } from 'node:url'
 
 /** The longest name, a domain's or a subdomain's whole FQDN, in the A-label form without the final dot (RFC 1035). */
@@ -57,6 +58,27 @@ export function normalizeSubdomainLabel(raw: string, domainName: string): string
   const label = fqdn.slice(0, -(domainName.length + 1))
 
   return fqdn.length <= FQDN_MAX && label.split('.').every(isLabel) ? label : null
+}
+
+/**
+ * The host of a server as it is stored: lower case, and either an IP literal (IPv4, or IPv6 without brackets or a zone id) or a
+ * host name of one or more labels, each a valid A-label (1 to 63 letters, digits and hyphens, no hyphen at either end), at most
+ * 253 characters, the last label not all digits. Unlike a domain name a single label (`db1`, `localhost`) is a host. One final
+ * dot is accepted and dropped. No scheme, port, path, user or space: anything else is `null`. The caller trims the text and caps
+ * its length first.
+ */
+export function normalizeHost(raw: string): string | null {
+  const host = raw.toLowerCase()
+
+  if (isIP(host) !== 0) return host.includes('%') ? null : host
+
+  const name = host.endsWith('.') ? host.slice(0, -1) : host
+
+  return name.length <= FQDN_MAX &&
+    name.split('.').every((label) => LABEL.test(label)) &&
+    !ALL_DIGITS.test(name.slice(name.lastIndexOf('.') + 1))
+    ? name
+    : null
 }
 
 /** The FQDN of a subdomain: its label and its domain's name, both in the A-label form. */

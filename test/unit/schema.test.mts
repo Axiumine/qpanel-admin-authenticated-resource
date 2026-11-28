@@ -7,6 +7,7 @@ import { accountModule } from '../../src/modules/account/index.mts'
 import { CLIENT_FIELD_NAMES } from '../../src/modules/client/fields.mts'
 import { clientModule } from '../../src/modules/client/index.mts'
 import { datacenterModule } from '../../src/modules/datacenter/index.mts'
+import { dbInstanceModule } from '../../src/modules/dbInstance/index.mts'
 import { domainModule } from '../../src/modules/domain/index.mts'
 import { registrarModule } from '../../src/modules/registrar/index.mts'
 import { serviceModule } from '../../src/modules/service/index.mts'
@@ -57,7 +58,10 @@ describe('buildSchema', () => {
       'deleteService',
       'createDatacenter',
       'updateDatacenter',
-      'deleteDatacenter'
+      'deleteDatacenter',
+      'createDbInstance',
+      'updateDbInstance',
+      'deleteDbInstance'
     ])
   })
 
@@ -68,7 +72,7 @@ describe('buildSchema', () => {
     expect(result.errors?.map((error) => error.message)).toEqual(['Type Mutation must define one or more fields.'])
   })
 
-  it('registers the session, account, registrar, client, domain, subdomain, service and datacenter modules', () => {
+  it('registers the session, account, registrar, client, domain, subdomain, service, datacenter and database instance modules', () => {
     expect(MODULES).toEqual([
       sessionModule,
       accountModule,
@@ -77,7 +81,8 @@ describe('buildSchema', () => {
       domainModule,
       subdomainModule,
       serviceModule,
-      datacenterModule
+      datacenterModule,
+      dbInstanceModule
     ])
     expect(sessionModule.name).toBe('session')
     expect(accountModule.name).toBe('account')
@@ -87,6 +92,7 @@ describe('buildSchema', () => {
     expect(subdomainModule.name).toBe('subdomain')
     expect(serviceModule.name).toBe('service')
     expect(datacenterModule.name).toBe('datacenter')
+    expect(dbInstanceModule.name).toBe('dbInstance')
     expect(Object.keys(buildSchema(MODULES).getQueryType()?.getFields() ?? {})).toEqual([
       'session',
       'me',
@@ -97,7 +103,9 @@ describe('buildSchema', () => {
       'domains',
       'domain',
       'datacenters',
-      'datacenter'
+      'datacenter',
+      'dbInstances',
+      'dbInstance'
     ])
   })
 
@@ -308,6 +316,19 @@ describe('the domain schema', () => {
       ['ANNUAL', 'annual'],
       ['ONE_OFF', 'one_off']
     ])
+    expect(values('DbEngine').map((value) => [value.name, value.value])).toEqual([
+      ['MONGODB', 'mongodb'],
+      ['REDIS', 'redis'],
+      ['POSTGRES', 'postgres'],
+      ['MYSQL', 'mysql']
+    ])
+    expect(values('DbTopology').map((value) => [value.name, value.value])).toEqual([
+      ['STANDALONE', 'standalone'],
+      ['REPLICA_SET', 'replica_set'],
+      ['SHARDED', 'sharded'],
+      ['CLUSTER', 'cluster'],
+      ['SENTINEL', 'sentinel']
+    ])
   })
 })
 
@@ -421,5 +442,107 @@ describe('the datacenter schema', () => {
         .getValues()
         .map((value) => value.name)
     ).toEqual(['NAME', 'CREATED_AT', 'UPDATED_AT'])
+  })
+})
+
+describe('the database instance schema', () => {
+  const schema = buildSchema(MODULES)
+  const typesOf = (name: string) =>
+    Object.fromEntries(
+      Object.entries(
+        (schema.getType(name) as { getFields(): Record<string, { type: { toString(): string } }> }).getFields()
+      ).map(([field, definition]) => [field, definition.type.toString()])
+    )
+
+  it('answers the instance with its nodes, and the params as a JSON object', () => {
+    expect(typesOf('DbInstance')).toEqual({
+      id: 'ID!',
+      engine: 'DbEngine!',
+      name: 'String!',
+      version: 'String',
+      topology: 'DbTopology!',
+      replicaSetName: 'String',
+      environment: 'Environment',
+      tls: 'Boolean!',
+      srvHost: 'String',
+      params: 'JSONObject!',
+      notes: 'String',
+      nodes: '[DbInstanceNode!]!',
+      createdAt: 'String!',
+      updatedAt: 'String!'
+    })
+    expect(typesOf('DbInstanceNode')).toEqual({
+      id: 'ID!',
+      idDatacenter: 'ID!',
+      datacenterName: 'String!',
+      host: 'String!',
+      port: 'Int!',
+      nodeRole: 'String'
+    })
+  })
+
+  it('requires the engine, the name, the topology and the nodes on create, and none of them on update, which has no engine', () => {
+    expect(typesOf('DbInstanceInput')).toEqual({
+      engine: 'DbEngine!',
+      name: 'String!',
+      version: 'String',
+      topology: 'DbTopology!',
+      replicaSetName: 'String',
+      environment: 'Environment',
+      tls: 'Boolean',
+      srvHost: 'String',
+      params: 'JSONObject',
+      notes: 'String',
+      nodes: '[DbInstanceNodeInput!]!'
+    })
+    expect(typesOf('DbInstanceUpdateInput')).toEqual({
+      name: 'String',
+      version: 'String',
+      topology: 'DbTopology',
+      replicaSetName: 'String',
+      environment: 'Environment',
+      tls: 'Boolean',
+      srvHost: 'String',
+      params: 'JSONObject',
+      notes: 'String',
+      nodes: '[DbInstanceNodeInput!]'
+    })
+    expect(typesOf('DbInstanceNodeInput')).toEqual({ idDatacenter: 'ID!', host: 'String!', port: 'Int!', nodeRole: 'String' })
+  })
+
+  it('lists with the arguments every list has and the three filters', () => {
+    const args = Object.fromEntries(
+      (schema.getQueryType()?.getFields()['dbInstances']?.args ?? []).map((argument) => [
+        argument.name,
+        { type: argument.type.toString(), default: argument.defaultValue as unknown }
+      ])
+    )
+
+    expect(args).toEqual({
+      search: { type: 'String', default: undefined },
+      sort: { type: 'DbInstanceSort', default: undefined },
+      limit: { type: 'Int', default: 25 },
+      offset: { type: 'Int', default: 0 },
+      engine: { type: 'DbEngine', default: undefined },
+      environment: { type: 'Environment', default: undefined },
+      idDatacenter: { type: 'ID', default: undefined }
+    })
+    expect(typesOf('DbInstanceSort')).toEqual({ field: 'DbInstanceSortField!', direction: 'SortDirection!' })
+    expect(typesOf('DbInstancePage')).toEqual({ items: '[DbInstance!]!', total: 'Int!' })
+    expect(
+      (schema.getType('DbInstanceSortField') as unknown as { getValues(): { name: string }[] })
+        .getValues()
+        .map((value) => value.name)
+    ).toEqual(['NAME', 'CREATED_AT', 'UPDATED_AT'])
+  })
+
+  it('passes a JSON object through as it comes, in a variable and in a literal, and answers it as it is stored', () => {
+    const scalar = schema.getType('JSONObject') as unknown as {
+      serialize(value: unknown): unknown
+      parseValue(value: unknown): unknown
+    }
+
+    expect(scalar.parseValue({ a: 1, b: [true] })).toEqual({ a: 1, b: [true] })
+    expect(scalar.serialize({ a: 'x' })).toEqual({ a: 'x' })
   })
 })

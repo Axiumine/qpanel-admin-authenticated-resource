@@ -1,0 +1,807 @@
+import type { Database } from '@thedoctorweb_agency/qpanel-common/db/schema'
+import type { Kysely } from 'kysely'
+import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest'
+
+import { openTestDatabase } from '../support/db.mts'
+import { codesOf, gql, newRunPrefix } from '../support/gql.mts'
+import { type LiveService, startLiveService } from '../support/service.mts'
+
+/**
+ * The database instance operations against the real thing: PostgreSQL as `qpanel_test_app` (the real SQL, the enums, the `jsonb`
+ * column, the unique name, the cascade to the nodes, the restrict of an application database, the transactions that make a node
+ * replacement all-or-nothing) and the Redis cluster as `qpanel_dev` (the session). Every instance and datacenter carries this file's
+ * run prefix in its name, a test reads only what carries it and deletes what it made. Never the `admin` row.
+ */
+const PREFIX = newRunPrefix()
+
+let service: LiveService
+let db: Kysely<Database>
+let authorization: string
+let datacenters: { home: string; cloud: string }
+
+beforeAll(async () => {
+  db = openTestDatabase()
+  service = await startLiveService()
+  authorization = (await service.login()).authorization
+  await clean()
+
+  const inserted = await db
+    .insertInto('datacenter')
+    .values([{ name: `${PREFIX}home` }, { name: `${PREFIX}cloud` }])
+    .returning(['id', 'name'])
+    .execute()
+
+  datacenters = {
+    home: inserted.find((row) => row.name === `${PREFIX}home`)?.id as string,
+    cloud: inserted.find((row) => row.name === `${PREFIX}cloud`)?.id as string
+  }
+})
+
+afterAll(async () => {
+  await clean()
+  await service.stop()
+  await db.destroy()
+})
+
+afterEach(async () => {
+  await db.deleteFrom('appDatabase').where('name', 'like', `${PREFIX}%`).execute()
+  await db.deleteFrom('dbInstance').where('name', 'like', `${PREFIX}%`).execute()
+})
+
+/** Deletes what this file made: the application databases and the instances (their nodes go with them), then the datacenters they restrict. */
+async function clean() {
+  await db.deleteFrom('appDatabase').where('name', 'like', `${PREFIX}%`).execute()
+  await db.deleteFrom('dbInstance').where('name', 'like', `${PREFIX}%`).execute()
+  await db.deleteFrom('datacenter').where('name', 'like', `${PREFIX}%`).execute()
+}
+
+const FIELDS = `id engine name version topology replicaSetName environment tls srvHost params notes createdAt updatedAt
+  nodes { id idDatacenter datacenterName host port nodeRole }`
+const CREATE = `mutation ($input: DbInstanceInput!) { createDbInstance(input: $input) { ${FIELDS} } }`
+const UPDATE = `mutation ($id: ID!, $input: DbInstanceUpdateInput!) { updateDbInstance(id: $id, input: $input) { ${FIELDS} } }`
+const DELETE = 'mutation ($id: ID!) { deleteDbInstance(id: $id) }'
+const GET = `query ($id: ID!) { dbInstance(id: $id) { ${FIELDS} } }`
+const LIST = `query ($search: String, $sort: DbInstanceSort, $limit: Int, $offset: Int, $engine: DbEngine, $environment: Environment, $idDatacenter: ID) {
+  dbInstances(search: $search, sort: $sort, limit: $limit, offset: $offset, engine: $engine, environment: $environment, idDatacenter: $idDatacenter) {
+    total items { id name engine nodes { host } }
+  }
+}`
+
+const MISSING = '0190aaaa-bbbb-7ccc-8ddd-eeeeffff0000'
+
+function node(datacenter: string, host: string, port = 27_017, nodeRole?: string) {
+  return { idDatacenter: datacenter, host, port, ...(nodeRole === undefined ? {} : { nodeRole }) }
+}
+
+async function create(name: string, input: Record<string, unknown> = {}): Promise<{ id: string }> {
+  const answer = await gql(service, authorization, CREATE, {
+    input: {
+      engine: 'POSTGRES',
+      name: `${PREFIX}${name}`,
+      topology: 'STANDALONE',
+      nodes: [node(datacenters.home, `${name}.example.test`, 5432)],
+      ...input
+    }
+  })
+
+  expect(answer.errors).toBeUndefined()
+
+  return answer.data?.['createDbInstance'] as { id: string }
+}
+
+/** Inserts instances straight into the table (a list test needs many, and the dates it chooses). Answers their ids by name. */
+async function seed(
+  rows: {
+    name: string
+    engine?: 'mongodb' | 'redis' | 'postgres' | 'mysql'
+    topology?: 'standalone' | 'cluster'
+    environment?: 'staging' | 'production' | null
+    version?: string
+    srvHost?: string
+    replicaSetName?: string
+    createdAt?: Date
+    updatedAt?: Date
+    hosts?: string[]
+    datacenter?: string
+  }[]
+) {
+  const ids = new Map<string, string>()
+
+  for (const { hosts, datacenter, ...row } of rows) {
+    const inserted = await db
+      .insertInto('dbInstance')
+      .values({ engine: 'postgres', topology: 'standalone', ...row, name: `${PREFIX}${row.name}` })
+      .returning('id')
+      .executeTakeFirstOrThrow()
+
+    await db
+      .insertInto('dbInstanceNode')
+      .values(
+        (hosts ?? [`${row.name}.example.test`]).map((host, position) => ({
+          idDbInstance: inserted.id,
+          idDatacenter: datacenter ?? datacenters.home,
+          host,
+          port: 5432,
+          position
+        }))
+      )
+      .execute()
+    ids.set(row.name, inserted.id)
+  }
+
+  return ids
+}
+
+async function names(variables: Record<string, unknown>): Promise<{ names: string[]; total: unknown }> {
+  const answer = await gql(service, authorization, LIST, { search: PREFIX, ...variables })
+  const page = answer.data?.['dbInstances'] as { total: number; items: { name: string }[] }
+
+  return { names: page.items.map((item) => item.name.slice(PREFIX.length)), total: page.total }
+}
+
+async function nodeRows(idDbInstance: string) {
+  return await db
+    .selectFrom('dbInstanceNode')
+    .select(['id', 'idDatacenter', 'host', 'port', 'nodeRole', 'position'])
+    .where('idDbInstance', '=', idDbInstance)
+    .orderBy('position')
+    .execute()
+}
+
+describe('createDbInstance, dbInstance', () => {
+  it('creates an instance with its nodes, answers it, stores the enums as the database spells them and the params as an object', async () => {
+    const created = await gql(service, authorization, CREATE, {
+      input: {
+        engine: 'MONGODB',
+        name: `  ${PREFIX}mongo  `,
+        version: ' 8.0 ',
+        topology: 'REPLICA_SET',
+        replicaSetName: ' rs0 ',
+        environment: 'PRODUCTION',
+        tls: true,
+        srvHost: ' Cluster0.Example.Test ',
+        params: { authSource: 'admin', retryWrites: true, maxPoolSize: 20, ratio: 1.5 },
+        notes: ' the main one ',
+        nodes: [
+          node(datacenters.home, ' Mongo1.Example.Test ', 27_017, ' primary '),
+          node(datacenters.cloud, '10.0.0.6'),
+          node(datacenters.home, 'mongo3.example.test', 27_019, 'secondary')
+        ]
+      }
+    })
+    const instance = created.data?.['createDbInstance'] as Record<string, unknown>
+    const row = await db
+      .selectFrom('dbInstance')
+      .selectAll()
+      .where('id', '=', instance['id'] as string)
+      .executeTakeFirstOrThrow()
+    const nodes = await nodeRows(row.id)
+
+    expect(created.errors).toBeUndefined()
+    expect(row).toMatchObject({
+      engine: 'mongodb',
+      name: `${PREFIX}mongo`,
+      version: '8.0',
+      topology: 'replica_set',
+      replicaSetName: 'rs0',
+      environment: 'production',
+      tls: true,
+      srvHost: 'cluster0.example.test',
+      params: { authSource: 'admin', retryWrites: true, maxPoolSize: 20, ratio: 1.5 },
+      notes: 'the main one'
+    })
+    expect(nodes.map((n) => [n.host, n.port, n.nodeRole, n.position, n.idDatacenter])).toEqual([
+      ['mongo1.example.test', 27_017, 'primary', 0, datacenters.home],
+      ['10.0.0.6', 27_017, null, 1, datacenters.cloud],
+      ['mongo3.example.test', 27_019, 'secondary', 2, datacenters.home]
+    ])
+    expect(instance).toEqual({
+      id: row.id,
+      engine: 'MONGODB',
+      name: `${PREFIX}mongo`,
+      version: '8.0',
+      topology: 'REPLICA_SET',
+      replicaSetName: 'rs0',
+      environment: 'PRODUCTION',
+      tls: true,
+      srvHost: 'cluster0.example.test',
+      params: { authSource: 'admin', retryWrites: true, maxPoolSize: 20, ratio: 1.5 },
+      notes: 'the main one',
+      createdAt: row.createdAt.toISOString(),
+      updatedAt: row.updatedAt.toISOString(),
+      nodes: [
+        {
+          id: nodes[0]?.id,
+          idDatacenter: datacenters.home,
+          datacenterName: `${PREFIX}home`,
+          host: 'mongo1.example.test',
+          port: 27_017,
+          nodeRole: 'primary'
+        },
+        {
+          id: nodes[1]?.id,
+          idDatacenter: datacenters.cloud,
+          datacenterName: `${PREFIX}cloud`,
+          host: '10.0.0.6',
+          port: 27_017,
+          nodeRole: null
+        },
+        {
+          id: nodes[2]?.id,
+          idDatacenter: datacenters.home,
+          datacenterName: `${PREFIX}home`,
+          host: 'mongo3.example.test',
+          port: 27_019,
+          nodeRole: 'secondary'
+        }
+      ]
+    })
+    expect(await gql(service, authorization, GET, { id: row.id })).toEqual({ data: { dbInstance: instance } })
+  })
+
+  it('creates an instance with the columns that have a default left out, which take it', async () => {
+    const answer = await gql(service, authorization, CREATE, {
+      input: {
+        engine: 'REDIS',
+        name: `${PREFIX}redis`,
+        topology: 'SENTINEL',
+        version: '  ',
+        srvHost: null,
+        notes: '',
+        nodes: [node(datacenters.home, 'redis1.example.test', 6379)]
+      }
+    })
+
+    expect(answer.data?.['createDbInstance']).toMatchObject({
+      engine: 'REDIS',
+      topology: 'SENTINEL',
+      version: null,
+      replicaSetName: null,
+      environment: null,
+      tls: false,
+      srvHost: null,
+      params: {},
+      notes: null
+    })
+  })
+
+  it('takes params as a literal in the document too', async () => {
+    const answer = await gql(
+      service,
+      authorization,
+      `mutation { createDbInstance(input: { engine: POSTGRES, name: "${PREFIX}literal", topology: STANDALONE, params: { sslmode: "require", pool: 5, on: true }, nodes: [{ idDatacenter: "${datacenters.home}", host: "db1", port: 5432 }] }) { params } }`
+    )
+
+    expect(answer.data?.['createDbInstance']).toEqual({ params: { sslmode: 'require', pool: 5, on: true } })
+  })
+
+  it('accepts every topology of every engine, and refuses the others, storing nothing', async () => {
+    const allowed = {
+      MONGODB: ['STANDALONE', 'REPLICA_SET', 'SHARDED'],
+      REDIS: ['STANDALONE', 'CLUSTER', 'SENTINEL'],
+      POSTGRES: ['STANDALONE', 'REPLICA_SET', 'CLUSTER'],
+      MYSQL: ['STANDALONE', 'REPLICA_SET', 'CLUSTER']
+    }
+    let counter = 0
+
+    for (const engine of Object.keys(allowed) as (keyof typeof allowed)[]) {
+      for (const topology of ['STANDALONE', 'REPLICA_SET', 'SHARDED', 'CLUSTER', 'SENTINEL']) {
+        counter += 1
+
+        const answer = await gql(service, authorization, CREATE, {
+          input: { engine, name: `${PREFIX}t${counter}`, topology, nodes: [node(datacenters.home, 'db1', 5432)] }
+        })
+
+        if (allowed[engine].includes(topology)) expect(answer.errors, `${engine} ${topology}`).toBeUndefined()
+        else expect(codesOf(answer), `${engine} ${topology}`).toEqual(['BAD_USER_INPUT'])
+      }
+    }
+
+    expect((await names({})).total).toBe(12)
+  })
+
+  it('takes a replica set name on a MongoDB replica set and on nothing else', async () => {
+    const mongo = { engine: 'MONGODB', topology: 'REPLICA_SET', replicaSetName: 'rs0' }
+
+    expect((await create('rs-ok', mongo)).id).toBeDefined()
+    expect(
+      codesOf(
+        await gql(service, authorization, CREATE, {
+          input: {
+            engine: 'MONGODB',
+            name: `${PREFIX}rs1`,
+            topology: 'SHARDED',
+            replicaSetName: 'rs0',
+            nodes: [node(datacenters.home, 'a')]
+          }
+        })
+      )
+    ).toEqual(['BAD_USER_INPUT'])
+    expect(
+      codesOf(
+        await gql(service, authorization, CREATE, {
+          input: {
+            engine: 'POSTGRES',
+            name: `${PREFIX}rs2`,
+            topology: 'REPLICA_SET',
+            replicaSetName: 'rs0',
+            nodes: [node(datacenters.home, 'a')]
+          }
+        })
+      )
+    ).toEqual(['BAD_USER_INPUT'])
+  })
+
+  it('refuses a name that is taken with CONFLICT, and leaves the first instance and its nodes as they were', async () => {
+    const first = await create('taken', { nodes: [node(datacenters.home, 'first.example.test', 5432)] })
+    const answer = await gql(service, authorization, CREATE, {
+      input: {
+        engine: 'POSTGRES',
+        name: `${PREFIX}taken`,
+        topology: 'STANDALONE',
+        nodes: [node(datacenters.cloud, 'second.example.test', 5432)]
+      }
+    })
+
+    expect(codesOf(answer)).toEqual(['CONFLICT'])
+    expect((await nodeRows(first.id)).map((n) => n.host)).toEqual(['first.example.test'])
+    expect(await db.selectFrom('dbInstanceNode').select('id').where('host', '=', 'second.example.test').execute()).toEqual([])
+    expect(service.reported).toEqual([])
+  })
+
+  it('refuses a datacenter that does not exist with BAD_USER_INPUT, and stores nothing', async () => {
+    const answer = await gql(service, authorization, CREATE, {
+      input: {
+        engine: 'POSTGRES',
+        name: `${PREFIX}ghost`,
+        topology: 'STANDALONE',
+        nodes: [node(datacenters.home, 'a', 5432), node(MISSING, 'b', 5432)]
+      }
+    })
+
+    expect(codesOf(answer)).toEqual(['BAD_USER_INPUT'])
+    expect((await names({})).total).toBe(0)
+  })
+
+  it('refuses what the rules refuse with BAD_USER_INPUT, and stores nothing', async () => {
+    const base = { engine: 'POSTGRES', name: `${PREFIX}bad`, topology: 'STANDALONE', nodes: [node(datacenters.home, 'a', 5432)] }
+    const attempts: Record<string, unknown>[] = [
+      { name: '   ' },
+      { name: `${PREFIX}${'x'.repeat(100)}` },
+      { nodes: [] },
+      { nodes: [node(datacenters.home, 'a', 0)] },
+      { nodes: [node(datacenters.home, 'a', 65_536)] },
+      { nodes: [node(datacenters.home, 'https://a', 5432)] },
+      { nodes: [node(datacenters.home, 'a:5432', 5432)] },
+      { nodes: [node('not-a-uuid', 'a', 5432)] },
+      { params: { nested: { a: 1 } } },
+      { params: [1] },
+      { params: { 'bad key': 1 } },
+      { params: { a: '\u0000' } },
+      { params: { a: 'x'.repeat(5000) } },
+      { tls: null },
+      { srvHost: 'mongodb+srv://x' }
+    ]
+
+    for (const change of attempts) {
+      expect(
+        codesOf(await gql(service, authorization, CREATE, { input: { ...base, ...change } })),
+        JSON.stringify(Object.keys(change))
+      ).toEqual(['BAD_USER_INPUT'])
+    }
+
+    expect((await names({})).total).toBe(0)
+  })
+
+  it('answers NOT_FOUND for an id that names no instance and for text that is no id', async () => {
+    for (const id of [MISSING, 'not-an-id'])
+      expect(codesOf(await gql(service, authorization, GET, { id }))).toEqual(['NOT_FOUND'])
+  })
+})
+
+describe('updateDbInstance', () => {
+  it('updates only what the input names, moves updatedAt and keeps the nodes', async () => {
+    const created = (
+      await gql(service, authorization, CREATE, {
+        input: {
+          engine: 'POSTGRES',
+          name: `${PREFIX}pg`,
+          topology: 'STANDALONE',
+          version: '17',
+          tls: true,
+          params: { sslmode: 'require' },
+          notes: 'n',
+          nodes: [node(datacenters.home, 'pg1.example.test', 5432, 'primary')]
+        }
+      })
+    ).data?.['createDbInstance'] as { id: string; updatedAt: string; nodes: { id: string }[] }
+
+    const answer = await gql(service, authorization, UPDATE, {
+      id: created.id,
+      input: { name: `${PREFIX}pg-main`, environment: 'STAGING' }
+    })
+    const after = answer.data?.['updateDbInstance'] as Record<string, unknown>
+
+    expect(after).toMatchObject({
+      name: `${PREFIX}pg-main`,
+      environment: 'STAGING',
+      version: '17',
+      tls: true,
+      params: { sslmode: 'require' },
+      notes: 'n'
+    })
+    expect(new Date(after['updatedAt'] as string).getTime()).toBeGreaterThan(new Date(created.updatedAt).getTime())
+    expect((after['nodes'] as { id: string }[]).map((n) => n.id)).toEqual(created.nodes.map((n) => n.id))
+  })
+
+  it('sets every column: the version, the topology, the TLS flag, the SRV host, the params (replaced, not merged) and the notes', async () => {
+    const { id } = await create('every', { params: { a: 1, b: 2 } })
+    const answer = await gql(service, authorization, UPDATE, {
+      id,
+      input: {
+        version: ' 18 ',
+        topology: 'CLUSTER',
+        tls: true,
+        srvHost: 'S.example.test',
+        params: { c: 3 },
+        notes: ' n ',
+        environment: 'PRODUCTION'
+      }
+    })
+
+    expect(answer.data?.['updateDbInstance']).toMatchObject({
+      version: '18',
+      topology: 'CLUSTER',
+      tls: true,
+      srvHost: 's.example.test',
+      params: { c: 3 },
+      notes: 'n',
+      environment: 'PRODUCTION'
+    })
+  })
+
+  it('clears the version, the environment, the SRV host and the notes with null or a blank text, and params with an empty object', async () => {
+    const { id } = await create('clear', {
+      version: '1',
+      environment: 'STAGING',
+      srvHost: 's.example.test',
+      notes: 'n',
+      params: { a: 1 }
+    })
+
+    const nulls = await gql(service, authorization, UPDATE, {
+      id,
+      input: { version: null, environment: null, srvHost: null, notes: null, params: {} }
+    })
+
+    expect(nulls.data?.['updateDbInstance']).toMatchObject({
+      version: null,
+      environment: null,
+      srvHost: null,
+      notes: null,
+      params: {}
+    })
+
+    await gql(service, authorization, UPDATE, { id, input: { version: '1', srvHost: 's.example.test', notes: 'n' } })
+
+    const blanks = await gql(service, authorization, UPDATE, { id, input: { version: ' ', srvHost: ' ', notes: ' ' } })
+
+    expect(blanks.data?.['updateDbInstance']).toMatchObject({ version: null, srvHost: null, notes: null })
+  })
+
+  it('accepts an update that names nothing', async () => {
+    const created = await create('empty')
+    const answer = await gql(service, authorization, UPDATE, { id: created.id, input: {} })
+
+    expect(answer.data?.['updateDbInstance']).toMatchObject({ id: created.id })
+  })
+
+  it('replaces the node list when it is named: new rows in the order given, the old ones gone', async () => {
+    const created = (
+      await gql(service, authorization, CREATE, {
+        input: {
+          engine: 'POSTGRES',
+          name: `${PREFIX}swap`,
+          topology: 'CLUSTER',
+          nodes: [node(datacenters.home, 'old1', 5432), node(datacenters.home, 'old2', 5432)]
+        }
+      })
+    ).data?.['createDbInstance'] as { id: string; nodes: { id: string }[] }
+
+    const answer = await gql(service, authorization, UPDATE, {
+      id: created.id,
+      input: { nodes: [node(datacenters.cloud, 'new1', 5433, 'primary'), node(datacenters.home, 'new2', 5434)] }
+    })
+    const nodes = (
+      answer.data?.['updateDbInstance'] as {
+        nodes: { id: string; host: string; port: number; nodeRole: string | null; datacenterName: string }[]
+      }
+    ).nodes
+
+    expect(nodes.map((n) => [n.host, n.port, n.nodeRole, n.datacenterName])).toEqual([
+      ['new1', 5433, 'primary', `${PREFIX}cloud`],
+      ['new2', 5434, null, `${PREFIX}home`]
+    ])
+    expect((await nodeRows(created.id)).map((n) => [n.host, n.position])).toEqual([
+      ['new1', 0],
+      ['new2', 1]
+    ])
+    expect(nodes.some((n) => created.nodes.some((old) => old.id === n.id))).toBe(false)
+  })
+
+  it('applies the engine rules to the instance as it would be after the update', async () => {
+    const mongo = await create('rs', { engine: 'MONGODB', topology: 'REPLICA_SET', replicaSetName: 'rs0' })
+    const redis = await create('plain', { engine: 'REDIS', topology: 'STANDALONE' })
+
+    // a move off the replica set that keeps the stored replica set name
+    expect(codesOf(await gql(service, authorization, UPDATE, { id: mongo.id, input: { topology: 'SHARDED' } }))).toEqual([
+      'BAD_USER_INPUT'
+    ])
+    // a topology the stored engine does not have
+    expect(codesOf(await gql(service, authorization, UPDATE, { id: redis.id, input: { topology: 'SHARDED' } }))).toEqual([
+      'BAD_USER_INPUT'
+    ])
+    // a replica set name on an instance that is not a MongoDB replica set
+    expect(codesOf(await gql(service, authorization, UPDATE, { id: redis.id, input: { replicaSetName: 'rs0' } }))).toEqual([
+      'BAD_USER_INPUT'
+    ])
+    expect(await gql(service, authorization, GET, { id: mongo.id })).toMatchObject({
+      data: { dbInstance: { topology: 'REPLICA_SET', replicaSetName: 'rs0' } }
+    })
+
+    const moved = await gql(service, authorization, UPDATE, {
+      id: mongo.id,
+      input: { topology: 'SHARDED', replicaSetName: null }
+    })
+
+    expect(moved.data?.['updateDbInstance']).toMatchObject({ topology: 'SHARDED', replicaSetName: null })
+
+    const back = await gql(service, authorization, UPDATE, {
+      id: mongo.id,
+      input: { topology: 'REPLICA_SET', replicaSetName: 'rs1' }
+    })
+
+    expect(back.data?.['updateDbInstance']).toMatchObject({ topology: 'REPLICA_SET', replicaSetName: 'rs1' })
+  })
+
+  it('is all or nothing: a name that is taken leaves the old nodes and the old columns as they were', async () => {
+    await create('holder')
+
+    const target = await create('target', {
+      notes: 'before',
+      nodes: [node(datacenters.home, 'keep1', 5432), node(datacenters.home, 'keep2', 5432)]
+    })
+    const before = await nodeRows(target.id)
+    const answer = await gql(service, authorization, UPDATE, {
+      id: target.id,
+      input: { name: `${PREFIX}holder`, notes: 'after', nodes: [node(datacenters.cloud, 'lost', 5432)] }
+    })
+
+    expect(codesOf(answer)).toEqual(['CONFLICT'])
+    expect(await nodeRows(target.id)).toEqual(before)
+    expect(await gql(service, authorization, GET, { id: target.id })).toMatchObject({
+      data: { dbInstance: { name: `${PREFIX}target`, notes: 'before' } }
+    })
+    expect(service.reported).toEqual([])
+  })
+
+  it('refuses a datacenter that does not exist and keeps the old nodes', async () => {
+    const created = await create('keep')
+    const before = await nodeRows(created.id)
+
+    expect(
+      codesOf(await gql(service, authorization, UPDATE, { id: created.id, input: { nodes: [node(MISSING, 'x', 5432)] } }))
+    ).toEqual(['BAD_USER_INPUT'])
+    expect(await nodeRows(created.id)).toEqual(before)
+  })
+
+  it('refuses what the rules refuse with BAD_USER_INPUT, and changes nothing', async () => {
+    const created = await create('rules')
+    const attempts: Record<string, unknown>[] = [
+      { name: null },
+      { name: '  ' },
+      { topology: null },
+      { tls: null },
+      { params: null },
+      { nodes: null },
+      { nodes: [] },
+      { nodes: [node(datacenters.home, 'a b', 5432)] },
+      { params: { a: [1] } }
+    ]
+
+    for (const input of attempts) {
+      expect(codesOf(await gql(service, authorization, UPDATE, { id: created.id, input })), JSON.stringify(input)).toEqual([
+        'BAD_USER_INPUT'
+      ])
+    }
+  })
+
+  it('answers NOT_FOUND for an id that names no instance and for text that is no id', async () => {
+    for (const id of [MISSING, 'not-an-id']) {
+      expect(codesOf(await gql(service, authorization, UPDATE, { id, input: {} }))).toEqual(['NOT_FOUND'])
+      expect(codesOf(await gql(service, authorization, DELETE, { id }))).toEqual(['NOT_FOUND'])
+    }
+  })
+})
+
+describe('deleteDbInstance', () => {
+  it('deletes the instance and its nodes, and leaves the datacenters', async () => {
+    const created = await create('gone')
+
+    expect(await gql(service, authorization, DELETE, { id: created.id })).toEqual({ data: { deleteDbInstance: true } })
+    expect(await db.selectFrom('dbInstance').select('id').where('id', '=', created.id).execute()).toEqual([])
+    expect(await nodeRows(created.id)).toEqual([])
+    expect(await db.selectFrom('datacenter').select('id').where('id', '=', datacenters.home).execute()).toHaveLength(1)
+  })
+
+  it('answers CONFLICT while an application database still uses the instance', async () => {
+    const used = await create('used')
+
+    await db
+      .insertInto('appDatabase')
+      .values({ idDbInstance: used.id, name: `${PREFIX}app` })
+      .execute()
+
+    expect(codesOf(await gql(service, authorization, DELETE, { id: used.id }))).toEqual(['CONFLICT'])
+    expect(await db.selectFrom('dbInstance').select('id').where('id', '=', used.id).execute()).toHaveLength(1)
+    expect(service.reported).toEqual([])
+  })
+})
+
+describe('dbInstances', () => {
+  it('lists by name, ignoring case, in either direction, with the total and the nodes in position order', async () => {
+    await seed([{ name: 'bravo', hosts: ['b2', 'b1'] }, { name: 'Alpha' }, { name: 'charlie' }, { name: 'Delta' }])
+
+    expect(await names({})).toEqual({ names: ['Alpha', 'bravo', 'charlie', 'Delta'], total: 4 })
+    expect(await names({ sort: { field: 'NAME', direction: 'DESC' } })).toEqual({
+      names: ['Delta', 'charlie', 'bravo', 'Alpha'],
+      total: 4
+    })
+
+    const answer = await gql(service, authorization, LIST, { search: `${PREFIX}bravo` })
+
+    expect(answer.data?.['dbInstances']).toMatchObject({ items: [{ nodes: [{ host: 'b2' }, { host: 'b1' }] }] })
+  })
+
+  it('pages, and a page past the end is empty with the total unchanged', async () => {
+    await seed([{ name: 'a' }, { name: 'b' }, { name: 'c' }, { name: 'd' }, { name: 'e' }])
+
+    expect(await names({ limit: 2 })).toEqual({ names: ['a', 'b'], total: 5 })
+    expect(await names({ limit: 2, offset: 2 })).toEqual({ names: ['c', 'd'], total: 5 })
+    expect(await names({ limit: 2, offset: 4 })).toEqual({ names: ['e'], total: 5 })
+    expect(await names({ limit: 2, offset: 10 })).toEqual({ names: [], total: 5 })
+  })
+
+  it.each([
+    ['a limit of 0', { limit: 0 }],
+    ['a limit over 100', { limit: 101 }],
+    ['a negative offset', { offset: -1 }],
+    ['a datacenter filter that is no UUID', { idDatacenter: 'nope' }]
+  ])('refuses %s with BAD_USER_INPUT', async (_label, variables) => {
+    expect(codesOf(await gql(service, authorization, LIST, { search: PREFIX, ...variables }))).toEqual(['BAD_USER_INPUT'])
+  })
+
+  it('sorts by the dates, and breaks ties by id so that pages never repeat or skip a row', async () => {
+    const same = new Date('2026-03-01T10:00:00Z')
+
+    await seed([
+      { name: 'one', createdAt: same, updatedAt: new Date('2026-05-01T10:00:00Z') },
+      { name: 'two', createdAt: same, updatedAt: new Date('2026-04-01T10:00:00Z') },
+      { name: 'three', createdAt: new Date('2026-02-01T10:00:00Z'), updatedAt: new Date('2026-06-01T10:00:00Z') }
+    ])
+
+    expect((await names({ sort: { field: 'CREATED_AT', direction: 'ASC' } })).names).toEqual(['three', 'one', 'two'])
+    expect((await names({ sort: { field: 'CREATED_AT', direction: 'DESC' } })).names).toEqual(['two', 'one', 'three'])
+    expect((await names({ sort: { field: 'UPDATED_AT', direction: 'ASC' } })).names).toEqual(['two', 'one', 'three'])
+    expect((await names({ sort: { field: 'UPDATED_AT', direction: 'DESC' } })).names).toEqual(['three', 'one', 'two'])
+  })
+
+  it('narrows by engine, by exactly that environment and by the datacenter of a node, in the page and in the total', async () => {
+    await seed([
+      { name: 'pg-prod', engine: 'postgres', environment: 'production' },
+      { name: 'pg-stage', engine: 'postgres', environment: 'staging', datacenter: datacenters.cloud },
+      { name: 'redis-shared', engine: 'redis', environment: null },
+      { name: 'redis-stage', engine: 'redis', environment: 'staging', datacenter: datacenters.cloud },
+      { name: 'multi', engine: 'mysql', topology: 'cluster', environment: 'production', datacenter: datacenters.home }
+    ])
+    await db
+      .insertInto('dbInstanceNode')
+      .values({
+        idDbInstance: (
+          await db.selectFrom('dbInstance').select('id').where('name', '=', `${PREFIX}multi`).executeTakeFirstOrThrow()
+        ).id,
+        idDatacenter: datacenters.cloud,
+        host: 'multi2',
+        port: 3306,
+        position: 1
+      })
+      .execute()
+
+    expect(await names({ engine: 'POSTGRES' })).toEqual({ names: ['pg-prod', 'pg-stage'], total: 2 })
+    expect(await names({ engine: 'REDIS' })).toEqual({ names: ['redis-shared', 'redis-stage'], total: 2 })
+    expect(await names({ environment: 'STAGING' })).toEqual({ names: ['pg-stage', 'redis-stage'], total: 2 })
+    expect(await names({ environment: 'PRODUCTION' })).toEqual({ names: ['multi', 'pg-prod'], total: 2 })
+    expect(await names({ idDatacenter: datacenters.cloud })).toEqual({ names: ['multi', 'pg-stage', 'redis-stage'], total: 3 })
+    expect(await names({ idDatacenter: datacenters.home })).toEqual({ names: ['multi', 'pg-prod', 'redis-shared'], total: 3 })
+    expect(await names({ engine: 'REDIS', environment: 'STAGING', idDatacenter: datacenters.cloud })).toEqual({
+      names: ['redis-stage'],
+      total: 1
+    })
+    expect(await names({ engine: 'MONGODB' })).toEqual({ names: [], total: 0 })
+    expect(await names({ engine: null, environment: null, idDatacenter: null })).toEqual({
+      names: ['multi', 'pg-prod', 'pg-stage', 'redis-shared', 'redis-stage'],
+      total: 5
+    })
+  })
+
+  it('searches the name, the version, the replica set name, the SRV host and the host of any node, ignoring case', async () => {
+    await seed([
+      { name: 'by-name' },
+      { name: 'one', version: `${PREFIX}V17.2` },
+      { name: 'two', engine: 'mysql', replicaSetName: `${PREFIX}Rs-Alpha` } as never,
+      { name: 'three', srvHost: `${PREFIX}cluster0.example.test` },
+      { name: 'four', hosts: [`${PREFIX}first.example.test`, `${PREFIX}second.example.test`] },
+      { name: 'five' }
+    ])
+
+    expect(await names({ search: `${PREFIX}BY-NAME` })).toEqual({ names: ['by-name'], total: 1 })
+    expect(await names({ search: `${PREFIX}v17` })).toEqual({ names: ['one'], total: 1 })
+    expect(await names({ search: `${PREFIX}rs-alpha` })).toEqual({ names: ['two'], total: 1 })
+    expect(await names({ search: `${PREFIX}CLUSTER0` })).toEqual({ names: ['three'], total: 1 })
+    expect(await names({ search: `${PREFIX}second` })).toEqual({ names: ['four'], total: 1 })
+    expect(await names({ search: `  ${PREFIX}FIVE  ` })).toEqual({ names: ['five'], total: 1 })
+    // an instance with two matching nodes is one row, and counted once
+    expect(await names({ search: `${PREFIX}first.example` })).toEqual({ names: ['four'], total: 1 })
+    expect((await names({ search: '   ', limit: 100 })).total).toBeGreaterThanOrEqual(6)
+  })
+
+  it('matches %, _ and \\ in a search as themselves, never as wildcards', async () => {
+    await seed([
+      { name: '100%' },
+      { name: '100x' },
+      { name: 'a_b' },
+      { name: 'axb' },
+      { name: 'back\\slash' },
+      { name: 'backXslash' }
+    ])
+
+    expect((await names({ search: `${PREFIX}100%` })).names).toEqual(['100%'])
+    expect((await names({ search: `${PREFIX}a_b` })).names).toEqual(['a_b'])
+    expect((await names({ search: `${PREFIX}back\\slash` })).names).toEqual(['back\\slash'])
+    expect((await names({ search: `${PREFIX}100` })).names).toEqual(['100%', '100x'])
+  })
+
+  it('shows every field of an instance in a list as the instance itself shows it', async () => {
+    const created = (
+      await gql(service, authorization, CREATE, {
+        input: {
+          engine: 'MONGODB',
+          name: `${PREFIX}full`,
+          topology: 'REPLICA_SET',
+          replicaSetName: 'rs0',
+          version: '8',
+          environment: 'STAGING',
+          tls: true,
+          srvHost: 's.example.test',
+          params: { a: 1 },
+          notes: 'n',
+          nodes: [node(datacenters.home, 'a', 1), node(datacenters.cloud, 'b', 2)]
+        }
+      })
+    ).data?.['createDbInstance'] as Record<string, unknown>
+    const answer = await gql(
+      service,
+      authorization,
+      `query ($search: String) { dbInstances(search: $search) { total items { ${FIELDS} } } }`,
+      {
+        search: `${PREFIX}full`
+      }
+    )
+
+    expect(answer.data).toEqual({ dbInstances: { total: 1, items: [created] } })
+  })
+
+  it('refuses a search over 200 characters with BAD_USER_INPUT', async () => {
+    expect(codesOf(await gql(service, authorization, LIST, { search: 'x'.repeat(201) }))).toEqual(['BAD_USER_INPUT'])
+  })
+})

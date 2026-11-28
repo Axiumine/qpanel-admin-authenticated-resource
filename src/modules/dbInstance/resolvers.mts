@@ -1,0 +1,251 @@
+import type { Database, DbEngine, Environment } from '@thedoctorweb_agency/qpanel-common/db/schema'
+import { type Expression, type ExpressionBuilder, type Kysely, sql } from 'kysely'
+
+import type { RequestContext } from '../../context.mts'
+import { AppError } from '../../errors/appError.mts'
+import { orNotFound, readId, readReferenceId } from '../../input/id.mts'
+import { ifGiven } from '../../input/text.mts'
+import { type Page, type PagingArgs, readPaging, readSearchPattern, type SortArg } from '../../lists/lists.mts'
+import {
+  assertCoherent,
+  type DbInstanceCreateInput,
+  type DbInstanceUpdateInput,
+  type DbNodeValues,
+  readDbInstanceCreate,
+  readDbInstanceUpdate
+} from './input.mts'
+import { type DbInstanceView, type DbNodeRow, toDbInstance } from './model.mts'
+
+export type DbInstanceSortField = 'NAME' | 'CREATED_AT' | 'UPDATED_AT'
+
+export interface DbInstancesArgs extends PagingArgs {
+  readonly search?: string | null
+  readonly sort?: SortArg<DbInstanceSortField> | null
+  readonly engine?: DbEngine | null
+  readonly environment?: Environment | null
+  readonly idDatacenter?: string | null
+}
+
+/** What each sortable field orders by (a GraphQL enum mapped here: no column name ever comes from input). The name is ordered by its lower-case form. */
+const SORTS: Record<DbInstanceSortField, (eb: ExpressionBuilder<Database, 'dbInstance'>) => Expression<unknown>> = {
+  NAME: (eb) => eb.fn('lower', ['name']),
+  CREATED_AT: (eb) => eb.ref('createdAt'),
+  UPDATED_AT: (eb) => eb.ref('updatedAt')
+}
+
+const DEFAULT_SORT: SortArg<DbInstanceSortField> = { field: 'NAME', direction: 'ASC' }
+
+/** What a list narrows to: each one is `undefined` when the caller names none. */
+interface Filters {
+  readonly pattern: string | undefined
+  readonly engine: DbEngine | undefined
+  readonly environment: Environment | undefined
+  readonly idDatacenter: string | undefined
+}
+
+/**
+ * The instances the filters and the search keep (all of them without any), still to be counted or selected. The search matches the
+ * name, the version, the replica set name, the SRV host and the host of any node. `idDatacenter` keeps the instances that have a
+ * node in that datacenter. `environment` keeps exactly the instances of that environment: a shared one (none) is not matched.
+ */
+function matching(db: Kysely<Database>, filters: Filters) {
+  const { pattern, engine, environment, idDatacenter } = filters
+  let instances = db.selectFrom('dbInstance')
+
+  if (pattern !== undefined) {
+    instances = instances.where((eb) =>
+      eb.or([
+        eb('dbInstance.name', 'ilike', pattern),
+        eb('dbInstance.version', 'ilike', pattern),
+        eb('dbInstance.replicaSetName', 'ilike', pattern),
+        eb('dbInstance.srvHost', 'ilike', pattern),
+        eb.exists(
+          eb
+            .selectFrom('dbInstanceNode')
+            .select('dbInstanceNode.id')
+            .whereRef('dbInstanceNode.idDbInstance', '=', 'dbInstance.id')
+            .where('dbInstanceNode.host', 'ilike', pattern)
+        )
+      ])
+    )
+  }
+
+  if (engine !== undefined) instances = instances.where('dbInstance.engine', '=', engine)
+  if (environment !== undefined) instances = instances.where('dbInstance.environment', '=', environment)
+
+  if (idDatacenter !== undefined) {
+    instances = instances.where((eb) =>
+      eb.exists(
+        eb
+          .selectFrom('dbInstanceNode')
+          .select('dbInstanceNode.id')
+          .whereRef('dbInstanceNode.idDbInstance', '=', 'dbInstance.id')
+          .where('dbInstanceNode.idDatacenter', '=', idDatacenter)
+      )
+    )
+  }
+
+  return instances
+}
+
+/** The nodes of these instances, with their datacenter's name, in the order of each instance's list: one statement for all of them. */
+async function nodesOf(db: Kysely<Database>, ids: readonly string[]): Promise<DbNodeRow[]> {
+  if (ids.length === 0) return []
+
+  return await db
+    .selectFrom('dbInstanceNode')
+    .innerJoin('datacenter', 'datacenter.id', 'dbInstanceNode.idDatacenter')
+    .selectAll('dbInstanceNode')
+    .select('datacenter.name as datacenterName')
+    .where('dbInstanceNode.idDbInstance', 'in', ids)
+    .orderBy('dbInstanceNode.position')
+    .orderBy('dbInstanceNode.id')
+    .execute()
+}
+
+/** The instance `id` as GraphQL answers it, or `NOT_FOUND`. */
+async function loadDbInstance(db: Kysely<Database>, id: string): Promise<DbInstanceView> {
+  const row = orNotFound(await db.selectFrom('dbInstance').selectAll().where('id', '=', id).executeTakeFirst())
+
+  return toDbInstance(row, await nodesOf(db, [id]))
+}
+
+/**
+ * `Query.dbInstances`: a page and the number of matches, each instance with its nodes (one more statement for the whole page). Ties are
+ * broken by id, so a page never shows a row of another.
+ */
+export async function listDbInstances(
+  _parent: unknown,
+  args: DbInstancesArgs,
+  { db }: RequestContext
+): Promise<Page<DbInstanceView>> {
+  const { limit, offset } = readPaging(args)
+  const matches = matching(db, {
+    pattern: readSearchPattern(args.search),
+    engine: args.engine ?? undefined,
+    environment: args.environment ?? undefined,
+    idDatacenter: ifGiven(args.idDatacenter, readReferenceId)
+  })
+  const sort = args.sort ?? DEFAULT_SORT
+  const direction = sort.direction === 'ASC' ? 'asc' : 'desc'
+
+  const [rows, count] = await Promise.all([
+    matches.selectAll().orderBy(SORTS[sort.field], direction).orderBy('id', direction).limit(limit).offset(offset).execute(),
+    matches.select((eb) => eb.fn.countAll<string>().as('total')).executeTakeFirstOrThrow()
+  ])
+  const nodes = await nodesOf(
+    db,
+    rows.map((row) => row.id)
+  )
+
+  return {
+    items: rows.map((row) =>
+      toDbInstance(
+        row,
+        nodes.filter((node) => node.idDbInstance === row.id)
+      )
+    ),
+    total: Number(count.total)
+  }
+}
+
+/** `Query.dbInstance`. Its accounts are `DbInstance.accounts`, read only when the query asks for them. */
+export async function getDbInstance(_parent: unknown, args: { id: string }, { db }: RequestContext): Promise<DbInstanceView> {
+  return loadDbInstance(db, readId(args.id))
+}
+
+/** `BAD_USER_INPUT` unless every datacenter the nodes name exists: a node cannot be in one that is not there. */
+async function requireDatacenters(db: Kysely<Database>, nodes: readonly DbNodeValues[]): Promise<void> {
+  const ids = [...new Set(nodes.map((node) => node.idDatacenter))]
+  const rows = await db.selectFrom('datacenter').select('id').where('id', 'in', ids).execute()
+
+  if (rows.length !== ids.length) throw new AppError('BAD_USER_INPUT')
+}
+
+/** Writes `nodes` as the instance's whole list: `position` is the index. */
+async function insertNodes(db: Kysely<Database>, idDbInstance: string, nodes: readonly DbNodeValues[]): Promise<void> {
+  await db
+    .insertInto('dbInstanceNode')
+    .values(nodes.map((node, position) => ({ ...node, idDbInstance, position })))
+    .execute()
+}
+
+/**
+ * `Mutation.createDbInstance`: the instance and its nodes in one transaction. A taken name is the database's unique violation,
+ * `CONFLICT`. Every datacenter a node names must exist (`BAD_USER_INPUT`).
+ */
+export async function createDbInstance(
+  _parent: unknown,
+  args: { input: DbInstanceCreateInput },
+  { db }: RequestContext
+): Promise<DbInstanceView> {
+  const { values, nodes } = readDbInstanceCreate(args.input)
+  const id = await db.transaction().execute(async (trx) => {
+    await requireDatacenters(trx, nodes)
+
+    const row = await trx.insertInto('dbInstance').values(values).returning('id').executeTakeFirstOrThrow()
+
+    await insertNodes(trx, row.id, nodes)
+
+    return row.id
+  })
+
+  return loadDbInstance(db, id)
+}
+
+/**
+ * `Mutation.updateDbInstance`: sets what the input names, in one transaction. The rules that join several fields (the topology the
+ * engine has, the replica set name that only a MongoDB replica set carries) are applied to the instance as it would be after the
+ * update. `nodes`, when named, replaces the whole list. `updated_at` is always set (see `updateRegistrar`).
+ */
+export async function updateDbInstance(
+  _parent: unknown,
+  args: { id: string; input: DbInstanceUpdateInput },
+  { db }: RequestContext
+): Promise<DbInstanceView> {
+  const id = readId(args.id)
+  const { values, nodes } = readDbInstanceUpdate(args.input)
+
+  await db.transaction().execute(async (trx) => {
+    const current = orNotFound(
+      await trx.selectFrom('dbInstance').select(['engine', 'topology', 'replicaSetName']).where('id', '=', id).executeTakeFirst()
+    )
+
+    assertCoherent({
+      engine: current.engine,
+      topology: values.topology ?? current.topology,
+      replicaSetName: values.replicaSetName === undefined ? current.replicaSetName : values.replicaSetName
+    })
+
+    if (nodes !== undefined) {
+      await requireDatacenters(trx, nodes)
+      await trx.deleteFrom('dbInstanceNode').where('idDbInstance', '=', id).execute()
+      await insertNodes(trx, id, nodes)
+    }
+
+    await trx
+      .updateTable('dbInstance')
+      .set({ ...values, updatedAt: sql`now()` })
+      .where('id', '=', id)
+      .execute()
+  })
+
+  return loadDbInstance(db, id)
+}
+
+/**
+ * `Mutation.deleteDbInstance`: its nodes and its management accounts go with it (`ON DELETE CASCADE`), and each account's secret
+ * with the account. An instance that an application database still uses is the restrict violation: `CONFLICT`.
+ */
+export async function deleteDbInstance(_parent: unknown, args: { id: string }, { db }: RequestContext): Promise<boolean> {
+  const id = readId(args.id)
+
+  orNotFound(await db.deleteFrom('dbInstance').where('id', '=', id).returning('id').executeTakeFirst())
+
+  return true
+}
+
+export const resolvers = {
+  Query: { dbInstances: listDbInstances, dbInstance: getDbInstance },
+  Mutation: { createDbInstance, updateDbInstance, deleteDbInstance }
+}
