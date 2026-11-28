@@ -9,13 +9,15 @@ import type { ClientInfo } from '../http/client.mts'
  * What this service writes to `audit_event.action` (free text in the database; the parent `docs/data-model.md` lists every action).
  * `password_changed`: the admin changed the password (`detail` holds how many other sessions ended). `password_change_refused`: the
  * current password was wrong. `email_change_requested`: the confirmation link went out. `email_change_refused`: the current password
- * was wrong.
+ * was wrong. `secret_revealed`: `revealSecret` answered the plaintext of one secret (`detail` is empty: never the value).
  */
-export type AuditAction = 'password_changed' | 'password_change_refused' | 'email_change_requested' | 'email_change_refused'
+export type AuditAction =
+  'password_changed' | 'password_change_refused' | 'email_change_requested' | 'email_change_refused' | 'secret_revealed'
 
 export interface AuditEvent {
   readonly action: AuditAction
-  readonly entityType: 'admin'
+  /** What the row is about: the admin, or the secret that was revealed (`entityId` is the secret's id). */
+  readonly entityType: 'admin' | 'secret'
   readonly entityId: string
   readonly client: ClientInfo
   /** ⚠️ Never a password, a token or a hash: the table is append-only, so whatever goes in stays for good. */

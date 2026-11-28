@@ -1,6 +1,8 @@
 import { createServer, type Server } from 'node:http'
 import type { AddressInfo } from 'node:net'
 
+import type { MasterKeyRing } from '@thedoctorweb_agency/qpanel-common/encryption/masterKeyRing'
+
 import { type App, type AppOptions, createApp } from '../../src/app.mts'
 import type { AppDeps } from '../../src/context.mts'
 import type { GraphQLModule } from '../../src/graphql/module.mts'
@@ -32,6 +34,8 @@ export interface TestAppOptions {
   readonly db?: FakeDbOptions
   /** The mails of an email change; none by default, as a server with no mail set up. */
   readonly mail?: Mailer
+  /** The master key ring of the service: empty by default (nothing encrypts or decrypts), a throwaway one for the secret tests. */
+  readonly masterKeyRing?: MasterKeyRing
   readonly modules?: readonly GraphQLModule[]
   readonly options?: Partial<AppOptions>
 }
@@ -45,7 +49,7 @@ export async function startTestApp(config: TestAppOptions = {}): Promise<TestApp
     redis,
     db: fakeDb.db,
     keys: KEYS,
-    masterKeyRing: { current: 1, keys: new Map() },
+    masterKeyRing: config.masterKeyRing ?? { current: 1, keys: new Map() },
     now: () => NOW,
     // bcrypt at 4 rounds, the cheapest it allows: the hash a test verifies against is made with the same cost
     passwords: createPasswordHasher(4),

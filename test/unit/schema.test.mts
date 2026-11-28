@@ -7,13 +7,15 @@ import { accountModule } from '../../src/modules/account/index.mts'
 import { CLIENT_FIELD_NAMES } from '../../src/modules/client/fields.mts'
 import { clientModule } from '../../src/modules/client/index.mts'
 import { datacenterModule } from '../../src/modules/datacenter/index.mts'
+import { dbAccountModule } from '../../src/modules/dbAccount/index.mts'
 import { dbInstanceModule } from '../../src/modules/dbInstance/index.mts'
 import { domainModule } from '../../src/modules/domain/index.mts'
 import { registrarModule } from '../../src/modules/registrar/index.mts'
+import { secretModule } from '../../src/modules/secret/index.mts'
 import { serviceModule } from '../../src/modules/service/index.mts'
 import { sessionModule } from '../../src/modules/session/index.mts'
 import { subdomainModule } from '../../src/modules/subdomain/index.mts'
-import { graphql } from '../support/graphql.mts'
+import { graphql, GraphQLObjectType } from '../support/graphql.mts'
 
 describe('buildSchema', () => {
   it('merges the Query extensions of several modules into one Query type', () => {
@@ -61,7 +63,11 @@ describe('buildSchema', () => {
       'deleteDatacenter',
       'createDbInstance',
       'updateDbInstance',
-      'deleteDbInstance'
+      'deleteDbInstance',
+      'createDbAccount',
+      'updateDbAccount',
+      'deleteDbAccount',
+      'revealSecret'
     ])
   })
 
@@ -72,7 +78,7 @@ describe('buildSchema', () => {
     expect(result.errors?.map((error) => error.message)).toEqual(['Type Mutation must define one or more fields.'])
   })
 
-  it('registers the session, account, registrar, client, domain, subdomain, service, datacenter and database instance modules', () => {
+  it('registers the session, account, registrar, client, domain, subdomain, service, datacenter, database instance, management account and secret modules', () => {
     expect(MODULES).toEqual([
       sessionModule,
       accountModule,
@@ -82,7 +88,9 @@ describe('buildSchema', () => {
       subdomainModule,
       serviceModule,
       datacenterModule,
-      dbInstanceModule
+      dbInstanceModule,
+      dbAccountModule,
+      secretModule
     ])
     expect(sessionModule.name).toBe('session')
     expect(accountModule.name).toBe('account')
@@ -93,6 +101,8 @@ describe('buildSchema', () => {
     expect(serviceModule.name).toBe('service')
     expect(datacenterModule.name).toBe('datacenter')
     expect(dbInstanceModule.name).toBe('dbInstance')
+    expect(dbAccountModule.name).toBe('dbAccount')
+    expect(secretModule.name).toBe('secret')
     expect(Object.keys(buildSchema(MODULES).getQueryType()?.getFields() ?? {})).toEqual([
       'session',
       'me',
@@ -468,6 +478,7 @@ describe('the database instance schema', () => {
       params: 'JSONObject!',
       notes: 'String',
       nodes: '[DbInstanceNode!]!',
+      accounts: '[DbAccount!]!',
       createdAt: 'String!',
       updatedAt: 'String!'
     })
@@ -544,5 +555,78 @@ describe('the database instance schema', () => {
 
     expect(scalar.parseValue({ a: 1, b: [true] })).toEqual({ a: 1, b: [true] })
     expect(scalar.serialize({ a: 'x' })).toEqual({ a: 'x' })
+  })
+})
+
+describe('the management account schema', () => {
+  const schema = buildSchema(MODULES)
+  const typesOf = (name: string) =>
+    Object.fromEntries(
+      Object.entries(
+        (schema.getType(name) as { getFields(): Record<string, { type: { toString(): string } }> }).getFields()
+      ).map(([field, definition]) => [field, definition.type.toString()])
+    )
+
+  it('answers an account with no password, no ciphertext and no hash, only whether one is stored and the id that reveals it', () => {
+    expect(typesOf('DbAccount')).toEqual({
+      id: 'ID!',
+      idDbInstance: 'ID!',
+      username: 'String!',
+      authDatabase: 'String',
+      hostPattern: 'String',
+      roles: '[String!]!',
+      hasPassword: 'Boolean!',
+      secretId: 'ID',
+      knownRoles: '[String!]!',
+      unknownRoles: '[String!]!',
+      notes: 'String',
+      createdAt: 'String!',
+      updatedAt: 'String!'
+    })
+  })
+
+  it('takes the password as a write-only input: a nullable string, on the create and on the update', () => {
+    expect(typesOf('DbAccountInput')).toEqual({
+      idDbInstance: 'ID!',
+      username: 'String!',
+      authDatabase: 'String',
+      hostPattern: 'String',
+      roles: '[String!]',
+      password: 'String',
+      notes: 'String'
+    })
+    expect(typesOf('DbAccountUpdateInput')).toEqual({
+      username: 'String',
+      authDatabase: 'String',
+      hostPattern: 'String',
+      roles: '[String!]',
+      password: 'String',
+      notes: 'String'
+    })
+  })
+
+  it('has the three operations on an account and the one reveal, and the reveal is a mutation that answers a string', () => {
+    const mutations = schema.getMutationType()?.getFields() ?? {}
+
+    expect(mutations['createDbAccount']?.type.toString()).toBe('DbAccount!')
+    expect(mutations['updateDbAccount']?.type.toString()).toBe('DbAccount!')
+    expect(mutations['deleteDbAccount']?.type.toString()).toBe('Boolean!')
+    expect(mutations['revealSecret']?.type.toString()).toBe('String!')
+    expect(mutations['revealSecret']?.args.map((argument) => `${argument.name}: ${argument.type.toString()}`)).toEqual([
+      'id: ID!'
+    ])
+  })
+
+  it('has no output field named for a password, a secret or a ciphertext but the two flags of an account and the two mutations', () => {
+    const names = Object.values(schema.getTypeMap())
+      .filter((type) => type instanceof GraphQLObjectType && !type.name.startsWith('__'))
+      .flatMap((type) => Object.keys((type as InstanceType<typeof GraphQLObjectType>).getFields()))
+
+    expect(names.filter((name) => /password|plaintext|cipher|secret|dek|authTag|iv$/iu.test(name)).sort()).toEqual([
+      'changePassword',
+      'hasPassword',
+      'revealSecret',
+      'secretId'
+    ])
   })
 })

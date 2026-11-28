@@ -6,4 +6,4 @@ import { createRequire } from 'node:module'
  * the test's own import is not an `instanceof` Apollo's class, and `unwrapResolverError` does not unwrap it. The service
  * itself imports `graphql` for types only, so it never meets this.
  */
-export const { GraphQLError, graphql } = createRequire(import.meta.url)('graphql') as typeof import('graphql')
+export const { GraphQLError, GraphQLObjectType, graphql } = createRequire(import.meta.url)('graphql') as typeof import('graphql')

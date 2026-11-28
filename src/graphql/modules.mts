@@ -1,9 +1,11 @@
 import { accountModule } from '../modules/account/index.mts'
 import { clientModule } from '../modules/client/index.mts'
 import { datacenterModule } from '../modules/datacenter/index.mts'
+import { dbAccountModule } from '../modules/dbAccount/index.mts'
 import { dbInstanceModule } from '../modules/dbInstance/index.mts'
 import { domainModule } from '../modules/domain/index.mts'
 import { registrarModule } from '../modules/registrar/index.mts'
+import { secretModule } from '../modules/secret/index.mts'
 import { serviceModule } from '../modules/service/index.mts'
 import { sessionModule } from '../modules/session/index.mts'
 import { subdomainModule } from '../modules/subdomain/index.mts'
@@ -22,5 +24,7 @@ export const MODULES: readonly GraphQLModule[] = [
   subdomainModule,
   serviceModule,
   datacenterModule,
-  dbInstanceModule
+  dbInstanceModule,
+  dbAccountModule,
+  secretModule
 ]

@@ -5,7 +5,7 @@ authenticated GraphQL endpoint, plus a health endpoint. Port **4143**. Koa 3 + A
 `@thedoctorweb_agency/qpanel-common`) and the Redis cluster. One tier, one admin, no roles (ADR-004, ADR-008).
 
 > **Status:** the wiring, the auth middleware, the error model, the health endpoint, the account operations (`session`, `me`, `changePassword`,
-> `requestEmailChange`) and the registrar, client, domain, subdomain, service, datacenter and database instance modules (below) are in. Management accounts, secrets and statistics do not exist yet. The
+> `requestEmailChange`) and the registrar, client, domain, subdomain, service, datacenter, database instance, management account and secret modules (below) are in, `revealSecret` included. Statistics do not exist yet. The
 > authorization service (4142) mints the tokens; this service only reads them.
 
 | Endpoint | What |
@@ -36,7 +36,7 @@ src/
   input/                 what every module reads its arguments with: text (trim, blank is null, caps, no NUL), ids (a UUID or NOT_FOUND / BAD_USER_INPUT), IBAN,
                          DNS names (IDN, FQDN), calendar dates and the clock's dates, billing (price, payment terms)
   lists/                 what every list shares: paging (limit 1-100, offset), the escaped ILIKE pattern, the `sort` argument
-  modules/<domain>/      one folder per domain: typeDefs.mts, resolvers.mts, index.mts   (today: session, account, registrar, client, domain, subdomain, service, datacenter, dbInstance)
+  modules/<domain>/      one folder per domain: typeDefs.mts, resolvers.mts, index.mts   (today: session, account, registrar, client, domain, subdomain, service, datacenter, dbInstance, dbAccount, secret)
 test/
   unit/                  the whole Koa + Apollo stack over small fakes of Redis and PostgreSQL, on an ephemeral port
   integration/           the real service against `qpanel_test` and the Redis cluster
@@ -105,7 +105,9 @@ Authentication runs before the body is read. A Redis failure is a 500 `INTERNAL_
 | `createSubdomain`, `updateSubdomain`, `deleteSubdomain`, `Domain.subdomains` | `subdomain` | [Subdomains and services](#subdomains-and-services) |
 | `createService`, `updateService`, `deleteService`, `Subdomain.services` | `service` | [Subdomains and services](#subdomains-and-services) |
 | `datacenters`, `datacenter`, `createDatacenter`, `updateDatacenter`, `deleteDatacenter` | `datacenter` | [Datacenters, database instances and accounts](#datacenters-database-instances-and-accounts) |
-| `dbInstances`, `dbInstance`, `createDbInstance`, `updateDbInstance`, `deleteDbInstance` | `dbInstance` | [Datacenters, database instances and accounts](#datacenters-database-instances-and-accounts) |
+| `dbInstances`, `dbInstance`, `createDbInstance`, `updateDbInstance`, `deleteDbInstance`, `DbInstance.accounts` | `dbInstance` | [Datacenters, database instances and accounts](#datacenters-database-instances-and-accounts) |
+| `createDbAccount`, `updateDbAccount`, `deleteDbAccount` | `dbAccount` | [Datacenters, database instances and accounts](#datacenters-database-instances-and-accounts) |
+| `revealSecret(id)` | `secret` | [Secrets and `revealSecret`](#secrets-and-revealsecret) |
 
 ### `changePassword`
 
@@ -253,7 +255,7 @@ absent one counting as `null`, so `priceCents: null` alone clears the group, and
 
 ## Datacenters, database instances and accounts
 
-The rules of [Registrars and clients](#registrars-and-clients) hold here too (session, **no audit row** for the CRUD, lists, patches, trimmed text, the error codes). The SDL: `src/modules/datacenter/typeDefs.mts`, `src/modules/dbInstance/typeDefs.mts`; the shared enums `DbEngine` and `DbTopology` and the scalar `JSONObject` are in `src/graphql/base.mts`.
+The rules of [Registrars and clients](#registrars-and-clients) hold here too (session, **no audit row** for the CRUD, lists, patches, trimmed text, the error codes). The SDL: `src/modules/datacenter/typeDefs.mts`, `src/modules/dbInstance/typeDefs.mts`, `src/modules/dbAccount/typeDefs.mts`; the shared enums `DbEngine` and `DbTopology` and the scalar `JSONObject` are in `src/graphql/base.mts`.
 
 **Datacenters.** `datacenters(search, sort, limit, offset)`, `datacenter(id)`, `createDatacenter(input: { name, provider, region, notes })`, `updateDatacenter(id, input)`, `deleteDatacenter(id)`. `name` is 1 to 100
 characters and unique (`CONFLICT`); `provider` and `region` are up to 100 characters, `notes` up to 10000; a blank text or `null` clears an optional field, and `name` cannot be cleared. `search` matches the
@@ -278,7 +280,26 @@ answered with `datacenterName` joined in and in the order the admin wrote them (
 - **Lists** search the name, the version, the replica set name, the SRV host and the **host of any node**. `engine` and `environment` keep exactly that value (a shared instance has no environment, so an `environment` filter
   does not match it), `idDatacenter` keeps the instances with a node in that datacenter; all of them narrow the page and the total. Sort fields `NAME`, `CREATED_AT`, `UPDATED_AT` (default `NAME ASC`). Each page reads its nodes
   with **one more statement** for all of its instances, so a list costs three statements however many instances it has.
-- `deleteDbInstance` deletes the instance, its nodes and its management accounts (`ON DELETE CASCADE`), unless an application database still uses it: `CONFLICT` (`app_database.id_db_instance` is `ON DELETE RESTRICT`).
+- `deleteDbInstance` deletes the instance, its nodes and its management accounts, with their secrets (`ON DELETE CASCADE`), unless an application database still uses it: `CONFLICT` (`app_database.id_db_instance` is `ON DELETE RESTRICT`).
+
+**Management accounts.** `createDbAccount(input)`, `updateDbAccount(id, input)`, `deleteDbAccount(id)`, and `DbInstance.accounts` (the accounts of an instance, by username ignoring case, then by id; read only when
+the query asks for the field). There is no `dbAccount(id)` and no list of its own: the instance detail is where the SPA shows them. An account is `username` (1 to 128), `authDatabase`, `hostPattern`, `roles`, `notes`,
+and a password that is **write-only**.
+
+- **The password.** `DbAccountInput.password` and `DbAccountUpdateInput.password` are the only places a plaintext password enters the service, and no type answers one: an account carries `hasPassword: Boolean!` and
+  `secretId: ID` (the secret's id, `null` when there is none), which is what `revealSecret` takes. On a **create**, absent or `null` stores none. On an **update**, absent leaves the stored password alone, **`null` removes it** and
+  a string replaces it (or stores the first one). The text is kept exactly as typed (no trimming: a space may be part of a password), 1 byte to 64 KB of UTF-8 (`MAX_SECRET_PLAINTEXT_BYTES`), well-formed Unicode;
+  an empty one is `BAD_USER_INPUT`, **not** a removal (`null` is). Validation runs before any statement.
+- **How it is stored** (`src/modules/secret/store.mts`, the one place that calls `encryptSecret`; ADR-007), always in the transaction of the account: a **new** secret takes its id from `SELECT uuidv7()` (the ciphertext is
+  bound to the id, so the id comes first), is encrypted for the purpose `db_account.password` under the ring's current key and inserted, and the account's `id_secret` points at it; a **changed** password is re-encrypted
+  **in place** (same id and purpose, a fresh data key and IVs, the current `key_version`, `updated_at` set), so the pointer and the secret's identity do not move; a **removed** password clears the pointer first and then
+  deletes the `secret` row. A failure anywhere rolls the account and its secret back together. `deleteDbAccount` and `deleteDbInstance` delete the secrets too (the migration's `AFTER DELETE` trigger).
+- **The engine decides which fields an account has.** `authDatabase` (up to 64 characters) is MongoDB's `authSource` and must be `null` for every other engine; `hostPattern` (up to 255 characters of letters, digits and
+  `. - _ : / %`) is MySQL's host part, defaults to `%` (a blank or `null` one is `%` too) and must be `null` for every other engine. Both are `BAD_USER_INPUT`, checked against the **stored** engine of the instance (the
+  instance of a create is read first: `NOT_FOUND` when it does not exist or its id is no UUID; on an update the account and its engine are read in one statement inside the transaction). An account stays on its instance.
+- **Roles** are up to 100 entries of 1 to 500 characters, trimmed, kept in order, free entries allowed: `knownRoles` and `unknownRoles` split them by the instance engine's catalogue (qpanel-common `checkRoles`), so the SPA can
+  warn about an entry the catalogue does not know without refusing it. `roles` takes no `null` (an empty list clears them); on a create, absent is an empty list.
+- `username` takes no `null` or blank text; `authDatabase`, `hostPattern` and `notes` clear with `null` or a blank text. There is no uniqueness rule on `username` (the table has none: the same user may exist for two hosts).
 
 ## Errors
 
@@ -312,7 +333,7 @@ status above is the one a client would get outside execution, and none is a sess
 ## Audit trail
 
 The app role appends to `audit_event` and cannot update or delete it. Every row carries the caller's `ip` and `user_agent` (`src/http/client.mts`). **Never a
-password, a hash or a token in `detail`.** A rate-limited request writes no row. The root `docs/data-model.md` lists every action.
+password, a hash or a token in `detail`.** A rate-limited request writes no row, and neither does the CRUD of the domain modules: the only action of a domain operation is `secret_revealed`. The root `docs/data-model.md` lists every action.
 
 | Action | Written by | `entity_type` / `entity_id` | `detail` |
 |---|---|---|---|
@@ -320,6 +341,7 @@ password, a hash or a token in `detail`.** A rate-limited request writes no row.
 | `password_change_refused` | `changePassword`, for a wrong current password | `admin` / `1` | `{ reason: 'wrong_password' }` |
 | `email_change_requested` | `requestEmailChange`, once the password is right and mail is set up, before any mail | `admin` / `1` | `{ newEmail }` |
 | `email_change_refused` | `requestEmailChange`, for a wrong current password | `admin` / `1` | `{ reason: 'wrong_password' }` |
+| `secret_revealed` | `revealSecret`, after the decryption and before the plaintext is answered | `secret` / the secret's id | `{}` (never the value) |
 
 Apollo runs with `csrfPrevention: true`, stack traces off, introspection off when `NODE_ENV=production`, a query depth limit of 10, batching off
 and no landing page (a GET never reaches it). The endpoint is POST only, and the only body type read is JSON.
@@ -391,7 +413,8 @@ The gates are the same in `.githooks/` and in `.github/workflows/gates.yml`. Nev
 ### Tests
 
 - **Unit** (`test/unit/`): the real Koa and Apollo stack on an ephemeral port, called with `fetch`, over a fake Redis (`test/support/fakeRedis.mts`, logs every
-  command) and a Kysely over a recording driver (`fakeDb.mts`). Sessions are fixtures. The master key tests use throwaway files in the OS temp directory
+  command) and a Kysely over a recording driver (`fakeDb.mts`). Sessions are fixtures. The secret tests give the service a throwaway ring of random keys (`masterKeyRing` of `startTestApp`), make their secret rows
+  with `encryptSecret`, and never call `decryptSecret` (the semgrep rule would refuse it): the reveal is the only way back, which is also the round trip they check. The master key tests use throwaway files in the OS temp directory
   (symlink, wrong mode, invalid contents, missing), never the real key.
 - **Integration** (`test/integration/`): the real service. PostgreSQL as `qpanel_test_app` on `qpanel_test` (migrated already; a service never runs
   DDL). Redis as `qpanel_dev` under `qpanel_dev:test:<run id>:`: the helper refuses any other user, mints a unique run id per test file, and deletes
@@ -402,19 +425,24 @@ The gates are the same in `.githooks/` and in `.github/workflows/gates.yml`. Nev
   reads back only the rows that carry it.
   `@axiumine/koa-utils`' Redis client is a singleton built from `REDIS_*` at first import, so a file that boots the service boots it once.
 
-## Preparing `revealSecret`
+## Secrets and `revealSecret`
 
-Not implemented. The pieces it needs are already in place, so adding it is a module:
+`revealSecret(id: ID!): String!` is a **mutation** (never cached; a query for it fails validation), and the one operation of the service that answers a plaintext. `id` is the `secretId` of an account. Everything that
+encrypts or decrypts lives in `src/modules/secret/` (semgrep rule `qpanel-decrypt-only-in-secret-module`; `plaintext.mts` the password check, `store.mts` the writes, `resolvers.mts` the reveal). The order is the
+security content, and nothing is answered until the last step has succeeded:
 
-- **Where**: `src/modules/secret/`, the only folder allowed to call `decryptSecret` (semgrep rule `qpanel-decrypt-only-in-secret-module`).
-- **Master key**: `context.masterKeyRing`, read once at boot. A service that cannot read the file never starts (above).
-- **Rate limit**: `assertUnderRateLimit(context.redis, context.keys, RATE_LIMITS.revealSecret, context.session.adminId)`, 30 per minute per admin, before
-  any database read. Over the limit it throws qpanel-common's `RateLimitError`, which the error model already answers as `RATE_LIMITED` (429).
-- **Audit**: one `audit_event` row in the same request, `action = 'secret_revealed'`, `entity_type = 'secret'`, `entity_id` the secret's id, an empty `detail`
-  (parent `docs/data-model.md`), written by the app role (append-only: it has `INSERT` and no `UPDATE` or `DELETE`). Never the plaintext.
-- **Shape**: `revealSecret(id)` is a **mutation** (never cached): `extend type Mutation`.
-- **Plaintext**: returned by this one mutation and by nothing else; never logged, never in an error (`AppError` carries no data). List and detail queries return
-  `hasSecret` and masked values only. `decryptSecret` raises one error for every failure, which the error model masks as 500.
+1. **The rate limit**, per admin, before any read: `assertUnderRateLimit(redis, keys, RATE_LIMITS.revealSecret, session.adminId)`, 30 a minute; over it, `RATE_LIMITED` (429), no read, no audit row. Every call counts, a mistyped id too.
+2. **The row**: `NOT_FOUND` for an id that is no UUID (no statement at all) and for one that names no secret. The row's own id (the database's lower case) is what the ciphertext is bound to.
+3. **The decryption**, with the ring's key of the version the row names: a secret written under an older version reveals as long as the ring holds that key. `decryptSecret` refuses a `purpose` outside `SECRET_PURPOSES`
+   (`SecretInputError`) and fails with one error and one message for every other cause (`SecretDecryptionError`: a wrong key, a version the ring lacks, a flipped byte, a ciphertext moved to another row, which the AAD refuses).
+   Either is a **generic 500**: the response is the fixed `INTERNAL_SERVER_ERROR` and the report is the error's name, never a message.
+4. **The audit row**: `secret_revealed`, `entity_type = 'secret'`, `entity_id` the secret's id, an empty `detail`, the caller's address and `User-Agent`, written by the app role (append-only). ⚠️ **Fail closed**: if the insert
+   fails, the plaintext is dropped with the error and the caller gets the generic 500. A reveal that cannot be recorded is not given.
+5. **The plaintext** is returned: a local that went from `decryptSecret` to the `return`. Never logged, never in an error (`AppError` carries a code and nothing else), never in the audit row.
+
+Not in a transaction: the audit row is the only write, so there is nothing to roll back with it. Key version: `encryptSecret` always uses the ring's current key; the rotation script (qpanel-db-setup) is what moves old rows.
+
+`context.masterKeyRing` is read once at boot from `QPANEL_MASTER_KEY_PATH`; a service that cannot read the file never starts (above). The ring is used by `src/modules/secret/` and by nothing else.
 
 ## CI
 
@@ -451,3 +479,7 @@ Not implemented. The pieces it needs are already in place, so adding it is a mod
   `BAD_USER_INPUT`, the id an operation is **about** is `NOT_FOUND`.
 - Subdomains and services (Phase 7): there is no `subdomain(id)` or `service(id)` query, the tree of `domain(id)` reads both; the billing columns of a service are flat fields written as a group (the brief names none),
   and the group is validated before the database, so the table's check never fires for a caller's mistake.
+- Datacenters, database instances, accounts and `revealSecret` (Phase 8): the engine of an instance is immutable on an update (its accounts' fields depend on it); `nodes` are 1 to 50 and an update that names them replaces the list;
+  `params` is flat and `null` is refused (`{}` clears); the `environment` filter is strict equality, so a shared instance (`null`) never matches it; `srvHost` is validated as a host name; the instance search also matches node hosts;
+  `normalizeHost` accepts a single-label host (`db1`). A `JSONObject` scalar was added for `params`. The account has no list or `dbAccount(id)` of its own: `DbInstance.accounts` is the read. `username` is not unique, as the table.
+  An empty password is `BAD_USER_INPUT` and `null` is the removal. The CRUD writes no audit row; `revealSecret` writes one and fails closed. Not here: the parent `docs/data-model.md` should list `secret_revealed`.

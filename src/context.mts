@@ -26,8 +26,8 @@ export interface AppDeps {
   /** The keys of the session keyspace under `REDIS_KEY`. Every Redis key of this service comes from it. */
   readonly keys: Keyspace
   /**
-   * The master key ring, read once at boot from `QPANEL_MASTER_KEY_PATH`. Unused until `revealSecret` lands (README,
-   * "Preparing revealSecret"); it is loaded now so a service that cannot read it never starts.
+   * The master key ring, read once at boot from `QPANEL_MASTER_KEY_PATH`: a service that cannot read it never starts. Only
+   * `src/modules/secret/` and the account module's password writes use it.
    */
   readonly masterKeyRing: MasterKeyRing
   /** The clock, in epoch milliseconds. Injected so nothing in a resolver reads the global one. */
