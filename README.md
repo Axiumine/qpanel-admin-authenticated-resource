@@ -160,7 +160,7 @@ in the `errors` array of a **200** response, as GraphQL does: the client branche
 | `MAIL_FAILED` | 502 | The email could not be sent | SocketLabs refused one of the two mails of `requestEmailChange`; the pending change was cancelled |
 | `METHOD_NOT_ALLOWED` | 405 | Method not allowed | anything but POST on the endpoint (GET included) |
 | `CONFLICT` | 409 | Conflict | a unique name taken, a row still referenced |
-| `PAYLOAD_TOO_LARGE` | 413 | Payload too large | a body over 100 KB |
+| `PAYLOAD_TOO_LARGE` | 413 | Payload too large | a body over 256 KB |
 | `RATE_LIMITED` | 429 | Too many requests | a qpanel-common `RateLimitError` (`revealSecret`, ...) |
 | `INTERNAL_SERVER_ERROR` | 500 | Internal server error | anything else. **Masked**: the cause goes to `src/errors/report.mts` as a name and a code, never a message or a stack |
 

@@ -8,4 +8,12 @@
 export const BASE_TYPE_DEFS = /* GraphQL */ `
   type Query
   type Mutation
+
+  """
+  The direction of a list's \`sort\` argument. Every list names its own sortable fields (an enum of its own) and takes this one.
+  """
+  enum SortDirection {
+    ASC
+    DESC
+  }
 `

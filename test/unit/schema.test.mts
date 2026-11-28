@@ -4,6 +4,7 @@ import type { GraphQLModule } from '../../src/graphql/module.mts'
 import { MODULES } from '../../src/graphql/modules.mts'
 import { buildSchema } from '../../src/graphql/schema.mts'
 import { accountModule } from '../../src/modules/account/index.mts'
+import { registrarModule } from '../../src/modules/registrar/index.mts'
 import { sessionModule } from '../../src/modules/session/index.mts'
 import { graphql } from '../support/graphql.mts'
 
@@ -27,7 +28,10 @@ describe('buildSchema', () => {
   it('has the Mutation root the account module extends', () => {
     expect(Object.keys(buildSchema(MODULES).getMutationType()?.getFields() ?? {})).toEqual([
       'changePassword',
-      'requestEmailChange'
+      'requestEmailChange',
+      'createRegistrar',
+      'updateRegistrar',
+      'deleteRegistrar'
     ])
   })
 
@@ -38,11 +42,17 @@ describe('buildSchema', () => {
     expect(result.errors?.map((error) => error.message)).toEqual(['Type Mutation must define one or more fields.'])
   })
 
-  it('registers the session and the account modules', () => {
-    expect(MODULES).toEqual([sessionModule, accountModule])
+  it('registers the session, account and registrar modules', () => {
+    expect(MODULES).toEqual([sessionModule, accountModule, registrarModule])
     expect(sessionModule.name).toBe('session')
     expect(accountModule.name).toBe('account')
-    expect(Object.keys(buildSchema(MODULES).getQueryType()?.getFields() ?? {})).toEqual(['session', 'me'])
+    expect(registrarModule.name).toBe('registrar')
+    expect(Object.keys(buildSchema(MODULES).getQueryType()?.getFields() ?? {})).toEqual([
+      'session',
+      'me',
+      'registrars',
+      'registrar'
+    ])
   })
 
   it('hands each resolver the context it is executed with', async () => {
@@ -59,5 +69,55 @@ describe('buildSchema', () => {
     })
 
     expect(result).toEqual({ data: { who: 'ada' } })
+  })
+})
+
+describe('the registrar schema', () => {
+  const schema = buildSchema(MODULES)
+  const typesOf = (name: string) =>
+    Object.fromEntries(
+      Object.entries(
+        (schema.getType(name) as { getFields(): Record<string, { type: { toString(): string } }> }).getFields()
+      ).map(([field, definition]) => [field, definition.type.toString()])
+    )
+  const argsOf = (operation: string) =>
+    Object.fromEntries(
+      (schema.getQueryType()?.getFields()[operation]?.args ?? []).map((argument) => [
+        argument.name,
+        { type: argument.type.toString(), default: argument.defaultValue as unknown }
+      ])
+    )
+
+  it('requires a registrar name on create only, and takes the icon as JSON', () => {
+    expect(typesOf('RegistrarInput')).toEqual({ name: 'String!', websiteUrl: 'String', icon: 'IconInput' })
+    expect(typesOf('RegistrarUpdateInput')).toEqual({ name: 'String', websiteUrl: 'String', icon: 'IconInput' })
+    expect(typesOf('IconInput')).toEqual({ mime: 'String!', base64: 'String!' })
+    expect(typesOf('Registrar')).toEqual({
+      id: 'ID!',
+      name: 'String!',
+      websiteUrl: 'String',
+      iconDataUrl: 'String',
+      createdAt: 'String!',
+      updatedAt: 'String!'
+    })
+  })
+
+  it('gives every list the same arguments, with the defaults of the brief', () => {
+    expect(argsOf('registrars')).toEqual({
+      search: { type: 'String', default: undefined },
+      sort: { type: 'RegistrarSort', default: undefined },
+      limit: { type: 'Int', default: 25 },
+      offset: { type: 'Int', default: 0 }
+    })
+    expect(typesOf('RegistrarSort')).toEqual({ field: 'RegistrarSortField!', direction: 'SortDirection!' })
+    expect(typesOf('RegistrarPage')).toEqual({ items: '[Registrar!]!', total: 'Int!' })
+  })
+
+  it('names the sortable fields, and the one SortDirection every list shares', () => {
+    const values = (name: string) =>
+      (schema.getType(name) as unknown as { getValues(): { name: string }[] }).getValues().map((value) => value.name)
+
+    expect(values('SortDirection')).toEqual(['ASC', 'DESC'])
+    expect(values('RegistrarSortField')).toEqual(['NAME', 'CREATED_AT', 'UPDATED_AT'])
   })
 })

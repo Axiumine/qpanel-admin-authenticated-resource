@@ -69,6 +69,34 @@ describe('classifyError', () => {
   })
 
   it.each([
+    ['23505', 'CONFLICT'],
+    ['23503', 'CONFLICT'],
+    ['23001', 'CONFLICT'],
+    ['23514', 'BAD_USER_INPUT'],
+    ['22001', 'BAD_USER_INPUT']
+  ])('maps a driver error with SQLSTATE %s to %s', (sqlstate, code) => {
+    expect(
+      classifyError(
+        Object.assign(new Error('duplicate key value violates unique constraint "registrar_name_unique"'), { code: sqlstate })
+      )
+    ).toBe(code)
+  })
+
+  it.each([
+    ['a SQLSTATE this service does not map (a deadlock)', Object.assign(new Error('x'), { code: '40P01' })],
+    ['a syntax error of SQL, which is a bug of ours', Object.assign(new Error('x'), { code: '42601' })],
+    ['a Node error code', Object.assign(new Error('x'), { code: 'ECONNRESET' })],
+    ['a code that is not text', Object.assign(new Error('x'), { code: 23505 })],
+    ['a prototype key as the code', Object.assign(new Error('x'), { code: 'constructor' })]
+  ])('masks %s as INTERNAL_SERVER_ERROR', (_label, thrown) => {
+    expect(classifyError(thrown)).toBe('INTERNAL_SERVER_ERROR')
+  })
+
+  it('lets a status win over a code, as the stack knows its own errors first', () => {
+    expect(classifyError(Object.assign(new Error('x'), { status: 413, code: '23505' }))).toBe('PAYLOAD_TOO_LARGE')
+  })
+
+  it.each([
     ['an error with a status the stack does not know', Object.assign(new Error('x'), { status: 404 })],
     ['a status that is not a number', Object.assign(new Error('x'), { status: '400' })],
     ['a plain error', new Error('select * from secret')],

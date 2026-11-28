@@ -12,8 +12,11 @@ import { type ClientInfo, describeClient } from './client.mts'
 /** Where the GraphQL endpoint answers. nginx maps the SPA's path onto it (parent `docs/architecture.md`, Phase 11). */
 export const GRAPHQL_PATH = '/admin-authenticated-resource'
 
-/** The most a request body may hold. A GraphQL document of this service is a few KB. */
-export const BODY_LIMIT = '100kb'
+/**
+ * The most a request body may hold. A GraphQL document of this service is a few KB; the one body that is big is a registrar's icon,
+ * which travels as base64 inside the JSON (at most 128 KB of file, so about 171 KB of text).
+ */
+export const BODY_LIMIT = '256kb'
 
 /**
  * The context of one operation: the request's session and caller, plus what the service holds. A request with no session never

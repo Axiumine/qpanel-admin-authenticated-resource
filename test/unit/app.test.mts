@@ -187,16 +187,16 @@ describe('the shape of every failure', () => {
 
   it('answers a body over the limit with 413 PAYLOAD_TOO_LARGE', async () => {
     const app = await start()
-    const response = await app.post({ query: '{ session { expiresAt } }', padding: 'x'.repeat(100 * 1024 + 1) })
+    const response = await app.post({ query: '{ session { expiresAt } }', padding: 'x'.repeat(256 * 1024 + 1) })
 
-    expect(BODY_LIMIT).toBe('100kb')
+    expect(BODY_LIMIT).toBe('256kb')
     expect(response.status).toBe(413)
     expect(response.json()).toEqual({ errors: [{ message: 'Payload too large', extensions: { code: 'PAYLOAD_TOO_LARGE' } }] })
   })
 
   it('accepts a body just under the limit', async () => {
     const app = await start()
-    const response = await app.post({ query: '{ session { expiresAt } }', padding: 'x'.repeat(100 * 1024 - 200) })
+    const response = await app.post({ query: '{ session { expiresAt } }', padding: 'x'.repeat(256 * 1024 - 200) })
 
     expect(response.status).toBe(200)
   })
