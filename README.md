@@ -361,11 +361,11 @@ status above is the one a client would get outside execution, and none is a sess
 With a `DSN`, every error the reporter logs (a masked `500`, a failed mail, an idle PostgreSQL client, a datastore that did not close,
 an error nothing caught) and a failed boot are also sent to Sentry. A refusal (any code above but
 `INTERNAL_SERVER_ERROR`) is never sent. The options and the scrubber are qpanel-common's (`observability/sentry`), and
-`src/errors/sentry.mts` takes the text out of every error event first: **no exception message, message, extra or breadcrumb leaves the
-service**, only the class of the error, the stack frames and the runtime. The service adds no tag, extra or request data. koa-utils
-reports its Redis client's connection errors through the same SDK, so they lose their text too. `NODE_ENV` is the Sentry environment.
-A process about to end waits at most 2 s for
-the events still held. Without a `DSN`, Sentry is not started and nothing is sent.
+`src/errors/sentry.mts` takes the text out of every error event first: **no exception message, message, extra, breadcrumb, request,
+user or transaction leaves the service**, only the class of the error, the stack frames and the runtime. The service adds no tag,
+extra or request data. koa-utils reports its Redis client's connection errors through the same SDK, so they lose their text too.
+`NODE_ENV` is the Sentry environment. A process about to end waits at most 2 s for the events still held. Without a `DSN`, Sentry is
+not started and nothing is sent.
 
 An error nothing caught (a rejection or an exception) ends the process with exit 1, with a `DSN` or without: the reporter's one line,
 a name and a code, never the message or the stack, then the flush. `watchUncaught` does it, and the SDK's own handlers print nothing.
@@ -576,7 +576,7 @@ Not in a transaction: the audit row is the only write, so there is nothing to ro
   email normal form (`auth/credentials`) and the `passwordChange` rate limit (`RATE_LIMITS.passwordChange`) come from qpanel-common 0.3.0 since Phase 10.
 - The mailer (`src/mail/`) is this service's own: it is the only one that sends mail today. If a second service sends, the two messages and `createMailer` are
   candidates for qpanel-common.
-- Sentry gets less here than from the other services: no error text at all (`### Error reporting`). The log never had it either.
+- Sentry gets no error text, here as from every service (parent ADR-028; `### Error reporting`). The log never had it either.
 - Apollo's `stopOnTerminationSignals` is off: the process entry owns SIGINT and SIGTERM.
 - Registrar and client (Phase 6): `registrar(id)` and `client(id)` answer `NOT_FOUND` for a missing row rather than `null`; the registrar `name` is unique **as typed** (the table's
   constraint is case-sensitive, so `OVH` and `ovh` can both exist); every `Registrar` carries its whole icon (`iconDataUrl`, up to 128 KB), lists included, which is fine for the

@@ -14,9 +14,11 @@ export type SentryApi = Pick<typeof Sentry, 'init' | 'httpIntegration' | 'onUnha
 /** What replaces the message of every exception that is sent. */
 export const WITHHELD = '[Filtered]'
 
+// TODO(common): move `withholdText` into qpanel-common (`observability/sentry`), in place of every service's copy.
 /**
- * An event without anything an error or a library said in words: no message of an exception, no message, extra or breadcrumb.
- * What is left says what kind of failure it was and where: the exception's class, the stack frames, the runtime.
+ * An event without anything an error or a library said in words, and without the request and the user: no message of an
+ * exception, no message, extra or breadcrumb. What is left says what kind of failure it was and where: the exception's class, the
+ * stack frames, the runtime (parent ADR-028).
  *
  * ⚠️ **This service is the vault, so no text leaves it** (`report.mts`: never the message in a log, for the same reason). A
  * driver's message quotes the value that broke a constraint, a mail failure can name its recipient, and qpanel-common's scrubber
@@ -30,6 +32,8 @@ export function withholdText(event: Sentry.ErrorEvent): Sentry.ErrorEvent {
   delete sent.logentry
   delete sent.extra
   delete sent.breadcrumbs
+  delete sent.request
+  delete sent.user
   if (values !== undefined) sent.exception = { values: values.map((exception) => ({ ...exception, value: WITHHELD })) }
 
   return sent
@@ -54,7 +58,9 @@ export function startSentry(env: NodeJS.ProcessEnv, sentry: SentryApi): void {
   sentry.init({
     ...options,
     integrations: [...options.integrations, quietRejections],
-    beforeSend: (event) => options.beforeSend(withholdText(event))
+    beforeSend: (event) => options.beforeSend(withholdText(event)),
+    // No tracing: `SENTRY_TRACES_SAMPLE_RATE` alone would turn it on, and `withholdText` never reads a transaction.
+    beforeSendTransaction: () => null
   })
 }
 
