@@ -27,7 +27,7 @@ src/
   context.mts            AppDeps (what the service holds), RequestContext (what a resolver receives)
   app.mts                the Koa app and the Apollo server
   auth/                  parseBearer, authenticate, the Koa middleware
-  errors/                codes (the contract), AppError, classify, format (Apollo formatError), handler (Koa), report
+  errors/                codes (the contract), AppError, classify, format (Apollo formatError), handler (Koa), report, sentry (start and flush)
   audit/                 writeAuditEvent: one append-only `audit_event` row, inside the caller's transaction when it has one
   health/health.mts      checkHealth and the /health middleware
   http/graphqlRoute.mts  POST-only route: method check, auth, JSON body, Apollo, and buildContext
@@ -350,11 +350,22 @@ in the `errors` array of a **200** response, as GraphQL does: the client branche
 | `CONFLICT` | 409 | Conflict | a unique name taken (`23505`), a row still referenced (`23503`, `23001`) |
 | `PAYLOAD_TOO_LARGE` | 413 | Payload too large | a body over 256 KB |
 | `RATE_LIMITED` | 429 | Too many requests | a qpanel-common `RateLimitError` (`revealSecret`, ...) |
-| `INTERNAL_SERVER_ERROR` | 500 | Internal server error | anything else. **Masked**: the cause goes to `src/errors/report.mts` as a name and a code, never a message or a stack |
+| `INTERNAL_SERVER_ERROR` | 500 | Internal server error | anything else. **Masked**: the cause goes to `src/errors/report.mts`, which logs a name and a code, never a message or a stack (and see "Error reporting") |
 
 **The codes are a contract with the SPA.** Never rename one. A new one goes in `src/errors/codes.mts` with its message and in this table.
 `INVALID_PASSWORD`, `WEAK_PASSWORD`, `MAIL_UNAVAILABLE` and `MAIL_FAILED` are answered inside a resolver, so they travel in the `errors` array of a **200**: the
 status above is the one a client would get outside execution, and none is a session-ending status (the SPA ends a session on 401, 412, 499 and `FORBIDDEN`).
+
+### Error reporting
+
+With a `DSN`, every error the reporter logs (a masked `500`, a failed mail, an idle PostgreSQL client, a datastore that did not close),
+a failed boot and an exception or rejection nothing caught are also sent to Sentry. A refusal (any code above but
+`INTERNAL_SERVER_ERROR`) is never sent. The options and the scrubber are qpanel-common's (`observability/sentry`), and
+`src/errors/sentry.mts` takes the text out of every error event first: **no exception message, message, extra or breadcrumb leaves the
+service**, only the class of the error, the stack frames and the runtime. The service adds no tag, extra or request data. koa-utils
+reports its Redis client's connection errors through the same SDK, so they lose their text too. `NODE_ENV` is the Sentry environment.
+An unhandled rejection still ends the process (the SDK prints it, sends it and exits 1). A process about to end waits at most 2 s for
+the events still held. Without a `DSN`, Sentry is not started and nothing is sent.
 
 ## Audit trail
 
@@ -452,7 +463,7 @@ A failure after step 3 closes the datastores first. SIGINT and SIGTERM stop the 
 | `NODE_ENV` | no | `production` turns introspection off |
 | `TRUST_PROXY` | no | `1` behind nginx |
 | `SOCKETLABS_SERVER_ID` `SOCKETLABS_SERVER_APIKEY` `EMAIL_FROM` | no | mail for the email change; all three or none (`### Mail`). `APP_DOMAIN` (base URL of the SPA) and `PLATFORM_NAME` go with them |
-| `DSN` | no | reserved for Sentry; not read yet |
+| `DSN` | no | the Sentry DSN (`### Error reporting`); empty or absent, Sentry is not started |
 | `DATABASE_URL_TEST` | tests | `qpanel_test_app` on `qpanel_test`; the test helper refuses any other role or database |
 | `QODANA_TOKEN` | hooks | this repository's Qodana project token (`env.example`) |
 
@@ -562,7 +573,7 @@ Not in a transaction: the audit row is the only write, so there is nothing to ro
   email normal form (`auth/credentials`) and the `passwordChange` rate limit (`RATE_LIMITS.passwordChange`) come from qpanel-common 0.3.0 since Phase 10.
 - The mailer (`src/mail/`) is this service's own: it is the only one that sends mail today. If a second service sends, the two messages and `createMailer` are
   candidates for qpanel-common.
-- Error reporting is a log line (`src/errors/report.mts`): Sentry (`DSN`, with its own scrubbing) is a later change.
+- Sentry gets less here than from the other services: no error text at all (`### Error reporting`). The log never had it either.
 - Apollo's `stopOnTerminationSignals` is off: the process entry owns SIGINT and SIGTERM.
 - Registrar and client (Phase 6): `registrar(id)` and `client(id)` answer `NOT_FOUND` for a missing row rather than `null`; the registrar `name` is unique **as typed** (the table's
   constraint is case-sensitive, so `OVH` and `ovh` can both exist); every `Registrar` carries its whole icon (`iconDataUrl`, up to 128 KB), lists included, which is fine for the

@@ -1,6 +1,9 @@
+import { captureException } from '@sentry/node'
+
 import { describeBootFailure } from './boot.mts'
 import { readConfig } from './config.mts'
 import type { OpenDatastores } from './datastores.mts'
+import type { ErrorReporter } from './errors/report.mts'
 import { type RunningServer, startServer } from './server.mts'
 
 /** What `main` says when mail is not set up: the names of the variables, never a value. */
@@ -9,12 +12,13 @@ export const MAIL_NOT_SET_UP =
 
 /**
  * Reads the configuration and starts the service, or says in one fixed line why it cannot. Returns the running server,
- * or `undefined` after printing the failure (the caller sets the exit code).
+ * or `undefined` after printing the failure and handing it to `capture` (Sentry; the caller sets the exit code).
  */
 export async function main(
   env: NodeJS.ProcessEnv,
   open: OpenDatastores,
-  log: { info(line: string): void; error(line: string): void }
+  log: { info(line: string): void; error(line: string): void },
+  capture: ErrorReporter = captureException
 ): Promise<RunningServer | undefined> {
   try {
     const config = readConfig(env)
@@ -28,6 +32,7 @@ export async function main(
     return running
   } catch (error) {
     log.error(describeBootFailure(error))
+    capture(error)
 
     return undefined
   }

@@ -1,3 +1,5 @@
+import { captureException } from '@sentry/node'
+
 /** What is told about an error that is masked from the client: whatever the reporter can safely write down. */
 export type ErrorReporter = (error: unknown) => void
 
@@ -21,9 +23,13 @@ export function summarizeError(error: unknown): ErrorSummary {
 }
 
 /**
- * The logger of this service: one line per masked error, written to stderr (systemd and the CI log keep it). The real
- * reporter of a later phase (Sentry, with its own scrubbing) replaces this function and nothing else.
+ * The reporter of this service: one line per masked error, written to stderr (systemd and the CI log keep it), and the error
+ * to Sentry. An expected refusal never comes here.
+ *
+ * ⚠️ **Only the error goes to Sentry**, with no tag, extra or request data, and `sentry.mts` takes every message out of the event
+ * before it leaves. Without a `DSN` the SDK is never started and the capture does nothing.
  */
 export const logError: ErrorReporter = (error) => {
   console.error('Unhandled error', summarizeError(error))
+  captureException(error)
 }
