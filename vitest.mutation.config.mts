@@ -12,6 +12,8 @@ export default defineConfig({
   test: {
     include: ['test/unit/**/*.test.mts', 'test/integration/**/*.test.mts'],
     setupFiles: ['./vitest.testNames.mts'],
+    // One file at a time, as in vitest.config.mts: the connections one worker holds are counted that way (stryker.config.mjs).
+    fileParallelism: false,
     testTimeout: 30000,
     hookTimeout: 30000
   }

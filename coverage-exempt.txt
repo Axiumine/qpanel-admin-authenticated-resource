@@ -14,3 +14,7 @@
 # src/main.mts, src/boot.mts and src/server.mts, which ARE covered and ARE mutated. Covering the entry takes a test that
 # spawns the process only to assert on its exit code. stryker.config.mjs leaves it out for the same reason.
 src/index.mts
+
+# The same, for the mutation gate's infrastructure check: it hands its arguments to scripts/mutation-infra.mjs, which IS covered,
+# and sets the exit code. test/unit/mutationInfra.test.mts runs it as a process, which a coverage report does not see.
+scripts/mutation-infra-check.mjs

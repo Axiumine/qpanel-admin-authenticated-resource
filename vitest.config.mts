@@ -29,20 +29,25 @@ export default defineConfig({
        * until it has a test. (`coverage.all` is gone since vitest 4.) scripts/coverage-audit.mjs, which runs after
        * vitest in `yarn test:cov`, proves the list is complete.
        */
-      include: ['src/**/*.mts'],
+      // The two scripts are the mutation gate's infrastructure check: a gate that is wrong is silent, so it is covered too.
+      include: ['src/**/*.mts', 'scripts/mutation-infra.mjs', 'scripts/mutation-infra-check.mjs'],
       /*
        * src/index.mts is the process entry: it loads the env files, reads the config, starts the server and installs
        * the signal handlers. Everything it decides lives in src/main.mts, src/boot.mts and src/server.mts, which ARE covered. Named
        * file by file, never as a glob, so the next file added under src/ cannot be exempted by accident.
        * coverage-exempt.txt names it too, and the audit fails when the two lists disagree.
        */
-      exclude: ['src/index.mts'],
+      // scripts/mutation-infra-check.mjs is the same kind of wiring (a process exit code), run as a process by its test.
+      exclude: ['src/index.mts', 'scripts/mutation-infra-check.mjs'],
       reporter: ['text', 'text-summary', 'html', 'lcov'],
       thresholds: { 100: true }
     },
     projects: [
       { extends: true, test: { name: 'unit', include: ['test/unit/**/*.test.mts'] } },
-      { extends: true, test: { name: 'integration', include: ['test/integration/**/*.test.mts'] } }
+      // ⚠️ One integration file at a time. Each starts the service (a pool of 5) next to its own pool and, some of them, a lock:
+      // with every file at once one run of this suite held 37 of the app role's 40 connections, which fails whatever else runs
+      // on `qpanel_test`, and a mutation run counts such a failure as a kill. One at a time it holds 8 at most.
+      { extends: true, test: { name: 'integration', include: ['test/integration/**/*.test.mts'], fileParallelism: false } }
     ]
   }
 })

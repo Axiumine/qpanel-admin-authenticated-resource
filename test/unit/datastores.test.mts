@@ -57,7 +57,10 @@ describe('createOpenDatastores', () => {
 
     const stores = await createOpenDatastores(drivers)(config, report)
 
-    expect(options).toEqual([{ connectionString: config.databaseUrl, applicationName: APPLICATION_NAME, onPoolError: report }])
+    // The size is a literal on purpose: the app role has 40 connections for the four services and their test runs.
+    expect(options).toEqual([
+      { connectionString: config.databaseUrl, max: 5, applicationName: APPLICATION_NAME, onPoolError: report }
+    ])
     expect(APPLICATION_NAME).toBe('qpanel-admin-authenticated-resource')
     expect(events).toEqual(['connect'])
     expect(stores.redis).toBeDefined()

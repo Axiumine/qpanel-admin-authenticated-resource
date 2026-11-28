@@ -85,6 +85,14 @@ explicit cleanup, tolerate leftovers.
 `yarn test`. Never lower a threshold in `vitest.config.mts` or `stryker.config.mjs`, never exclude a file, never write `ignoreStatic`. An equivalent mutant gets
 `// Stryker disable next-line <Mutator>: <why>` with the argument next to it, or better, code restructured so the mutant does not exist.
 
+⚠️ **A mutation score is only as good as the datastores under it** (README, "Mutation gate"). A test that fails because PostgreSQL
+refused a connection or cancelled a statement counts as a kill. `stryker.config.mjs` bounds the workers by the app role's 40
+connections (3 on a workstation, 4 on CI), from 8 per worker: the pool of `DATABASE_POOL_SIZE` 5, the test file's 2 and one lock,
+with the integration files run one at a time. Redo the arithmetic when a pool grows, a test opens one more or files run in
+parallel, and never raise a number because "it still scores 100". `scripts/mutation-infra-check.mjs` fails the gate on such a
+death: never delete a pattern from `scripts/mutation-infra.mjs` to get a push through. The connection that takes an advisory lock
+alone has `statement_timeout = 0`; a hook that takes a lock is given `LOCK_HOOK_MS`.
+
 ⚠️ **The Qodana gate needs `QODANA_TOKEN` in this repo's env file** (see `env.example`). Without it `pre-commit` and `pre-push` block; `SKIP_QODANA=1` skips that gate
 only, and says so. Never read or print that file.
 

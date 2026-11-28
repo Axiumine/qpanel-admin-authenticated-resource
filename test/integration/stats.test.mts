@@ -17,7 +17,7 @@ import {
   revenueTotal,
   topClientRevenue
 } from '../../src/modules/stats/statements.mts'
-import { acquireStatsLock, type AdminLock, openTestDatabase } from '../support/db.mts'
+import { acquireStatsLock, type AdminLock, LOCK_HOOK_MS, openTestDatabase } from '../support/db.mts'
 import { codesOf, gql } from '../support/gql.mts'
 import { type LiveService, startLiveService } from '../support/service.mts'
 import { expectedGrid } from '../support/stats.mts'
@@ -74,7 +74,7 @@ beforeAll(async () => {
   await clean()
   expiryBefore = (await globalStats()).expiry
   await buildScene()
-})
+}, LOCK_HOOK_MS)
 
 afterAll(async () => {
   try {

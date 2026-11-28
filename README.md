@@ -474,7 +474,7 @@ with the `.mts` extension, `tsconfig.json` has `erasableSyntaxOnly`, and there i
 | `yarn test:unit` / `yarn test:integration` | one vitest project each |
 | `yarn test:cov` | both projects, 100% on statements, branches, functions and lines, then `scripts/coverage-audit.mjs` |
 | `yarn semgrep:ci` | SAST with the vendored rules in `semgrep/`, plus this service's own (`semgrep/custom.yml`) |
-| `yarn test:mutation` | Stryker, mutation score 100. **Never by hand**: `pre-push` and CI run it |
+| `yarn test:mutation` | Stryker, mutation score 100, then the infrastructure check ("Mutation gate"). **Never by hand**: `pre-push` and CI run it |
 
 The gates are the same in `.githooks/` and in `.github/workflows/gates.yml`. Never lower a threshold or remove a gate.
 
@@ -484,7 +484,7 @@ The gates are the same in `.githooks/` and in `.github/workflows/gates.yml`. Nev
   command) and a Kysely over a recording driver (`fakeDb.mts`). Sessions are fixtures. The secret tests give the service a throwaway ring of random keys (`masterKeyRing` of `startTestApp`), make their secret rows
   with `encryptSecret`, and never call `decryptSecret` (the semgrep rule would refuse it): the reveal is the only way back, which is also the round trip they check. The master key tests use throwaway files in the OS temp directory
   (symlink, wrong mode, invalid contents, missing), never the real key.
-- **Integration** (`test/integration/`): the real service. PostgreSQL as `qpanel_test_app` on `qpanel_test` (migrated already; a service never runs
+- **Integration** (`test/integration/`): the real service, one file at a time (the app role's connections, "Mutation gate"). PostgreSQL as `qpanel_test_app` on `qpanel_test` (migrated already; a service never runs
   DDL). Redis as `qpanel_dev` under `qpanel_dev:test:<run id>:`: the helper refuses any other user, mints a unique run id per test file, and deletes
   exactly the keys it saw (the ACL has no `SCAN`). Sessions are written with qpanel-common's `createSession`, and the Keygrip record the namespace
   check needs is seeded under the prefix with a throwaway key. **Only `test/integration/account.test.mts` touches the `admin` row**, under the admin advisory lock
@@ -492,6 +492,32 @@ The gates are the same in `.githooks/` and in `.github/workflows/gates.yml`. Nev
   takes the lock, empties the table, inserts the one row it needs and empties it again. `audit_event` cannot be cleaned: a test sends a `User-Agent` of its own and
   reads back only the rows that carry it.
   `@axiumine/koa-utils`' Redis client is a singleton built from `REDIS_*` at first import, so a file that boots the service boots it once.
+
+## Mutation gate
+
+Stryker counts a mutant as killed when a covering test fails, for whatever reason. A database that refused a connection or
+cancelled a statement therefore "kills" a mutant that no test looked at, and the score reads 100 over a hole. What keeps the
+score honest:
+
+- **A bounded worker.** The service's pool opens 5 connections at most (`DATABASE_POOL_SIZE`), and the integration files run one
+  at a time, so one test process holds 8 at most: the test file's pool 2, an advisory lock 1, the service 5. Every file at once
+  held 37.
+- **Few workers.** The app role may hold 40 connections (`sql/bootstrap.sql` of `qpanel-db-setup`), shared by every suite on the
+  database. Spare: 16 on a workstation, for the other repositories' suites, and 8 on CI, whose database belongs to the job. That
+  is **3 workers on a workstation and 4 on CI**, fewer on a machine short of cores (`stryker.config.mjs`).
+- **A lock wait is not a statement to cancel.** The role's `statement_timeout` is 15 s; the connection that waits for the admin or
+  the statistics lock, and only that one, sets it to 0. The wait is bounded by the test support (100 s), its hook and Stryker's
+  `timeoutMS` are longer.
+- **`scripts/mutation-infra-check.mjs`** runs after Stryker, on `reports/mutation/mutation.json`. It fails the gate when a killed
+  or runtime-error mutant died of the infrastructure: too many connections or no slot left, a statement or lock timeout, a server
+  starting or stopping, a connection lost or refused (PostgreSQL's messages in English and in Italian, Redis's and Node's), or a
+  lock that never came. It prints counts and mutant locations, never a reason. When it fails, the score is void: free the
+  datastores (is another mutation run on `qpanel_test`?) and run the gate again. A mutant that makes such an error **by itself**,
+  on every run, is a real kill: give it a narrow exception in `scripts/mutation-infra.mjs`, tied to its file and mutator, with
+  the argument beside it. Today there is none.
+
+What the check cannot see: Stryker keeps the reason of the first failed test only, a datastore failure inside the server reaches
+a test as `INTERNAL_SERVER_ERROR`, and a mutant that timed out has no reason. The bounds above are what prevent those.
 
 ## Secrets and `revealSecret`
 
