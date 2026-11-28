@@ -1,7 +1,8 @@
+import { ADMIN_ID } from '@thedoctorweb_agency/qpanel-common/db/schema'
 import type { Keyspace } from '@thedoctorweb_agency/qpanel-common/session/keyspace'
 import { readAccessSession, type SessionStore } from '@thedoctorweb_agency/qpanel-common/session/sessionData'
 
-import { ADMIN_ID, type AuthSession } from '../context.mts'
+import type { AuthSession } from '../context.mts'
 import { AppError } from '../errors/appError.mts'
 import { parseBearer } from './bearer.mts'
 

@@ -50,7 +50,7 @@ explicit cleanup, tolerate leftovers.
 only, and says so. Never read or print that file.
 
 ⚠️ **`qpanel-common` reaches this repo only by being published.** Never `yarn link`, `file:` or `portal:`. A missing helper is implemented locally and marked
-`// TODO(common):` (today: `ADMIN_ID` in `src/context.mts`).
+`// TODO(common):` (none today).
 
 ## Version control
 

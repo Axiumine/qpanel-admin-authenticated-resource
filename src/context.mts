@@ -7,13 +7,6 @@ import type { Kysely } from 'kysely'
 import type { ErrorReporter } from './errors/report.mts'
 
 /**
- * The admin account's id. `admin` is a singleton table whose one row has id 1 (`qpanel-db-setup`), and every session that
- * qpanel-common writes carries it as `adminId`. A session with any other id is not the admin's.
- */
-// TODO(common): qpanel-common should export this constant (0.2.0), so the services do not each spell the singleton's id.
-export const ADMIN_ID = '1'
-
-/**
  * The Redis commands this service uses, and no more. The real client is `@axiumine/koa-utils`' cluster client; a unit test
  * passes a stub with these members. `ping` is the health probe. The rest is what qpanel-common's session and rate-limit
  * helpers take. Never a multi-key command: on a cluster it fails with CROSSSLOT.
@@ -40,7 +33,10 @@ export interface AppDeps {
 /** The authenticated admin session of one request. Holds no token: only the key its access hash lives under. */
 export interface AuthSession {
   readonly adminId: string
-  /** Everything the access hash holds besides `adminId`: what the login service chose to carry (the email, today). */
+  /**
+   * Everything the access hash holds besides `adminId`: what the login service chose to carry (the email, today) and the
+   * `familyId` qpanel-common writes beside it.
+   */
   readonly claims: Readonly<Record<string, string>>
   /** The Redis key of the access hash (`keys.session(token)`): where the remaining lifetime of the session is read. */
   readonly accessKey: string

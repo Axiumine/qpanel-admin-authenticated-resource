@@ -1,3 +1,4 @@
+import { ADMIN_ID } from '@thedoctorweb_agency/qpanel-common/db/schema'
 import { describe, expect, it } from 'vitest'
 
 import { authenticate } from '../../src/auth/authenticate.mts'
@@ -51,9 +52,20 @@ describe('authenticate', () => {
     const redis = createFakeRedis(liveSession(1800))
 
     await expect(authenticate(redis, KEYS, `Bearer ${TOKEN}`)).resolves.toEqual({
-      adminId: '1',
+      adminId: ADMIN_ID,
       claims: { email: 'admin@example.test' },
       accessKey: KEYS.session(TOKEN)
+    })
+  })
+
+  it('keeps the family id the login wrote beside the admin id among the claims, so a later change can read it', async () => {
+    const redis = createFakeRedis(
+      liveSession(1800, { adminId: ADMIN_ID, email: 'admin@example.test', familyId: '5b2e6c1a-0f6d-4d27-9a49-3c8a5f4f6b10' })
+    )
+
+    await expect(authenticate(redis, KEYS, `Bearer ${TOKEN}`)).resolves.toMatchObject({
+      adminId: ADMIN_ID,
+      claims: { email: 'admin@example.test', familyId: '5b2e6c1a-0f6d-4d27-9a49-3c8a5f4f6b10' }
     })
   })
 
@@ -120,7 +132,7 @@ describe('createAuthMiddleware', () => {
     })
 
     expect(ctx.state['session']).toEqual({
-      adminId: '1',
+      adminId: ADMIN_ID,
       claims: { email: 'admin@example.test' },
       accessKey: KEYS.session(TOKEN)
     })

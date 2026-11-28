@@ -1,3 +1,4 @@
+import { ADMIN_ID } from '@thedoctorweb_agency/qpanel-common/db/schema'
 import { describe, expect, it } from 'vitest'
 
 import type { RequestContext } from '../../src/context.mts'
@@ -11,7 +12,7 @@ const ACCESS_KEY = KEYS.session(TOKEN)
 
 function context(ttl: number | undefined): RequestContext {
   return {
-    session: { adminId: '1', claims: {}, accessKey: ACCESS_KEY },
+    session: { adminId: ADMIN_ID, claims: {}, accessKey: ACCESS_KEY },
     db: createFakeDb().db,
     redis: createFakeRedis(ttl === undefined ? {} : { ttls: { [ACCESS_KEY]: ttl } }),
     keys: KEYS,
@@ -64,7 +65,7 @@ describe('buildContext', () => {
   }
 
   it('carries the session and what the service holds, and not the reporter', () => {
-    const session = { adminId: '1', claims: { email: 'a@example.test' }, accessKey: ACCESS_KEY }
+    const session = { adminId: ADMIN_ID, claims: { email: 'a@example.test' }, accessKey: ACCESS_KEY }
     const built = buildContext(deps, { session })
 
     expect(built).toEqual({

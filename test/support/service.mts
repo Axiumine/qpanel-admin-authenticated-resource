@@ -1,5 +1,6 @@
 import { randomBytes } from 'node:crypto'
 
+import { ADMIN_ID } from '@thedoctorweb_agency/qpanel-common/db/schema'
 import { seedKeygrip } from '@thedoctorweb_agency/qpanel-common/session/keygrip'
 import { createKeyspace, type Keyspace } from '@thedoctorweb_agency/qpanel-common/session/keyspace'
 import { createSession } from '@thedoctorweb_agency/qpanel-common/session/lifecycle'
@@ -67,7 +68,7 @@ export async function startLiveService(options: { seedNamespace?: boolean } = {}
       server,
       url: `http://127.0.0.1:${server.port}`,
       reported,
-      async login(adminId = '1') {
+      async login(adminId = ADMIN_ID) {
         const { accessToken } = await createSession(run.cluster, keys, {
           adminId,
           claims: { email: 'admin@example.test' },

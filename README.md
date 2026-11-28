@@ -24,7 +24,7 @@ src/
   config.mts             readConfig: the environment, names only in errors
   env.mts                env file loading for local runs (never overrides an exported value)
   datastores.mts         Redis (koa-utils' client) and PostgreSQL (qpanel-common's factory), open and close
-  context.mts            AppDeps (what the service holds), RequestContext (what a resolver receives), ADMIN_ID
+  context.mts            AppDeps (what the service holds), RequestContext (what a resolver receives)
   app.mts                the Koa app and the Apollo server
   auth/                  parseBearer, authenticate, the Koa middleware
   errors/                codes (the contract), AppError, classify, format (Apollo formatError), handler (Koa), report
@@ -219,7 +219,5 @@ Not implemented. The pieces it needs are already in place, so adding it is a mod
 
 - `session { expiresAt }` has no `rememberMe`: that value lives on the refresh hash, which this service does not read, and the access hash holds only `adminId` and
   the claims the login service chose.
-- `TODO(common)`: `ADMIN_ID` (`src/context.mts`) is spelled here; qpanel-common should export it. qpanel-common's `.d.mts` imports `pg` types, so a consumer
-  needs `@types/pg` as a dev dependency to type-check (a peer or a re-export would spare each service that).
 - Error reporting is a log line (`src/errors/report.mts`): Sentry (`DSN`, with its own scrubbing) is a later change.
 - Apollo's `stopOnTerminationSignals` is off: the process entry owns SIGINT and SIGTERM.
