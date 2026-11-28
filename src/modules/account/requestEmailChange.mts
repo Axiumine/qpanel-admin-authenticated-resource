@@ -1,3 +1,4 @@
+import { normalizeEmail } from '@thedoctorweb_agency/qpanel-common/auth/credentials'
 import { ADMIN_ID } from '@thedoctorweb_agency/qpanel-common/db/schema'
 import { deleteEmailChangeToken, issueEmailChangeToken } from '@thedoctorweb_agency/qpanel-common/session/oneShotTokens'
 import { assertUnderRateLimit, RATE_LIMITS } from '@thedoctorweb_agency/qpanel-common/session/rateLimit'
@@ -6,7 +7,6 @@ import { writeAuditEvent } from '../../audit/writeAuditEvent.mts'
 import type { RequestContext } from '../../context.mts'
 import { AppError } from '../../errors/appError.mts'
 import { readEmailClaim } from './claims.mts'
-import { normalizeEmail } from './credentials.mts'
 import { assertCurrentPassword } from './currentPassword.mts'
 
 export interface RequestEmailChangeArgs {

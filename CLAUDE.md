@@ -87,8 +87,8 @@ explicit cleanup, tolerate leftovers.
 only, and says so. Never read or print that file.
 
 ⚠️ **`qpanel-common` reaches this repo only by being published.** Never `yarn link`, `file:` or `portal:`. A missing helper is implemented locally and marked
-`// TODO(common):` (today: `src/modules/account/credentials.mts`, `src/http/client.mts`, `src/audit/writeAuditEvent.mts` and the `passwordChange` limit in
-`src/modules/account/rateLimits.mts`, for qpanel-common 0.3.0). `credentials.mts` is a verbatim copy of qpanel-public-authorization's: change the two together.
+`// TODO(common):` (today: `src/http/client.mts` and `src/audit/writeAuditEvent.mts`). The email and password rules (`auth/credentials`) and
+`RATE_LIMITS.passwordChange` are qpanel-common's since 0.3.0: change them there, never here.
 
 ## Version control
 

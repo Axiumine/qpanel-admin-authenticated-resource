@@ -499,9 +499,8 @@ Not in a transaction: the audit row is the only write, so there is nothing to ro
 
 - `session { expiresAt }` has no `rememberMe`: that value lives on the refresh hash, which this service does not read, and the access hash holds only `adminId` and
   the claims the login service chose.
-- `TODO(common)` copies, to move into qpanel-common 0.3.0: `src/modules/account/credentials.mts` (the password policy and the email normal form, a verbatim copy of
-  qpanel-public-authorization's, which the SPA needs too), `src/http/client.mts` and `src/audit/writeAuditEvent.mts` (copies of public-authorization's), and the
-  `passwordChange` rate limit (`src/modules/account/rateLimits.mts`, next to qpanel-common's `RATE_LIMITS.emailChange`).
+- `TODO(common)` copies, to move into a later qpanel-common: `src/http/client.mts` and `src/audit/writeAuditEvent.mts` (copies of public-authorization's). The password policy and the
+  email normal form (`auth/credentials`) and the `passwordChange` rate limit (`RATE_LIMITS.passwordChange`) come from qpanel-common 0.3.0 since Phase 10.
 - The mailer (`src/mail/`) is this service's own: it is the only one that sends mail today. If a second service sends, the two messages and `createMailer` are
   candidates for qpanel-common.
 - Error reporting is a log line (`src/errors/report.mts`): Sentry (`DSN`, with its own scrubbing) is a later change.

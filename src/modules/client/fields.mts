@@ -1,6 +1,7 @@
+import { EMAIL_MAX_LENGTH, normalizeEmail } from '@thedoctorweb_agency/qpanel-common/auth/credentials'
+
 import { normalizeIban } from '../../input/iban.mts'
 import { orInvalid, readOptionalText } from '../../input/text.mts'
-import { EMAIL_MAX_LENGTH, normalizeEmail } from '../account/credentials.mts'
 
 /** How one optional text field of a client is read: the trimmed value, `null` for a blank one, `BAD_USER_INPUT` for a bad one. */
 type FieldReader = (raw: string) => string | null

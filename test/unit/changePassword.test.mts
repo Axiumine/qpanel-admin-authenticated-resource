@@ -1,8 +1,8 @@
+import { RATE_LIMITS } from '@thedoctorweb_agency/qpanel-common/session/rateLimit'
 import { afterEach, beforeAll, describe, expect, it } from 'vitest'
 
 import { ERROR_DEFINITIONS } from '../../src/errors/codes.mts'
 import { createPasswordHasher } from '../../src/modules/account/passwords.mts'
-import { LOCAL_RATE_LIMITS } from '../../src/modules/account/rateLimits.mts'
 import { startTestApp, type TestApp } from '../support/app.mts'
 import type { FakeRedisOptions } from '../support/fakeRedis.mts'
 import { KEYS, liveSession, LOGINS, OTHER_FAMILY, OWN_FAMILY, twoLogins } from '../support/session.mts'
@@ -112,7 +112,7 @@ describe('Mutation.changePassword', () => {
 
     const limiterKey = KEYS.rateLimit('password-change', '1')
 
-    expect(LOCAL_RATE_LIMITS.passwordChange).toEqual({ bucket: 'password-change', limit: 10, windowSeconds: 3600 })
+    expect(RATE_LIMITS.passwordChange).toEqual({ bucket: 'password-change', limit: 10, windowSeconds: 3600 })
     expect(app.redis.calls.slice(0, 3)).toEqual([`hGetAll ${LOGINS.ownAccess}`, `incr ${limiterKey}`, `expire ${limiterKey}`])
   })
 
@@ -166,7 +166,7 @@ describe('Mutation.changePassword', () => {
 
   it('answers RATE_LIMITED past the tenth attempt of the hour, without a database read, a bcrypt or a revocation', async () => {
     const app = await start({
-      redis: { ...twoLogins(), counters: { [KEYS.rateLimit('password-change', '1')]: LOCAL_RATE_LIMITS.passwordChange.limit } }
+      redis: { ...twoLogins(), counters: { [KEYS.rateLimit('password-change', '1')]: RATE_LIMITS.passwordChange.limit } }
     })
     const response = await change(app, CURRENT, NEW)
 
@@ -179,7 +179,7 @@ describe('Mutation.changePassword', () => {
     const app = await start({
       redis: {
         ...twoLogins(),
-        counters: { [KEYS.rateLimit('password-change', '1')]: LOCAL_RATE_LIMITS.passwordChange.limit - 1 }
+        counters: { [KEYS.rateLimit('password-change', '1')]: RATE_LIMITS.passwordChange.limit - 1 }
       }
     })
 

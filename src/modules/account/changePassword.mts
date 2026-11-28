@@ -1,5 +1,6 @@
+import { checkPassword } from '@thedoctorweb_agency/qpanel-common/auth/credentials'
 import { ADMIN_ID } from '@thedoctorweb_agency/qpanel-common/db/schema'
-import { assertUnderRateLimit } from '@thedoctorweb_agency/qpanel-common/session/rateLimit'
+import { assertUnderRateLimit, RATE_LIMITS } from '@thedoctorweb_agency/qpanel-common/session/rateLimit'
 import { revokeAllSessions, revokeOtherSessions } from '@thedoctorweb_agency/qpanel-common/session/revoke'
 import { sql } from 'kysely'
 
@@ -7,9 +8,7 @@ import { writeAuditEvent } from '../../audit/writeAuditEvent.mts'
 import type { RequestContext } from '../../context.mts'
 import { AppError } from '../../errors/appError.mts'
 import { readEmailClaim } from './claims.mts'
-import { checkPassword } from './credentials.mts'
 import { assertCurrentPassword } from './currentPassword.mts'
-import { LOCAL_RATE_LIMITS } from './rateLimits.mts'
 
 export interface ChangePasswordArgs {
   readonly currentPassword: string
@@ -48,7 +47,7 @@ export async function changePassword(
   const { db, redis, keys, passwords, client, session } = context
   const email = readEmailClaim(session)
 
-  await assertUnderRateLimit(redis, keys, LOCAL_RATE_LIMITS.passwordChange, ADMIN_ID)
+  await assertUnderRateLimit(redis, keys, RATE_LIMITS.passwordChange, ADMIN_ID)
 
   if (checkPassword(args.newPassword, email) !== null) throw new AppError('WEAK_PASSWORD')
 
