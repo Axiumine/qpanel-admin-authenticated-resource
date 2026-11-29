@@ -13,8 +13,9 @@ const CHANGE = `mutation ($currentPassword: String!, $newPassword: String!) {
   changePassword(currentPassword: $currentPassword, newPassword: $newPassword) { endedSessions signedOut }
 }`
 const USER_AGENT = 'qpanel-test/change-password'
-const SELECT = 'select "password_hash" from "qpanel"."admin" where "id" = $1'
-const UPDATE = 'update "qpanel"."admin" set "password_hash" = $1, "password_changed_at" = now() where "id" = $2 returning "id"'
+const SELECT = 'select "password_hash", "email", "password_changed_at" from "qpanel"."admin" where "id" = $1'
+const UPDATE =
+  'update "qpanel"."admin" set "password_hash" = $1, "password_changed_at" = now() where "id" = $2 and "password_hash" = $3 returning "id"'
 const AUDIT =
   'insert into "qpanel"."audit_event" ("action", "entity_type", "entity_id", "ip", "user_agent", "detail") values ($1, $2, $3, $4, $5, $6)'
 
@@ -34,12 +35,13 @@ afterEach(async () => {
 
 /** The service over fakes; the `admin` row answers `password_hash` (or nothing) and the update answers its row. */
 async function start(
-  config: { redis?: FakeRedisOptions; admin?: boolean; updateRows?: number; failsOn?: RegExp } = {}
+  config: { redis?: FakeRedisOptions; admin?: boolean; updateRows?: number; failsOn?: RegExp; onCommit?: () => void } = {}
 ): Promise<TestApp> {
   running = await startTestApp({
     redis: config.redis ?? twoLogins(),
     db: {
       ...(config.failsOn === undefined ? {} : { failsOn: config.failsOn }),
+      ...(config.onCommit === undefined ? {} : { onCommit: config.onCommit }),
       rows: (sql) => {
         if (sql.startsWith('select "password_hash"')) return config.admin === false ? [] : [{ password_hash: storedHash }]
         if (sql.startsWith('update "qpanel"."admin"')) return Array.from({ length: config.updateRows ?? 1 }, () => ({ id: 1 }))
@@ -80,8 +82,10 @@ describe('Mutation.changePassword', () => {
 
     expect(app.fakeDb.queries.map((query) => query.sql)).toEqual([SELECT, UPDATE, AUDIT])
     expect(app.fakeDb.queries[0]?.parameters).toEqual([1])
-    expect(app.fakeDb.queries[1]?.parameters).toHaveLength(2)
+    expect(app.fakeDb.queries[1]?.parameters).toHaveLength(3)
     expect(app.fakeDb.queries[1]?.parameters[1]).toBe(1)
+    // the row changes only while it still holds the hash the current password was checked against
+    expect(app.fakeDb.queries[1]?.parameters[2]).toBe(storedHash)
     expect(app.fakeDb.queries[2]?.parameters).toEqual([
       'password_changed',
       'admin',
@@ -220,12 +224,80 @@ describe('Mutation.changePassword', () => {
     expect(app.fakeDb.statements).toEqual([SELECT, UPDATE])
   })
 
-  it('rolls the change back when the update finds no row to change', async () => {
+  it('refuses the change when the password was changed since it was checked: INVALID_PASSWORD, audited, no session ended', async () => {
     const app = await start({ updateRows: 0 })
+    const response = await change(app, CURRENT, NEW)
 
-    expect(errorCode(await change(app, CURRENT, NEW))).toEqual(['INTERNAL_SERVER_ERROR'])
-    expect(app.fakeDb.transactions).toEqual(['begin', 'rollback'])
-    expect(app.fakeDb.statements).toEqual([SELECT, UPDATE])
+    expect(response.json()).toEqual({
+      data: null,
+      errors: [{ message: ERROR_DEFINITIONS.INVALID_PASSWORD.message, extensions: { code: 'INVALID_PASSWORD' } }]
+    })
+    expect(app.fakeDb.statements).toEqual([SELECT, UPDATE, AUDIT])
+    expect(app.fakeDb.queries[2]?.parameters).toEqual([
+      'password_change_refused',
+      'admin',
+      '1',
+      '127.0.0.1',
+      USER_AGENT,
+      '{"reason":"password_changed_meanwhile"}'
+    ])
+    // the transaction wrote nothing, and the refusal is written outside it
+    expect(app.fakeDb.transactions).toEqual(['begin', 'commit'])
+    expect(app.redis.hash(LOGINS.otherAccess)).toBeDefined()
+    expect(app.redis.hash(LOGINS.otherRefresh)).toBeDefined()
+    expect(app.redis.hash(LOGINS.ownAccess)).toBeDefined()
+    expect(app.redis.calls.some((call) => call.startsWith('hKeys '))).toBe(false)
+  })
+
+  it('ends, after the commit, a session that was opened while the change was not yet committed', async () => {
+    const late = { access: KEYS.session('access:late'), refresh: KEYS.sessionFromIndexField('made-up-field-of-a-late-login') }
+    const app: TestApp = await start({
+      // a login with the old password that read the old hash and stored its session after the first revocation
+      onCommit: () => {
+        app.redis.put(late.access, { adminId: '1', familyId: 'made-up-late-family' })
+        app.redis.put(late.refresh, { adminId: '1', familyId: 'made-up-late-family', accessKey: late.access })
+        app.redis.put(LOGINS.index, { 'made-up-field-of-a-late-login': '1' })
+      }
+    })
+    const response = await change(app, CURRENT, NEW)
+
+    expect(response.json()).toEqual({ data: { changePassword: { endedSessions: 2, signedOut: false } } })
+    expect(app.redis.hash(late.access)).toBeUndefined()
+    expect(app.redis.hash(late.refresh)).toBeUndefined()
+    expect(app.redis.hash(LOGINS.ownAccess)).toBeDefined()
+    expect(app.redis.hash(LOGINS.ownRefresh)).toBeDefined()
+    expect(app.redis.hash(LOGINS.index)).toEqual({ 'made-up-field-of-the-caller': '1' })
+    // the audit row is the transaction's: it counts what the transaction ended
+    expect(app.fakeDb.queries[2]?.parameters[5]).toBe('{"endedSessions":1}')
+    expect(app.reported).toEqual([])
+  })
+
+  it('ends a late session of a caller with no login family after the commit too', async () => {
+    const lateRefresh = KEYS.sessionFromIndexField('made-up-field-of-a-late-login')
+    const app: TestApp = await start({
+      redis: twoLogins({ withFamily: false }),
+      onCommit: () => {
+        app.redis.put(lateRefresh, { adminId: '1' })
+        app.redis.put(LOGINS.index, { 'made-up-field-of-a-late-login': '1' })
+      }
+    })
+
+    expect((await change(app, CURRENT, NEW)).json()).toEqual({ data: { changePassword: { endedSessions: 3, signedOut: true } } })
+    expect(app.redis.hash(lateRefresh)).toBeUndefined()
+  })
+
+  it('answers the change, and reports the failure, when the sessions cannot be swept again after the commit', async () => {
+    const app: TestApp = await start({
+      onCommit: () => {
+        app.redis.hKeys = () => Promise.reject(new Error('redis is down'))
+      }
+    })
+    const response = await change(app, CURRENT, NEW)
+
+    expect(response.json()).toEqual({ data: { changePassword: { endedSessions: 1, signedOut: false } } })
+    expect(app.fakeDb.transactions).toEqual(['begin', 'commit'])
+    expect(app.reported).toHaveLength(1)
+    expect((app.reported[0] as Error).message).toBe('redis is down')
   })
 
   it('never puts a password in a response, an error or the audit row', async () => {

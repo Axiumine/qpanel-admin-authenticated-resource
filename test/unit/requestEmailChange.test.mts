@@ -1,3 +1,4 @@
+import { readEmailChangeToken } from '@thedoctorweb_agency/qpanel-common/session/oneShotTokens'
 import { RATE_LIMITS } from '@thedoctorweb_agency/qpanel-common/session/rateLimit'
 import { afterEach, beforeAll, describe, expect, it } from 'vitest'
 
@@ -14,7 +15,8 @@ const REQUEST = `mutation ($newEmail: String!, $currentPassword: String!) {
   requestEmailChange(newEmail: $newEmail, currentPassword: $currentPassword)
 }`
 const USER_AGENT = 'qpanel-test/request-email-change'
-const SELECT = 'select "password_hash" from "qpanel"."admin" where "id" = $1'
+const SELECT = 'select "password_hash", "email", "password_changed_at" from "qpanel"."admin" where "id" = $1'
+const CHANGED_AT = new Date('2026-11-01T10:20:30.456Z')
 const AUDIT =
   'insert into "qpanel"."audit_event" ("action", "entity_type", "entity_id", "ip", "user_agent", "detail") values ($1, $2, $3, $4, $5, $6)'
 const LIMITER_KEY = KEYS.rateLimit('email-change', '1')
@@ -33,8 +35,11 @@ afterEach(async () => {
   running = undefined
 })
 
+/** The `admin` row the fake database answers: the stored hash, an address and the time of the last password change. */
+const adminRow = (email: string = OLD_EMAIL) => ({ password_hash: storedHash, email, password_changed_at: CHANGED_AT })
+
 async function start(
-  config: { mail?: FakeMailer | null; counters?: Record<string, number>; email?: string | null } = {}
+  config: { mail?: FakeMailer | null; counters?: Record<string, number>; email?: string | null; rowEmail?: string } = {}
 ): Promise<{ app: TestApp; mail: FakeMailer | undefined }> {
   const mail = config.mail === null ? undefined : (config.mail ?? createFakeMailer())
   const claims = config.email === null ? { adminId: '1' } : { adminId: '1', email: config.email ?? OLD_EMAIL }
@@ -42,7 +47,7 @@ async function start(
   running = await startTestApp({
     redis: { ...liveSession(1800, claims), ...(config.counters === undefined ? {} : { counters: config.counters }) },
     ...(mail === undefined ? {} : { mail }),
-    db: { rows: (sql) => (sql.startsWith('select "password_hash"') ? [{ password_hash: storedHash }] : []) }
+    db: { rows: (sql) => (sql.startsWith('select "password_hash"') ? [adminRow(config.rowEmail)] : []) }
   })
 
   return { app: running, mail }
@@ -76,15 +81,36 @@ describe('Mutation.requestEmailChange', () => {
     ])
   })
 
-  it('stores the pending address under the token for 24 hours, one key, one set', async () => {
+  it('stores the pending change under the token for 24 hours, one key, one set', async () => {
     const { app, mail } = await start()
 
     await request(app, NEW_EMAIL, CURRENT)
 
-    const key = KEYS.emailChange(mailedToken(mail as FakeMailer))
+    const token = mailedToken(mail as FakeMailer)
+    const key = KEYS.emailChange(token)
 
-    expect(app.redis.string(key)).toEqual({ value: NEW_EMAIL, expiresInSeconds: 24 * 60 * 60 })
+    expect(app.redis.string(key)?.expiresInSeconds).toBe(24 * 60 * 60)
+    expect(await readEmailChangeToken({ get: () => Promise.resolve(app.redis.string(key)?.value) }, KEYS, token)).toEqual({
+      newEmail: NEW_EMAIL,
+      oldEmail: OLD_EMAIL,
+      passwordChangedAt: CHANGED_AT
+    })
     expect(app.redis.calls.filter((call) => call.startsWith('set '))).toEqual([`set ${key}`])
+  })
+
+  it('binds the change to the address and the password time of the admin row, not to the session claim', async () => {
+    const { app, mail } = await start({ rowEmail: 'row.address@example.test' })
+
+    await request(app, NEW_EMAIL, CURRENT)
+
+    const token = mailedToken(mail as FakeMailer)
+    const stored = app.redis.string(KEYS.emailChange(token))?.value
+
+    expect(await readEmailChangeToken({ get: () => Promise.resolve(stored) }, KEYS, token)).toMatchObject({
+      oldEmail: 'row.address@example.test',
+      passwordChangedAt: CHANGED_AT
+    })
+    expect(mail?.sent[0]).toEqual({ kind: 'notice', oldEmail: 'row.address@example.test', newEmail: NEW_EMAIL })
   })
 
   it('writes a fresh token for every request, long enough to be unguessable', async () => {
@@ -259,7 +285,7 @@ describe('Mutation.requestEmailChange', () => {
       mail,
       db: {
         failsOn: /insert into "qpanel"."audit_event"/u,
-        rows: (sql) => (sql.startsWith('select "password_hash"') ? [{ password_hash: storedHash }] : [])
+        rows: (sql) => (sql.startsWith('select "password_hash"') ? [adminRow()] : [])
       }
     })
 

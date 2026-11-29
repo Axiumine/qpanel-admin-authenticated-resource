@@ -100,7 +100,10 @@ export async function updateAppDatabaseUser(
   const { values, password } = readCredentialUpdate(args.input)
 
   return await db.transaction().execute(async (trx) => {
-    const current = orNotFound(await userRows(trx).where('appDatabaseUser.id', '=', id).executeTakeFirst())
+    // Locked from this read to the commit, as `updateDbAccount` locks its account, and for the same reason.
+    const current = orNotFound(
+      await userRows(trx).where('appDatabaseUser.id', '=', id).forUpdate('appDatabaseUser').executeTakeFirst()
+    )
     const checked = applyEngineRules(current.engine, values, false)
     const row = await updateWithPassword(
       trx,

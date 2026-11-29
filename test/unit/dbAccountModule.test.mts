@@ -319,13 +319,13 @@ describe('updateDbAccount', () => {
     })
   })
 
-  it('reads the account and the engine of its instance in one statement, inside the transaction', async () => {
+  it('reads the account and the engine of its instance in one statement, inside the transaction, locking the account', async () => {
     const app = await start()
 
     await update(app, {})
 
     expect(app.fakeDb.queries[0]).toStrictEqual({
-      sql: 'select "qpanel"."db_account"."id_secret", "qpanel"."db_instance"."engine" from "qpanel"."db_account" inner join "qpanel"."db_instance" on "qpanel"."db_instance"."id" = "qpanel"."db_account"."id_db_instance" where "qpanel"."db_account"."id" = $1',
+      sql: 'select "qpanel"."db_account"."id_secret", "qpanel"."db_instance"."engine" from "qpanel"."db_account" inner join "qpanel"."db_instance" on "qpanel"."db_instance"."id" = "qpanel"."db_account"."id_db_instance" where "qpanel"."db_account"."id" = $1 for update of "db_account"',
       parameters: [ACCOUNT]
     })
   })

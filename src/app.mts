@@ -14,6 +14,12 @@ import { createGraphqlRoute } from './http/graphqlRoute.mts'
 /** The deepest selection a query may nest. Domain screens are shallow; a deeper query is an attack or a bug. */
 export const MAX_QUERY_DEPTH = 10
 
+/** The most selections one operation may make, a fragment's counted every time it is spread. The SPA's largest makes under 50. */
+export const MAX_RECURSIVE_SELECTIONS = 1000
+
+/** The most tokens a document may hold. The SPA's longest has under 100, the introspection query a few hundred. */
+export const MAX_QUERY_TOKENS = 5000
+
 export interface AppOptions {
   readonly modules: readonly GraphQLModule[]
   /** `NODE_ENV=production`: introspection is off. */
@@ -42,6 +48,12 @@ export async function createApp(deps: AppDeps, options: AppOptions): Promise<App
     stopOnTerminationSignals: false,
     introspection: !options.production,
     includeStacktraceInErrorResponses: false,
+    // ⚠️ graphql-depth-limit walks a fragment again at every spread, synchronously and with no memory: a few hundred bytes of
+    // fragments that spread each other would hold the event loop for hours, and an unknown or cyclic one makes it throw. With a
+    // recursion limit set, Apollo runs `validationRules` only on a document that passed it and graphql's own rules. The token
+    // limit bounds what is left: how many operations one document can make the depth rule walk.
+    maxRecursiveSelections: MAX_RECURSIVE_SELECTIONS,
+    parseOptions: { maxLexicalTokens: MAX_QUERY_TOKENS },
     validationRules: [depthLimit(MAX_QUERY_DEPTH)],
     formatError: createFormatError(deps.report)
   })

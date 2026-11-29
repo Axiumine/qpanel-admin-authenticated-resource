@@ -25,9 +25,10 @@ export interface RequestEmailChangeArgs {
  * 4. mail must be set up (`MAIL_UNAVAILABLE`), and this is after the password check, so a stranger learns nothing about the server;
  * 5. the `email_change_requested` audit row, with the new address, **before** anything leaves the server: a request that cannot be
  *    written down sends no mail and stores no token;
- * 6. the token, stored as a digest for 24 hours; then the notice to the **old** address, with no link, and only then the link to the
- *    **new** one. If either mail is refused the token is deleted and the answer is `MAIL_FAILED`: a link nobody received must not
- *    stay valid. (The audit row stays: the request was made.)
+ * 6. the token, stored as a digest for 24 hours with the new address and with the address and the password time of the `admin` row
+ *    step 3 read, so that a password change or another email change made meanwhile ends it; then the notice to the **old** address
+ *    (the row's), with no link, and only then the link to the **new** one. If either mail is refused the token is deleted and the
+ *    answer is `MAIL_FAILED`: a link nobody received must not stay valid. (The audit row stays: the request was made.)
  *
  * ⚠️ **The token is a credential**: it goes into the link and nowhere else. Not into the audit row, not into a log, not into an error,
  * not into the answer. The address changes only when the link is opened (`confirmEmailChange`, in qpanel-public-authorization).
@@ -46,7 +47,7 @@ export async function requestEmailChange(
 
   if (newEmail === null || newEmail === email) throw new AppError('BAD_USER_INPUT')
 
-  await assertCurrentPassword(context, args.currentPassword, 'email_change_refused')
+  const admin = await assertCurrentPassword(context, args.currentPassword, 'email_change_refused')
 
   if (mail === undefined) throw new AppError('MAIL_UNAVAILABLE')
 
@@ -58,9 +59,13 @@ export async function requestEmailChange(
     detail: { newEmail }
   })
 
-  const token = await issueEmailChangeToken(redis, keys, newEmail)
+  const token = await issueEmailChangeToken(redis, keys, {
+    newEmail,
+    oldEmail: admin.email,
+    passwordChangedAt: admin.passwordChangedAt
+  })
 
-  if (!((await mail.sendEmailChangeNotice(email, newEmail)) && (await mail.sendEmailChangeLink(newEmail, token)))) {
+  if (!((await mail.sendEmailChangeNotice(admin.email, newEmail)) && (await mail.sendEmailChangeLink(newEmail, token)))) {
     await deleteEmailChangeToken(redis, keys, token)
 
     throw new AppError('MAIL_FAILED')

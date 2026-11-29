@@ -21,7 +21,8 @@ function context(ttl: number | undefined): RequestContext {
     now: () => NOW,
     passwords: createPasswordHasher(4),
     mail: undefined,
-    client: { ip: null, userAgent: null }
+    client: { ip: null, userAgent: null },
+    report: () => undefined
   }
 }
 
@@ -71,7 +72,7 @@ describe('buildContext', () => {
   }
   const client = { ip: '192.168.100.7', userAgent: 'curl/8.0' }
 
-  it('carries the session, the caller and what the service holds, and not the reporter', () => {
+  it('carries the session, the caller and what the service holds', () => {
     const session = { adminId: ADMIN_ID, claims: { email: 'a@example.test' }, accessKey: ACCESS_KEY }
     const built = buildContext(deps, { session }, client)
 
@@ -84,7 +85,8 @@ describe('buildContext', () => {
       now: deps.now,
       passwords: deps.passwords,
       mail: deps.mail,
-      client
+      client,
+      report: deps.report
     })
     expect(Object.keys(built).sort()).toEqual([
       'client',
@@ -95,6 +97,7 @@ describe('buildContext', () => {
       'now',
       'passwords',
       'redis',
+      'report',
       'session'
     ])
   })

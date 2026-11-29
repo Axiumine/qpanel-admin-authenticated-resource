@@ -1,5 +1,5 @@
 import type { Database } from '@thedoctorweb_agency/qpanel-common/db/schema'
-import { EMAIL_CHANGE_TTL_SECONDS } from '@thedoctorweb_agency/qpanel-common/session/oneShotTokens'
+import { EMAIL_CHANGE_TTL_SECONDS, readEmailChangeToken } from '@thedoctorweb_agency/qpanel-common/session/oneShotTokens'
 import type { Kysely } from 'kysely'
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest'
 
@@ -84,7 +84,7 @@ function tokenMailed(): string {
 }
 
 describe('Mutation.requestEmailChange', () => {
-  it('stores the pending address under the token for 24 hours, mails the old address first, audits it, and changes nothing else', async () => {
+  it('stores the pending change under the token for 24 hours, mails the old address first, audits it, and changes nothing else', async () => {
     const userAgent = uniqueUserAgent('request-email-change')
     const { authorization } = await service.login()
     const before = await db.selectFrom('admin').selectAll().executeTakeFirstOrThrow()
@@ -97,7 +97,11 @@ describe('Mutation.requestEmailChange', () => {
 
     const key = service.keys.emailChange(tokenMailed())
 
-    expect(await service.run.cluster.get(key)).toBe(NEW_EMAIL)
+    expect(await readEmailChangeToken(service.run.cluster, service.keys, tokenMailed())).toStrictEqual({
+      newEmail: NEW_EMAIL,
+      oldEmail: 'admin@example.test',
+      passwordChangedAt: before.passwordChangedAt
+    })
     expect(await service.run.cluster.ttl(key)).toBeGreaterThan(EMAIL_CHANGE_TTL_SECONDS - 60)
     expect(await service.run.cluster.ttl(key)).toBeLessThanOrEqual(EMAIL_CHANGE_TTL_SECONDS)
     expect(await auditEventsFor(db, userAgent)).toEqual([

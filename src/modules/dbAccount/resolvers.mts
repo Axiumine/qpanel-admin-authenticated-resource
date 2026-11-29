@@ -99,12 +99,15 @@ export async function updateDbAccount(
   const { values, password } = readCredentialUpdate(args.input)
 
   return await db.transaction().execute(async (trx) => {
+    // ⚠️ The account stays locked from this read to the commit: its secret pointer decides what happens to the password, and a
+    // second update that acted on the same pointer would leave a secret with no owner, or keep a password it was told to remove.
     const current = orNotFound(
       await trx
         .selectFrom('dbAccount')
         .innerJoin('dbInstance', 'dbInstance.id', 'dbAccount.idDbInstance')
         .select(['dbAccount.idSecret', 'dbInstance.engine'])
         .where('dbAccount.id', '=', id)
+        .forUpdate('dbAccount')
         .executeTakeFirst()
     )
     const checked = applyEngineRules(current.engine, values, false)

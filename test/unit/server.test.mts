@@ -310,7 +310,11 @@ describe('startServer: the password hasher', () => {
     const stored = await createPasswordHasher(4).hash(CURRENT)
     const { open, fake } = opener(seeded(liveSession(600, undefined, createKeyspace(PREFIX))), false, {
       rows: (sql) =>
-        sql.startsWith('select "password_hash"') ? [{ password_hash: stored }] : sql.startsWith('update') ? [{ id: 1 }] : []
+        sql.startsWith('select "password_hash"')
+          ? [{ password_hash: stored, email: 'admin@example.test', password_changed_at: new Date(0) }]
+          : sql.startsWith('update')
+            ? [{ id: 1 }]
+            : []
     })
 
     running = await startServer(config(), open, undefined, options)
@@ -345,7 +349,10 @@ describe('startServer: the mail of an email change', () => {
   async function requestChange(mail: Record<string, string | undefined>, options?: Parameters<typeof startServer>[3]) {
     const stored = await createPasswordHasher(4).hash('Current-Passw0rd!')
     const { open } = opener(seeded(liveSession(600, undefined, createKeyspace(PREFIX))), false, {
-      rows: (sql) => (sql.startsWith('select "password_hash"') ? [{ password_hash: stored }] : [])
+      rows: (sql) =>
+        sql.startsWith('select "password_hash"')
+          ? [{ password_hash: stored, email: 'admin@example.test', password_changed_at: new Date(0) }]
+          : []
     })
 
     running = await startServer(config(mail), open, undefined, { passwords: createPasswordHasher(4), ...options })

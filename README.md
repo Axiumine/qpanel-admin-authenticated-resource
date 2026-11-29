@@ -124,11 +124,16 @@ In this order, cheapest and least revealing first (`src/modules/account/changePa
 4. one bcrypt hash at 14 rounds, outside any transaction;
 5. **one transaction**: `UPDATE admin SET password_hash, password_changed_at = now()`, then every other session ends (`revokeOtherSessions`, which spares the login
    family the access hash names), then the `password_changed` audit row. It commits only once the other sessions are gone, so a password that changed never
-   leaves an old session alive; a failure of the revocation or of the audit write rolls the row back.
+   leaves an old session alive; a failure of the revocation or of the audit write rolls the row back. The `UPDATE` matches the row **only while it still holds the
+   hash step 3 checked**: of two changes that both passed the check, the second one is refused (`INVALID_PASSWORD`, audited `password_change_refused` with the
+   reason `password_changed_meanwhile`), writes nothing and ends no session;
+6. **after the commit, the same revocation once more**: until then a login with the old password could read the old hash and open a session behind step 5 (a
+   login that stores its session later re-reads the row and ends it, in qpanel-public-authorization). The password is changed by then, so a failure of this round
+   is reported to the log and the answer is still the change.
 
 The caller stays signed in on this device. An access hash minted before `familyId` existed (qpanel-common 0.1.0, at most 90 minutes ago) cannot name a family to
 spare: `revokeAllSessions` runs, the caller's session ends too, and the answer says `signedOut: true`. `endedSessions` is the number of other sessions it ended
-(every session, in that case).
+(every session, in that case) in both rounds; the audit row counts the first.
 
 ### `requestEmailChange`
 
@@ -140,9 +145,11 @@ Starts an email change (ADR-009). In this order, cheapest and least revealing fi
 3. the current password against the `admin` row (`INVALID_PASSWORD`, audited as `email_change_refused`), the same check `changePassword` makes;
 4. mail must be set up, else `MAIL_UNAVAILABLE` (503). This comes **after** the password check, so a stranger learns nothing about the server;
 5. the `email_change_requested` audit row, **before** anything leaves the server: a request that cannot be written down sends no mail and stores no token;
-6. the token (`issueEmailChangeToken`: 32 random bytes, stored as a digest under `email-change:<digest>` for 24 hours, holding the new address), then the notice
-   to the **old** address (no link: it confirms nothing), and only then the link `<APP_DOMAIN origin>/confirm-email?token=<token>` to the **new** one. If either
-   mail is refused, the token is deleted and the answer is `MAIL_FAILED` (502): a link nobody received must not stay valid. The audit row stays: the request was made.
+6. the token (`issueEmailChangeToken`: 32 random bytes, stored as a digest under `email-change:<digest>` for 24 hours, holding the new address and the address
+   and `password_changed_at` of the `admin` row step 3 read: the change applies only while the row still says both, so a password change or another email change
+   ends it), then the notice to the **old** address (the row's; no link: it confirms nothing), and only then the link
+   `<APP_DOMAIN origin>/confirm-email?token=<token>` to the **new** one. If either mail is refused, the token is deleted and the answer is
+   `MAIL_FAILED` (502): a link nobody received must not stay valid. The audit row stays: the request was made.
 
 Nothing changes in the `admin` row. The address changes when the link is opened (`confirmEmailChange` in qpanel-public-authorization), and every session then
 ends. ⚠️ The token goes into the link and nowhere else: not into the audit row, a log, an error or the answer. Mail failures are reported as SocketLabs' result
@@ -297,6 +304,8 @@ and a password that is **write-only**.
   bound to the id, so the id comes first), is encrypted for the purpose `db_account.password` under the ring's current key and inserted, and the account's `id_secret` points at it; a **changed** password is re-encrypted
   **in place** (same id and purpose, a fresh data key and IVs, the current `key_version`, `updated_at` set), so the pointer and the secret's identity do not move; both writes set `value_changed_at` to `now()`, the age of the password that the statistics count, and an update that names no password writes nothing to the secret; a **removed** password clears the pointer first and then
   deletes the `secret` row. A failure anywhere rolls the account and its secret back together. `deleteDbAccount` and `deleteDbInstance` delete the secrets too (the migration's `AFTER DELETE` trigger).
+  An update **locks the account's row** (`SELECT ... FOR UPDATE OF db_account`) as it reads the pointer, and an application user's update locks its row the same way: two updates of one owner run one after the other,
+  so neither leaves a secret with no owner or keeps a password the other removed.
 - **The engine decides which fields an account has.** `authDatabase` (up to 64 characters) is MongoDB's `authSource` and must be `null` for every other engine; `hostPattern` (up to 255 characters of letters, digits and
   `. - _ : / %`) is MySQL's host part, defaults to `%` (a blank or `null` one is `%` too) and must be `null` for every other engine. Both are `BAD_USER_INPUT`, checked against the **stored** engine of the instance (the
   instance of a create is read first: `NOT_FOUND` when it does not exist or its id is no UUID; on an update the account and its engine are read in one statement inside the transaction). An account stays on its instance.
@@ -339,7 +348,7 @@ in the `errors` array of a **200** response, as GraphQL does: the client branche
 |---|---|---|---|
 | `UNAUTHENTICATED` | 498 | Authentication required | see above. Also a resolver that finds the session gone |
 | `FORBIDDEN` | 403 | Forbidden | see above |
-| `BAD_REQUEST` | 400 | Bad request | bad JSON, a body with no operation, a syntax error, a validation error, a query over the depth limit, failed CSRF prevention |
+| `BAD_REQUEST` | 400 | Bad request | bad JSON, a body with no operation, a syntax error, a validation error, a query over the depth, selection or token limit, failed CSRF prevention |
 | `BAD_USER_INPUT` | 400 | Invalid input | a variable that does not coerce, or an argument a module refuses (a blank name, a text over its cap, a bad email, IBAN, country code or icon, a limit outside 1-100); a database check or length violation (`23514`, `22001`) |
 | `INVALID_PASSWORD` | 400 | Invalid password | the "current password" of `changePassword` or `requestEmailChange` is not the admin's. Audited |
 | `WEAK_PASSWORD` | 400 | Password does not meet the policy | the new password of `changePassword` breaks the policy |
@@ -378,7 +387,7 @@ password, a hash or a token in `detail`.** A rate-limited request writes no row,
 | Action | Written by | `entity_type` / `entity_id` | `detail` |
 |---|---|---|---|
 | `password_changed` | `changePassword`, in the transaction that changes the hash | `admin` / `1` | `{ endedSessions }` |
-| `password_change_refused` | `changePassword`, for a wrong current password | `admin` / `1` | `{ reason: 'wrong_password' }` |
+| `password_change_refused` | `changePassword`, for a wrong current password, or one that stopped being current while the change ran | `admin` / `1` | `{ reason: 'wrong_password' }` or `{ reason: 'password_changed_meanwhile' }` |
 | `email_change_requested` | `requestEmailChange`, once the password is right and mail is set up, before any mail | `admin` / `1` | `{ newEmail }` |
 | `email_change_refused` | `requestEmailChange`, for a wrong current password | `admin` / `1` | `{ reason: 'wrong_password' }` |
 | `secret_revealed` | `revealSecret`, after the decryption and before the plaintext is answered | `secret` / the secret's id | `{}` (never the value) |
@@ -395,7 +404,8 @@ password, a hash or a token in `detail`.** A rate-limited request writes no row,
 - `auditActions: [String!]!` answers the sorted list the filter takes (`src/modules/audit/actions.mts`, the eleven actions of the root `docs/data-model.md`, written by this service and by public-authorization, authorization and `qpanel-db-setup`).
   The column is free text, so **a new action is added there in the same change as its writer**, or the log cannot be filtered by it.
 
-Apollo runs with `csrfPrevention: true`, stack traces off, introspection off when `NODE_ENV=production`, a query depth limit of 10, batching off
+Apollo runs with `csrfPrevention: true`, stack traces off, introspection off when `NODE_ENV=production`, a query depth limit of 10, at most 1000 selections in an operation (a fragment's
+counted at every spread) and 5000 tokens in a document, batching off
 and no landing page (a GET never reaches it). The endpoint is POST only, and the only body type read is JSON.
 
 ## Statistics

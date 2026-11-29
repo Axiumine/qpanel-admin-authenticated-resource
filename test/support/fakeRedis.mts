@@ -22,6 +22,8 @@ export interface FakeRedis extends AppRedis {
   hash(key: string): Record<string, string> | undefined
   /** The string under `key` as it is now, or `undefined`, with the seconds it was given to live. Never logged. */
   string(key: string): { readonly value: string; readonly expiresInSeconds: number } | undefined
+  /** Adds the fields to the hash under `key`, as another service would while this one works. Not logged. */
+  put(key: string, hash: Readonly<Record<string, string>>): void
 }
 
 /** An in-memory stand-in for the commands the service uses, plus `ping`. Logs every call. */
@@ -39,6 +41,9 @@ export function createFakeRedis(options: FakeRedisOptions = {}): FakeRedis {
       return hash === undefined ? undefined : { ...hash }
     },
     string: (key) => strings.get(key),
+    put: (key, hash) => {
+      hashes.set(key, { ...hashes.get(key), ...hash })
+    },
     hGetAll(key) {
       calls.push(`hGetAll ${key}`)
 

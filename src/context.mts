@@ -66,4 +66,6 @@ export interface RequestContext {
   readonly mail: Mailer | undefined
   /** Who is calling: the address (`ctx.ip`) and the `User-Agent`, as the audit trail keeps them. */
   readonly client: ClientInfo
+  /** For a failure the answer does not carry. */
+  readonly report: ErrorReporter
 }

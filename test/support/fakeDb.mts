@@ -19,6 +19,8 @@ export interface FakeDbOptions {
   readonly failsOn?: RegExp
   /** What a failing statement throws: a driver error with a SQLSTATE `code`, say. An `Error('postgres is down')` by default. */
   readonly failure?: unknown
+  /** Runs as a transaction commits: what happens at that moment in the world around the database. */
+  readonly onCommit?: () => void
   /** The rows a statement answers, by its SQL. Column names are the database's (snake_case): `CamelCasePlugin` renames them. */
   readonly rows?: (sql: string) => readonly Record<string, unknown>[]
 }
@@ -67,6 +69,7 @@ export function createFakeDb(options: FakeDbOptions = {}): FakeDb {
     },
     commitTransaction: () => {
       transactions.push('commit')
+      options.onCommit?.()
 
       return Promise.resolve()
     },

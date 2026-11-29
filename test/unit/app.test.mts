@@ -1,6 +1,7 @@
-import { afterEach, describe, expect, it } from 'vitest'
+import { getIntrospectionQuery } from 'graphql'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 
-import { MAX_QUERY_DEPTH } from '../../src/app.mts'
+import { MAX_QUERY_DEPTH, MAX_QUERY_TOKENS, MAX_RECURSIVE_SELECTIONS } from '../../src/app.mts'
 import { AppError } from '../../src/errors/appError.mts'
 import type { GraphQLModule } from '../../src/graphql/module.mts'
 import { MODULES } from '../../src/graphql/modules.mts'
@@ -281,6 +282,85 @@ describe('query depth', () => {
 
     expect(response.status).toBe(400)
     expect(response.json()).toEqual({ errors: [{ message: 'Bad request', extensions: { code: 'BAD_REQUEST' } }] })
+  })
+})
+
+/** Fragments `F0` to `F<levels>`, each spreading the next one twice: `2^levels` selections out of a few hundred bytes. */
+function fanOut(levels: number): string {
+  const fragments = Array.from({ length: levels }, (_, i) => `fragment F${i} on Query { ...F${i + 1} ...F${i + 1} }`)
+
+  return `{ ...F0 } ${fragments.join(' ')} fragment F${levels} on Query { __typename }`
+}
+
+/** One operation that selects `count` fields. */
+const fields = (count: number) => `{ ${Array.from({ length: count }, (_, i) => `a${i}: __typename`).join(' ')} }`
+
+/** A document of `tokens` tokens: operations of five tokens each, the first one longer by what is left over. */
+function documentOfTokens(tokens: number): string {
+  const operations = Math.floor(tokens / 5)
+  const first = `query Q0 { __typename ${'__typename '.repeat(tokens % 5)}}`
+  const rest = Array.from({ length: operations - 1 }, (_, i) => `query Q${i + 1} { __typename }`)
+
+  return [first, ...rest].join(' ')
+}
+
+describe('query complexity', () => {
+  const refused = { errors: [{ message: 'Bad request', extensions: { code: 'BAD_REQUEST' } }] }
+
+  it('refuses fragments that multiply into millions of selections, before the depth rule walks them', async () => {
+    const app = await start()
+    const response = await app.post({ query: fanOut(22) })
+
+    expect(response.status).toBe(400)
+    expect(response.json()).toEqual(refused)
+    expect(app.reported).toEqual([])
+  })
+
+  it.each([
+    ['a spread of a fragment that does not exist', '{ ...Nope }'],
+    ['a fragment that spreads itself', '{ ...A } fragment A on Query { ...A }'],
+    ['two fragments that spread each other', '{ ...A } fragment A on Query { ...B } fragment B on Query { ...A }']
+  ])('answers %s as a bad request, with nothing reported and nothing printed', async (_label, query) => {
+    const printed = vi.spyOn(console, 'error').mockImplementation(() => undefined)
+    const app = await start()
+    const response = await app.post({ query })
+
+    expect(response.status).toBe(400)
+    expect(response.json()).toEqual(refused)
+    expect(app.reported).toEqual([])
+    expect(printed).not.toHaveBeenCalled()
+    printed.mockRestore()
+  })
+
+  it('allows exactly the most selections an operation may have, and refuses one more', async () => {
+    const app = await start()
+
+    expect((await app.post({ query: fields(MAX_RECURSIVE_SELECTIONS) })).status).toBe(200)
+
+    const over = await app.post({ query: fields(MAX_RECURSIVE_SELECTIONS + 1) })
+
+    expect(over.status).toBe(400)
+    expect(over.json()).toEqual(refused)
+  })
+
+  it('allows a document of exactly the most tokens, and refuses one more', async () => {
+    const app = await start()
+
+    expect((await app.post({ query: documentOfTokens(MAX_QUERY_TOKENS), operationName: 'Q0' })).status).toBe(200)
+
+    const over = await app.post({ query: documentOfTokens(MAX_QUERY_TOKENS + 1), operationName: 'Q0' })
+
+    expect(over.status).toBe(400)
+    expect(over.json()).toEqual(refused)
+    expect(app.reported).toEqual([])
+  })
+
+  it('leaves room for the introspection query a development tool sends', async () => {
+    const app = await start()
+    const response = await app.post({ query: getIntrospectionQuery() })
+
+    expect(response.status).toBe(200)
+    expect(response.json()).not.toHaveProperty('errors')
   })
 })
 

@@ -8,7 +8,7 @@ import { writeAuditEvent } from '../../audit/writeAuditEvent.mts'
 import type { RequestContext } from '../../context.mts'
 import { AppError } from '../../errors/appError.mts'
 import { readEmailClaim } from './claims.mts'
-import { assertCurrentPassword } from './currentPassword.mts'
+import { assertCurrentPassword, refuseCurrentPassword } from './currentPassword.mts'
 
 export interface ChangePasswordArgs {
   readonly currentPassword: string
@@ -34,6 +34,13 @@ export interface PasswordChange {
  * 5. one transaction: the row, then every session but the caller's, then the audit row. The change is only committed once the
  *    other sessions are gone, so a password that changed never leaves an old session alive. A failure of the revocation or of the
  *    audit write rolls the row back (and ends whatever sessions it had already ended, which is the safe side of the failure).
+ *    ⚠️ **The row changes only while it still holds the hash step 3 checked**: of two changes that both passed the check, the one
+ *    that comes second waits for the first, finds another hash and is refused (`INVALID_PASSWORD`, audited with the reason
+ *    `password_changed_meanwhile`) with nothing written and no session ended. It cannot undo the first;
+ * 6. after the commit, the same revocation once more: until then a login with the old password still read the old hash and could
+ *    open a session behind the revocation of step 5 (a login that finishes later re-reads the row and ends its own). The change is
+ *    committed, so a failure here is reported and the answer is still the change. `endedSessions` counts both rounds, the audit
+ *    row the first.
  *
  * The caller stays signed in on this device: `revokeOtherSessions` spares the login family its access hash names. An access hash
  * minted before `familyId` existed (qpanel-common 0.1.0, 90 minutes at most) cannot name one, so every session ends, the caller's
@@ -44,31 +51,33 @@ export async function changePassword(
   args: ChangePasswordArgs,
   context: RequestContext
 ): Promise<PasswordChange> {
-  const { db, redis, keys, passwords, client, session } = context
+  const { db, redis, keys, passwords, client, session, report } = context
   const email = readEmailClaim(session)
 
   await assertUnderRateLimit(redis, keys, RATE_LIMITS.passwordChange, ADMIN_ID)
 
   if (checkPassword(args.newPassword, email) !== null) throw new AppError('WEAK_PASSWORD')
 
-  await assertCurrentPassword(context, args.currentPassword, 'password_change_refused')
+  const verified = await assertCurrentPassword(context, args.currentPassword, 'password_change_refused')
 
   const passwordHash = await passwords.hash(args.newPassword)
   const familyId = session.claims['familyId']
+  const endOtherSessions = () =>
+    // Stryker disable next-line ConditionalExpression: qpanel-common's revokeOtherSessions with no family to spare is revokeAllSessions, so the branch only names the intent and no test can tell the two calls apart
+    familyId === undefined ? revokeAllSessions(redis, keys, ADMIN_ID) : revokeOtherSessions(redis, keys, ADMIN_ID, familyId)
 
-  return await db.transaction().execute(async (trx) => {
-    await trx
+  const endedBeforeCommit = await db.transaction().execute(async (trx) => {
+    const changed = await trx
       .updateTable('admin')
       .set({ passwordHash, passwordChangedAt: sql`now()` })
       .where('id', '=', Number(ADMIN_ID))
+      .where('passwordHash', '=', verified.passwordHash)
       .returning('id')
-      .executeTakeFirstOrThrow()
+      .executeTakeFirst()
 
-    const endedSessions =
-      // Stryker disable next-line ConditionalExpression: qpanel-common's revokeOtherSessions with no family to spare is revokeAllSessions, so the branch only names the intent and no test can tell the two calls apart
-      familyId === undefined
-        ? await revokeAllSessions(redis, keys, ADMIN_ID)
-        : await revokeOtherSessions(redis, keys, ADMIN_ID, familyId)
+    if (changed === undefined) return undefined
+
+    const endedSessions = await endOtherSessions()
 
     await writeAuditEvent(trx, {
       action: 'password_changed',
@@ -78,6 +87,18 @@ export async function changePassword(
       detail: { endedSessions }
     })
 
-    return { endedSessions, signedOut: familyId === undefined }
+    return endedSessions
   })
+
+  if (endedBeforeCommit === undefined) {
+    return await refuseCurrentPassword(context, 'password_change_refused', 'password_changed_meanwhile')
+  }
+
+  const endedAfterCommit = await endOtherSessions().catch((error: unknown) => {
+    report(error)
+
+    return 0
+  })
+
+  return { endedSessions: endedBeforeCommit + endedAfterCommit, signedOut: familyId === undefined }
 }

@@ -1,3 +1,5 @@
+import { setTimeout as sleep } from 'node:timers/promises'
+
 import type { Database } from '@thedoctorweb_agency/qpanel-common/db/schema'
 import type { Kysely } from 'kysely'
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest'
@@ -105,6 +107,39 @@ describe('Mutation.changePassword', () => {
       ['password_change_refused', { reason: 'wrong_password' }]
     ])
     expect((await post(there.authorization, userAgent, '{ me { email } }')).status).toBe(200)
+  })
+
+  it('lets one of two changes that both checked the old password through, and refuses the other', async () => {
+    const userAgent = uniqueUserAgent('change-password-twice')
+    const callers = [await service.login(), await service.login()]
+    const passwords = [NEW, 'Another-New-Passw0rd!']
+    const requests: Promise<Response>[] = []
+
+    // This transaction holds the row: both requests check the current password and hash their own before either can write.
+    await db.transaction().execute(async (holder) => {
+      await holder.selectFrom('admin').select('id').forUpdate().execute()
+
+      for (const [index, caller] of callers.entries()) {
+        requests.push(
+          post(caller.authorization, userAgent, CHANGE, { currentPassword: CURRENT, newPassword: passwords[index] as string })
+        )
+      }
+      await sleep(1000)
+    })
+
+    const answers = await Promise.all(
+      requests.map(async (request) => (await (await request).json()) as { errors?: { extensions: { code: string } }[] })
+    )
+    const winners = answers.flatMap((answer, index) => (answer.errors === undefined ? [index] : []))
+    const after = await db.selectFrom('admin').select('passwordHash').executeTakeFirstOrThrow()
+
+    expect(winners).toHaveLength(1)
+    expect(answers.flatMap((answer) => answer.errors?.map((error) => error.extensions.code) ?? [])).toEqual(['INVALID_PASSWORD'])
+    expect(await hasher.verify(passwords[winners[0] as number] as string, after.passwordHash)).toBe(true)
+    expect(
+      (await auditEventsFor(db, userAgent)).map((event) => event.action).sort((first, second) => first.localeCompare(second))
+    ).toEqual(['password_change_refused', 'password_changed'])
+    expect(service.reported).toEqual([])
   })
 
   it('refuses a weak new password without touching the row', async () => {

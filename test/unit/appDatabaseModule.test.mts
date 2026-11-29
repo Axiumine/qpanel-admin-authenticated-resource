@@ -461,13 +461,13 @@ describe('updateAppDatabaseUser', () => {
     })
   })
 
-  it('reads the user with its database and instance in one statement, inside the transaction', async () => {
+  it('reads the user with its database and instance in one statement, inside the transaction, locking the user', async () => {
     const app = await start()
 
     await updateUser(app, {})
 
     expect(app.fakeDb.queries[0]).toStrictEqual({
-      sql: 'select "qpanel"."app_database_user".*, "qpanel"."app_database"."name" as "database_name", "qpanel"."app_database"."id_db_instance" as "id_db_instance", "qpanel"."db_instance"."name" as "instance_name", "qpanel"."db_instance"."engine" as "engine" from "qpanel"."app_database_user" inner join "qpanel"."app_database" on "qpanel"."app_database"."id" = "qpanel"."app_database_user"."id_app_database" inner join "qpanel"."db_instance" on "qpanel"."db_instance"."id" = "qpanel"."app_database"."id_db_instance" where "qpanel"."app_database_user"."id" = $1',
+      sql: 'select "qpanel"."app_database_user".*, "qpanel"."app_database"."name" as "database_name", "qpanel"."app_database"."id_db_instance" as "id_db_instance", "qpanel"."db_instance"."name" as "instance_name", "qpanel"."db_instance"."engine" as "engine" from "qpanel"."app_database_user" inner join "qpanel"."app_database" on "qpanel"."app_database"."id" = "qpanel"."app_database_user"."id_app_database" inner join "qpanel"."db_instance" on "qpanel"."db_instance"."id" = "qpanel"."app_database"."id_db_instance" where "qpanel"."app_database_user"."id" = $1 for update of "app_database_user"',
       parameters: [USER]
     })
   })

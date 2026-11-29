@@ -1,3 +1,5 @@
+import { setTimeout as sleep } from 'node:timers/promises'
+
 import { ADMIN_ID, type Database } from '@thedoctorweb_agency/qpanel-common/db/schema'
 import type { Kysely } from 'kysely'
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest'
@@ -389,6 +391,29 @@ describe('updateDbAccount', () => {
     for (const input of [{ password: '' }, { username: null }, { roles: null }]) {
       expect(codesOf(await gql(service, authorization, UPDATE, { id: account.id, input }))).toStrictEqual(['BAD_USER_INPUT'])
     }
+  })
+})
+
+describe('two updates of one account at once', () => {
+  it('run one after the other: the second replaces the secret the first stored, and none is left with no account', async () => {
+    const account = await create(await instance('twice'))
+    const requests: ReturnType<typeof gql>[] = []
+
+    // This transaction holds the account's row, so both requests arrive before either can act on it.
+    await db.transaction().execute(async (holder) => {
+      await holder.selectFrom('dbAccount').select('id').where('id', '=', account.id).forUpdate().execute()
+
+      for (const password of [FAKE, OTHER_FAKE]) {
+        requests.push(gql(service, authorization, UPDATE, { id: account.id, input: { password } }))
+      }
+      await sleep(1000)
+    })
+
+    const answers = await Promise.all(requests)
+    const secretIds = answers.map((answer) => (answer.data?.['updateDbAccount'] as Account).secretId)
+
+    expect(secretIds[0]).toMatch(/^[0-9a-f-]{36}$/u)
+    expect(secretIds[1]).toBe(secretIds[0])
   })
 })
 
