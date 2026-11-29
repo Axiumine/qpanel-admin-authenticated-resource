@@ -102,6 +102,10 @@ alone has `statement_timeout = 0`; a hook that takes a lock is given `LOCK_HOOK_
 ⚠️ **The Qodana gate needs `QODANA_TOKEN` in this repo's env file** (see `env.example`). Without it `pre-commit` and `pre-push` block; `SKIP_QODANA=1` skips that gate
 only, and says so. Never read or print that file.
 
+⚠️ **A linked worktree needs no env file of its own** (parent ADR-029): when it has no `.env`, the hooks, `qodana.sh` and the tests
+read the one of this repo's main working tree (`.githooks/env-file.sh`, `test/support/borrowedEnv.mts`). Nothing is copied, and a
+file in the worktree wins. Running the service by hand is not covered: it reads only the files at and above the checkout.
+
 ⚠️ **`qpanel-common` reaches this repo only by being published.** Never `yarn link`, `file:` or `portal:`. A missing helper is implemented locally and marked
 `// TODO(common):` (today: `src/http/client.mts` and `src/audit/writeAuditEvent.mts`). The email and password rules (`auth/credentials`) and
 `RATE_LIMITS.passwordChange` are qpanel-common's since 0.3.0: change them there, never here.
