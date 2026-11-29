@@ -28,8 +28,9 @@ and every transaction is dropped. Uncaught errors belong to
 qpanel-common's `readAccessSession`; a raw `access:<uuid>` key, or a key built by hand, is a bug (semgrep rule `qpanel-no-hand-built-redis-key`). One command,
 one key: no `DEL a b`, no `MULTI`, no Lua (CROSSSLOT on the cluster).
 
-⚠️ **A resolver never touches the `admin` row for authentication.** The session is in Redis (`me` reads the email claim, not the row). The one reads and
-writes of `admin` are the account mutations': the current password's hash (`changePassword` and `requestEmailChange`) and the new one (`changePassword`).
+⚠️ **A resolver never touches the `admin` row for authentication.** The session is in Redis (`me` reads the email claim, not the row). The only reads and
+writes of `admin` are the account mutations': the hash, email and `password_changed_at` the current password is checked against (`changePassword`,
+`requestEmailChange`), and the new hash (`changePassword`, only while the row still holds the checked one).
 **Only `test/integration/account.test.mts` and `emailChange.test.mts` touch `admin`**, under the advisory lock `ADMIN_LOCK_KEY` of `test/support/db.mts` (the same key as qpanel-public-authorization's: the table is a singleton every suite
 shares), with the table emptied before and after. `audit_event` cannot be cleaned: a test finds its own rows by a `User-Agent` of its own.
 
