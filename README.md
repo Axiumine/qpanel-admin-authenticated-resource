@@ -503,6 +503,9 @@ with the `.mts` extension, `tsconfig.json` has `erasableSyntaxOnly`, and there i
 
 The gates are the same in `.githooks/` and in `.github/workflows/gates.yml`. Never lower a threshold or remove a gate.
 
+A documentation-only change (a root `*.md` or a `docs/**/*.md`, added or edited) skips the slow gates: `pre-push` and CI run semgrep,
+trivy and lint only (workspace ADR-032, `.githooks/docs-only.sh`). Anything else runs every gate.
+
 ### Tests
 
 - **Unit** (`test/unit/`): the real Koa and Apollo stack on an ephemeral port, called with `fetch`, over a fake Redis (`test/support/fakeRedis.mts`, logs every
@@ -566,8 +569,8 @@ Not in a transaction: the audit row is the only write, so there is nothing to ro
 
 ## CI
 
-`.github/workflows/gates.yml` runs on the owner's self-hosted runners only and runs every gate in full: semgrep, trivy, lint, types, `yarn test:cov`
-(unit and integration) and `yarn test:mutation`. Qodana stays local (it needs a token).
+`.github/workflows/gates.yml` runs on the owner's self-hosted runners only and runs every gate in full (documentation-only changes excepted, above): semgrep, trivy,
+lint, types, `yarn test:cov` (unit and integration) and `yarn test:mutation`. Qodana stays local (it needs a token).
 
 - **Redis**: a throwaway three-master Redis 8.10.3 cluster in Docker (`--network host`, ports derived from the run id), with the `qpanel_dev` ACL user
   created as qpanel-db-setup's `redis/bootstrap-acl.sh` does, and checked with `ACL DRYRUN` (prefix allowed, another key refused, `SCAN` refused).
