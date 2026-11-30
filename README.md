@@ -580,7 +580,7 @@ lint, types, `yarn test:cov` (unit and integration) and `yarn test:mutation`. Qo
 - **Redis**: a throwaway three-master Redis 8.10.3 cluster in Docker (`--network host`, ports derived from the run id), with the `qpanel_dev` ACL user
   created as qpanel-db-setup's `redis/bootstrap-acl.sh` does, and checked with `ACL DRYRUN` (prefix allowed, another key refused, `SCAN` refused).
 - **PostgreSQL**: a 18.7 `services:` container pinned by digest. The real schema is built from the private package
-  `@thedoctorweb_agency/qpanel-db-setup` (a devDependency, `^0.1.0`; the runner host's read-only token of the scope resolves it, as it does `qpanel-common`): its
+  `@thedoctorweb_agency/qpanel-db-setup` (a devDependency, `^0.3.0`; the runner host's read-only token of the scope resolves it, as it does `qpanel-common`): its
   `sql/bootstrap.sql -v env=test` runs through `docker exec` as the container's superuser with throwaway passwords, then `yarn qpanel-db-setup migrate up --test`
   applies every migration as `qpanel_test_migrator`. The tests connect as `qpanel_test_app`. There is no hand copy of a table or a role here, and the tests that
   write the `admin` row and `audit_event` run in CI exactly as on the workstation. A new migration reaches this job after a release of the package and a range
