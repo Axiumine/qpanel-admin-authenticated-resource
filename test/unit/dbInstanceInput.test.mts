@@ -34,7 +34,7 @@ describe('the topologies of each engine', () => {
   it('are the ones of the brief', () => {
     expect(TOPOLOGIES).toStrictEqual({
       mongodb: ['standalone', 'replica_set', 'sharded'],
-      redis: ['standalone', 'cluster', 'sentinel'],
+      redis: ['standalone', 'replica_set', 'cluster', 'sentinel'],
       postgres: ['standalone', 'replica_set', 'cluster'],
       mysql: ['standalone', 'replica_set', 'cluster']
     })
@@ -47,21 +47,29 @@ describe('assertCoherent', () => {
   const combinations = engines.flatMap((engine) => topologies.map((topology) => [engine, topology] as const))
 
   it.each(combinations)('%s with %s: the engine either has that topology or the instance is refused', (engine, topology) => {
-    const check = () => assertCoherent({ engine, topology, replicaSetName: null })
+    const check = () => assertCoherent({ engine, topology, replicaSetName: null, srvHost: null })
 
     if (TOPOLOGIES[engine].includes(topology)) expect(check).not.toThrow()
     else expect(check).toThrow(BAD_USER_INPUT)
   })
 
   it.each(combinations)(
-    '%s with %s: a replica set name goes with a MongoDB replica set and with nothing else',
+    '%s with %s: a replica set name goes with a MongoDB replica set or a Redis Sentinel setup and with nothing else',
     (engine, topology) => {
-      const check = () => assertCoherent({ engine, topology, replicaSetName: 'rs0' })
+      const check = () => assertCoherent({ engine, topology, replicaSetName: 'rs0', srvHost: null })
+      const named = (engine === 'mongodb' && topology === 'replica_set') || (engine === 'redis' && topology === 'sentinel')
 
-      if (engine === 'mongodb' && topology === 'replica_set') expect(check).not.toThrow()
+      if (named) expect(check).not.toThrow()
       else expect(check).toThrow(BAD_USER_INPUT)
     }
   )
+
+  it.each(combinations)('%s with %s: an SRV host goes with MongoDB and with no other engine', (engine, topology) => {
+    const check = () => assertCoherent({ engine, topology, replicaSetName: null, srvHost: 'cluster0.example.test' })
+
+    if (engine === 'mongodb' && TOPOLOGIES.mongodb.includes(topology)) expect(check).not.toThrow()
+    else expect(check).toThrow(BAD_USER_INPUT)
+  })
 })
 
 describe('readDbInstanceName', () => {
@@ -295,6 +303,22 @@ describe('readDbInstanceCreate', () => {
     })
   })
 
+  it('takes the master name of a Redis Sentinel setup, and a Redis replica set without a name', () => {
+    expect(
+      readDbInstanceCreate({ ...MINIMAL, engine: 'redis', topology: 'sentinel', replicaSetName: ' mymaster ' }).values
+        .replicaSetName
+    ).toBe('mymaster')
+    expect(readDbInstanceCreate({ ...MINIMAL, engine: 'redis', topology: 'replica_set' }).values.topology).toBe('replica_set')
+  })
+
+  it.each(['postgres', 'mysql', 'redis'] as const)(
+    'takes a null or blank SRV host on a %s instance, which has none',
+    (engine) => {
+      expect(readDbInstanceCreate({ ...MINIMAL, engine, srvHost: null }).values.srvHost).toBeNull()
+      expect(readDbInstanceCreate({ ...MINIMAL, engine, srvHost: '  ' }).values.srvHost).toBeNull()
+    }
+  )
+
   it('clears an optional field with null or a blank text', () => {
     expect(readDbInstanceCreate({ ...MINIMAL, version: null, srvHost: ' ', notes: '' }).values).toStrictEqual({
       engine: 'postgres',
@@ -313,12 +337,16 @@ describe('readDbInstanceCreate', () => {
     ['no environment', { environments: [] }],
     ['an environment named twice', { environments: ['staging', 'staging'] }],
     ['a replica set name on a PostgreSQL instance', { replicaSetName: 'rs0' }],
+    ['a replica set name on a Redis replica set', { engine: 'redis', topology: 'replica_set', replicaSetName: 'mymaster' }],
+    ['an SRV host on a PostgreSQL instance', { srvHost: 'cluster0.example.test' }],
+    ['an SRV host on a MySQL instance', { engine: 'mysql', srvHost: 'cluster0.example.test' }],
+    ['an SRV host on a Redis instance', { engine: 'redis', srvHost: 'cluster0.example.test' }],
     ['a null tls', { tls: null }],
     ['null params', { params: null }],
     ['params that are nested', { params: { a: { b: 1 } } }],
     ['no node', { nodes: [] }],
     ['a bad node', { nodes: [{ ...NODE, port: 0 }] }],
-    ['a srv host with a scheme', { srvHost: 'mongodb+srv://x' }],
+    ['a srv host with a scheme', { engine: 'mongodb', srvHost: 'mongodb+srv://x' }],
     ['a version over 50 characters', { version: 'v'.repeat(51) }],
     ['a replica set name over 100 characters', { engine: 'mongodb', topology: 'replica_set', replicaSetName: 'r'.repeat(101) }],
     ['notes over 10000 characters', { notes: 'n'.repeat(10_001) }]
@@ -327,8 +355,10 @@ describe('readDbInstanceCreate', () => {
   })
 
   it('caps the SRV host at 253 characters before the host is read', () => {
-    expect(readDbInstanceCreate({ ...MINIMAL, srvHost: HOST_253 }).values.srvHost).toBe(HOST_253)
-    expect(() => readDbInstanceCreate({ ...MINIMAL, srvHost: `${HOST_253}.` })).toThrow(BAD_USER_INPUT)
+    const mongo = { ...MINIMAL, engine: 'mongodb' } as const
+
+    expect(readDbInstanceCreate({ ...mongo, srvHost: HOST_253 }).values.srvHost).toBe(HOST_253)
+    expect(() => readDbInstanceCreate({ ...mongo, srvHost: `${HOST_253}.` })).toThrow(BAD_USER_INPUT)
   })
 
   it('takes a version of 50 characters, a replica set name of 100 and notes of 10000', () => {

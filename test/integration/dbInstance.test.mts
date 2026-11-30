@@ -280,7 +280,7 @@ describe('createDbInstance, dbInstance', () => {
   it('accepts every topology of every engine, and refuses the others, storing nothing', async () => {
     const allowed = {
       MONGODB: ['STANDALONE', 'REPLICA_SET', 'SHARDED'],
-      REDIS: ['STANDALONE', 'CLUSTER', 'SENTINEL'],
+      REDIS: ['STANDALONE', 'REPLICA_SET', 'CLUSTER', 'SENTINEL'],
       POSTGRES: ['STANDALONE', 'REPLICA_SET', 'CLUSTER'],
       MYSQL: ['STANDALONE', 'REPLICA_SET', 'CLUSTER']
     }
@@ -305,13 +305,29 @@ describe('createDbInstance, dbInstance', () => {
       }
     }
 
-    expect((await names({})).total).toBe(12)
+    expect((await names({})).total).toBe(13)
   })
 
-  it('takes a replica set name on a MongoDB replica set and on nothing else', async () => {
+  it('takes a replica set name on a MongoDB replica set or a Redis Sentinel setup and on nothing else', async () => {
     const mongo = { engine: 'MONGODB', topology: 'REPLICA_SET', replicaSetName: 'rs0' }
+    const sentinel = { engine: 'REDIS', topology: 'SENTINEL', replicaSetName: 'mymaster' }
 
     expect((await create('rs-ok', mongo)).id).toBeDefined()
+    expect(await create('sentinel-ok', sentinel)).toMatchObject({ topology: 'SENTINEL', replicaSetName: 'mymaster' })
+    expect(
+      codesOf(
+        await gql(service, authorization, CREATE, {
+          input: {
+            engine: 'REDIS',
+            name: `${PREFIX}rs3`,
+            topology: 'REPLICA_SET',
+            environments: ['TESTING'],
+            replicaSetName: 'mymaster',
+            nodes: [node(datacenters.home, 'a')]
+          }
+        })
+      )
+    ).toEqual(['BAD_USER_INPUT'])
     expect(
       codesOf(
         await gql(service, authorization, CREATE, {
@@ -402,7 +418,10 @@ describe('createDbInstance, dbInstance', () => {
       { params: { a: '\u0000' } },
       { params: { a: 'x'.repeat(5000) } },
       { tls: null },
-      { srvHost: 'mongodb+srv://x' }
+      { engine: 'MONGODB', srvHost: 'mongodb+srv://x' },
+      { srvHost: 's.example.test' },
+      { engine: 'MYSQL', srvHost: 's.example.test' },
+      { engine: 'REDIS', srvHost: 's.example.test' }
     ]
 
     for (const change of attempts) {
@@ -458,12 +477,12 @@ describe('updateDbInstance', () => {
   })
 
   it('sets every column: the version, the topology, the TLS flag, the SRV host, the params (replaced, not merged) and the notes', async () => {
-    const { id } = await create('every', { params: { a: 1, b: 2 } })
+    const { id } = await create('every', { engine: 'MONGODB', params: { a: 1, b: 2 } })
     const answer = await gql(service, authorization, UPDATE, {
       id,
       input: {
         version: ' 18 ',
-        topology: 'CLUSTER',
+        topology: 'SHARDED',
         tls: true,
         srvHost: 'S.example.test',
         params: { c: 3 },
@@ -474,7 +493,7 @@ describe('updateDbInstance', () => {
 
     expect(answer.data?.['updateDbInstance']).toMatchObject({
       version: '18',
-      topology: 'CLUSTER',
+      topology: 'SHARDED',
       tls: true,
       srvHost: 's.example.test',
       params: { c: 3 },
@@ -512,6 +531,7 @@ describe('updateDbInstance', () => {
 
   it('clears the version, the SRV host and the notes with null or a blank text, and params with an empty object', async () => {
     const { id } = await create('clear', {
+      engine: 'MONGODB',
       version: '1',
       srvHost: 's.example.test',
       notes: 'n',
@@ -611,6 +631,29 @@ describe('updateDbInstance', () => {
     })
 
     expect(back.data?.['updateDbInstance']).toMatchObject({ topology: 'REPLICA_SET', replicaSetName: 'rs1' })
+  })
+
+  it('takes an SRV host on MongoDB alone, and one that another engine still has stored must be cleared', async () => {
+    const ids = await seed([{ name: 'old-srv', engine: 'redis', srvHost: 's.example.test' }])
+    const id = ids.get('old-srv') as string
+    const plain = await create('no-srv')
+
+    for (const input of [{ notes: 'x' }, { srvHost: 't.example.test' }]) {
+      expect(codesOf(await gql(service, authorization, UPDATE, { id, input })), JSON.stringify(input)).toEqual([
+        'BAD_USER_INPUT'
+      ])
+    }
+
+    expect(codesOf(await gql(service, authorization, UPDATE, { id: plain.id, input: { srvHost: 's.example.test' } }))).toEqual([
+      'BAD_USER_INPUT'
+    ])
+    expect(await gql(service, authorization, GET, { id })).toMatchObject({
+      data: { dbInstance: { srvHost: 's.example.test', notes: null } }
+    })
+
+    const cleared = await gql(service, authorization, UPDATE, { id, input: { srvHost: null, notes: 'x' } })
+
+    expect(cleared.data?.['updateDbInstance']).toMatchObject({ srvHost: null, notes: 'x' })
   })
 
   it('is all or nothing: a name that is taken leaves the old nodes and the old columns as they were', async () => {

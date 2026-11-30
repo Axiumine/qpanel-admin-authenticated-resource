@@ -44,7 +44,7 @@ export const typeDefs = /* GraphQL */ `
     topology: DbTopology!
 
     """
-    MongoDB replica sets only.
+    MongoDB replica sets (the set's name) and Redis Sentinel setups (the master's name) only.
     """
     replicaSetName: String
 
@@ -55,7 +55,7 @@ export const typeDefs = /* GraphQL */ `
     tls: Boolean!
 
     """
-    The SRV record host of a mongodb+srv connection.
+    The SRV record host of a mongodb+srv connection. MongoDB only.
     """
     srvHost: String
 
@@ -116,12 +116,13 @@ export const typeDefs = /* GraphQL */ `
   }
 
   """
-  A new instance. The topology must be one the engine has (MONGODB: STANDALONE, REPLICA_SET, SHARDED; REDIS: STANDALONE, CLUSTER,
-  SENTINEL; POSTGRES and MYSQL: STANDALONE, REPLICA_SET, CLUSTER). replicaSetName goes with a MONGODB REPLICA_SET and with nothing
-  else. nodes has 1 to 50 entries. params is a flat object: keys a letter followed by up to 63 letters, digits or underscores,
-  values strings, numbers or booleans, 4096 bytes of JSON at most. environments has at least one entry and names none twice; any
-  order is taken and the enum's order is stored. A field left out takes the column's default: tls false, params {}. tls and params
-  take no null.
+  A new instance. The topology must be one the engine has (MONGODB: STANDALONE, REPLICA_SET, SHARDED; REDIS: STANDALONE,
+  REPLICA_SET, CLUSTER, SENTINEL; POSTGRES and MYSQL: STANDALONE, REPLICA_SET, CLUSTER). replicaSetName goes with a MONGODB
+  REPLICA_SET (the set's name) or a REDIS SENTINEL (the master's name) and with nothing else. srvHost goes with MONGODB and with
+  no other engine. nodes has 1 to 50 entries. params is a flat object: keys a letter followed by up to 63 letters, digits or
+  underscores, values strings, numbers or booleans, 4096 bytes of JSON at most. environments has at least one entry and names none
+  twice; any order is taken and the enum's order is stored. A field left out takes the column's default: tls false, params {}. tls
+  and params take no null.
   """
   input DbInstanceInput {
     engine: DbEngine!
@@ -138,14 +139,14 @@ export const typeDefs = /* GraphQL */ `
     topology: DbTopology!
 
     """
-    Up to 100 characters.
+    Up to 100 characters. MONGODB REPLICA_SET and REDIS SENTINEL only.
     """
     replicaSetName: String
     environments: [Environment!]!
     tls: Boolean
 
     """
-    A host name or an IP literal.
+    A host name or an IP literal. MONGODB only.
     """
     srvHost: String
     params: JSONObject
@@ -161,8 +162,9 @@ export const typeDefs = /* GraphQL */ `
   What updateDbInstance changes. The engine is not here: an instance keeps its engine. A field that is absent stays as it is;
   version, replicaSetName, srvHost and notes accept null to clear the value. environments, when present, replaces the whole list
   (at least one entry, none twice; null and an empty list are refused). nodes, when present, replaces the whole list (1 to 50
-  entries). The topology and the replica set name are checked as they would be after the update: moving a MongoDB replica set to
-  another topology needs replicaSetName: null in the same call.
+  entries). The topology, the replica set name and the SRV host are checked as they would be after the update: moving a MongoDB
+  replica set or a Redis Sentinel setup to another topology needs replicaSetName: null in the same call, and an instance of
+  another engine than MongoDB that has an SRV host stored needs srvHost: null.
   """
   input DbInstanceUpdateInput {
     name: String

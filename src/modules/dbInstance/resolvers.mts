@@ -203,8 +203,9 @@ export async function createDbInstance(
 
 /**
  * `Mutation.updateDbInstance`: sets what the input names, in one transaction. The rules that join several fields (the topology the
- * engine has, the replica set name that only a MongoDB replica set carries) are applied to the instance as it would be after the
- * update. `nodes`, when named, replaces the whole list. `updated_at` is always set (see `updateRegistrar`).
+ * engine has, the replica set name that only a MongoDB replica set or a Redis Sentinel setup carries, the SRV host that only
+ * MongoDB has) are applied to the instance as it would be after the update. `nodes`, when named, replaces the whole list.
+ * `updated_at` is always set (see `updateRegistrar`).
  */
 export async function updateDbInstance(
   _parent: unknown,
@@ -216,13 +217,18 @@ export async function updateDbInstance(
 
   await db.transaction().execute(async (trx) => {
     const current = orNotFound(
-      await trx.selectFrom('dbInstance').select(['engine', 'topology', 'replicaSetName']).where('id', '=', id).executeTakeFirst()
+      await trx
+        .selectFrom('dbInstance')
+        .select(['engine', 'topology', 'replicaSetName', 'srvHost'])
+        .where('id', '=', id)
+        .executeTakeFirst()
     )
 
     assertCoherent({
       engine: current.engine,
       topology: values.topology ?? current.topology,
-      replicaSetName: values.replicaSetName === undefined ? current.replicaSetName : values.replicaSetName
+      replicaSetName: values.replicaSetName === undefined ? current.replicaSetName : values.replicaSetName,
+      srvHost: values.srvHost === undefined ? current.srvHost : values.srvHost
     })
 
     if (nodes !== undefined) {

@@ -277,9 +277,10 @@ An instance is the row (`engine`, `name` unique, `version`, `topology`, `replica
 answered with `datacenterName` joined in and in the order the admin wrote them (`position`, the index in the list).
 
 - **The engine does not change.** `DbInstanceUpdateInput` has no `engine`: an instance keeps it, because its accounts (a MongoDB `authDatabase`, a MySQL `hostPattern`) and its topology depend on it. A wrong engine is a delete and a create.
-- **Engine and topology must make sense** (`TOPOLOGIES` in `src/modules/dbInstance/input.mts`): MongoDB `STANDALONE`, `REPLICA_SET`, `SHARDED`; Redis `STANDALONE`, `CLUSTER`, `SENTINEL`; PostgreSQL and MySQL `STANDALONE`,
-  `REPLICA_SET`, `CLUSTER`. `replicaSetName` goes with a MongoDB `REPLICA_SET` and with nothing else. Both rules are `BAD_USER_INPUT`, and on an update they are checked against the instance **as it would be after the
-  update** (the stored engine, the new or the stored topology, the new or the stored replica set name): moving a MongoDB replica set to another topology takes `replicaSetName: null` in the same call.
+- **Engine and topology must make sense** (`TOPOLOGIES` in `src/modules/dbInstance/input.mts`): MongoDB `STANDALONE`, `REPLICA_SET`, `SHARDED`; Redis `STANDALONE`, `REPLICA_SET`, `CLUSTER`, `SENTINEL`; PostgreSQL and MySQL
+  `STANDALONE`, `REPLICA_SET`, `CLUSTER`. `replicaSetName` goes with a MongoDB `REPLICA_SET` (the set's name) or a Redis `SENTINEL` (the master's name) and with nothing else; `srvHost` goes with MongoDB and with no other
+  engine. All three rules are `BAD_USER_INPUT`, and on an update they are checked against the instance **as it would be after the update** (the stored engine, and the new or the stored topology, replica set name and SRV
+  host): moving a MongoDB replica set or a Redis Sentinel setup to another topology takes `replicaSetName: null` in the same call, and an instance of another engine that still has an SRV host stored takes `srvHost: null`.
 - **An instance serves one or more environments** (parent ADR-033). `environments` has at least one of `DEVELOPMENT`, `TESTING`, `STAGING`, `PRODUCTION` and names none twice: an empty list or a repeated name is `BAD_USER_INPUT`
   (`readEnvironments`). Any order is taken; the enum's order is stored and answered. A create requires it; on an update an absent `environments` leaves the list alone, a present one **replaces** it, and `null` is `BAD_USER_INPUT`.
   An instance used by every environment names all four: there is no "no environment".

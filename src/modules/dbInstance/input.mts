@@ -25,10 +25,16 @@ const PARAM_KEY = /^[A-Za-z][A-Za-z0-9_]{0,63}$/u
 /** The topologies each engine has. Anything else is `BAD_USER_INPUT`. */
 export const TOPOLOGIES: Readonly<Record<DbEngine, readonly DbTopology[]>> = {
   mongodb: ['standalone', 'replica_set', 'sharded'],
-  redis: ['standalone', 'cluster', 'sentinel'],
+  redis: ['standalone', 'replica_set', 'cluster', 'sentinel'],
   postgres: ['standalone', 'replica_set', 'cluster'],
   mysql: ['standalone', 'replica_set', 'cluster']
 }
+
+/**
+ * The one topology of an engine that carries a `replicaSetName`: a MongoDB replica set (the set's name) and a Redis Sentinel
+ * setup (the name of the master it watches). An engine that is not here has none.
+ */
+const NAMED_TOPOLOGY: Readonly<Partial<Record<DbEngine, DbTopology>>> = { mongodb: 'replica_set', redis: 'sentinel' }
 
 /** One server of an instance as an operation receives it. */
 export interface DbNodeInput {
@@ -95,21 +101,24 @@ export interface DbInstanceWrite<Values extends DbInstanceValues, Nodes = DbNode
   readonly nodes: Nodes
 }
 
-/** What the rules of an instance read: the three fields that depend on each other. */
+/** What the rules of an instance read: the fields that depend on each other. */
 export interface DbInstanceShape {
   readonly engine: DbEngine
   readonly topology: DbTopology
   readonly replicaSetName: string | null
+  readonly srvHost: string | null
 }
 
 /**
- * `BAD_USER_INPUT` unless the topology is one the engine has, and unless a replica set name goes with a MongoDB replica set and
- * with nothing else.
+ * `BAD_USER_INPUT` unless the topology is one the engine has, a replica set name goes with a MongoDB replica set or a Redis
+ * Sentinel setup and with nothing else, and an SRV host goes with MongoDB and with no other engine.
  */
-export function assertCoherent({ engine, topology, replicaSetName }: DbInstanceShape): void {
+export function assertCoherent({ engine, topology, replicaSetName, srvHost }: DbInstanceShape): void {
   if (!TOPOLOGIES[engine].includes(topology)) throw new AppError('BAD_USER_INPUT')
 
-  if (replicaSetName !== null && !(engine === 'mongodb' && topology === 'replica_set')) throw new AppError('BAD_USER_INPUT')
+  if (replicaSetName !== null && NAMED_TOPOLOGY[engine] !== topology) throw new AppError('BAD_USER_INPUT')
+
+  if (srvHost !== null && engine !== 'mongodb') throw new AppError('BAD_USER_INPUT')
 }
 
 /** The name, trimmed, 1 to 100 characters. A `null` (an update that names the field and gives no value) is as blank as `''`. */
@@ -213,7 +222,10 @@ function readDbInstanceFields(input: DbInstanceFieldsInput): DbInstanceValues {
   return values
 }
 
-/** The instance to insert and its nodes. The engine, the topology and the replica set name must go together (`assertCoherent`). */
+/**
+ * The instance to insert and its nodes. The engine, the topology, the replica set name and the SRV host must go together
+ * (`assertCoherent`).
+ */
 export function readDbInstanceCreate(
   input: DbInstanceCreateInput
 ): DbInstanceWrite<
@@ -228,7 +240,12 @@ export function readDbInstanceCreate(
     environments: readEnvironments(input.environments)
   }
 
-  assertCoherent({ engine: values.engine, topology: values.topology, replicaSetName: values.replicaSetName ?? null })
+  assertCoherent({
+    engine: values.engine,
+    topology: values.topology,
+    replicaSetName: values.replicaSetName ?? null,
+    srvHost: values.srvHost ?? null
+  })
 
   return { values, nodes: readNodes(input.nodes) }
 }

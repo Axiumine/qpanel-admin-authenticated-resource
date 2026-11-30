@@ -67,7 +67,7 @@ function answering(...entries: [RegExp, Record<string, unknown>[]][]): (sql: str
 }
 
 const DATACENTERS = /^select "id" from "qpanel"."datacenter" where "id" in /u
-const CURRENT = /^select "engine", "topology", "replica_set_name" from "qpanel"."db_instance" where "id" = \$1$/u
+const CURRENT = /^select "engine", "topology", "replica_set_name", "srv_host" from "qpanel"."db_instance" where "id" = \$1$/u
 const INSERT_INSTANCE = /^insert into "qpanel"."db_instance" /u
 const INSTANCE = /^select \* from "qpanel"."db_instance" where "id" = \$1$/u
 const NODES = /^select "qpanel"."db_instance_node".\*, /u
@@ -121,7 +121,7 @@ const MONGO = { engine: 'MONGODB', name: 'mongo-main', topology: 'REPLICA_SET', 
 /** What the statements of a create or an update that finds everything answer. */
 const WORKING = answering(
   [DATACENTERS, [{ id: DC }]],
-  [CURRENT, [{ engine: 'mongodb', topology: 'replica_set', replica_set_name: 'rs0' }]],
+  [CURRENT, [{ engine: 'mongodb', topology: 'replica_set', replica_set_name: 'rs0', srv_host: null }]],
   [INSERT_INSTANCE, [{ id: ID }]],
   [INSTANCE, [instanceRow()]],
   [NODES, [nodeRow(SECOND, ID, 'a.example.test', 0)]],
@@ -466,7 +466,9 @@ describe('createDbInstance over a fake PostgreSQL', () => {
     const app = await start()
     const refusals: [string, Record<string, unknown>][] = [
       ['a blank name', { name: '  ' }],
-      ['a topology the engine does not have', { engine: 'REDIS', topology: 'REPLICA_SET' }],
+      ['a topology the engine does not have', { engine: 'REDIS', topology: 'SHARDED' }],
+      ['a replica set name on a Redis replica set', { engine: 'REDIS', replicaSetName: 'mymaster' }],
+      ['an SRV host on an engine that is not MongoDB', { engine: 'POSTGRES', srvHost: 's.example.test' }],
       ['no environment', { environments: [] }],
       ['an environment named twice', { environments: ['STAGING', 'STAGING'] }],
       ['a replica set name on a standalone instance', { topology: 'STANDALONE', replicaSetName: 'rs0' }],
@@ -549,7 +551,10 @@ describe('updateDbInstance over a fake PostgreSQL', () => {
 
     expect(response.json()).toEqual({ data: { updateDbInstance: EXPECTED } })
     expect(app.fakeDb.queries).toEqual([
-      { sql: 'select "engine", "topology", "replica_set_name" from "qpanel"."db_instance" where "id" = $1', parameters: [ID] },
+      {
+        sql: 'select "engine", "topology", "replica_set_name", "srv_host" from "qpanel"."db_instance" where "id" = $1',
+        parameters: [ID]
+      },
       {
         sql: 'update "qpanel"."db_instance" set "version" = $1, "tls" = $2, "srv_host" = $3, "params" = $4, "notes" = $5, "name" = $6, "environments" = $7, "updated_at" = now() where "id" = $8',
         parameters: [null, false, 's.example.test', '{"a":1}', 'n', 'renamed', ['development', 'production'], ID]
@@ -589,7 +594,10 @@ describe('updateDbInstance over a fake PostgreSQL', () => {
     })
 
     expect(app.fakeDb.queries.slice(0, 5)).toEqual([
-      { sql: 'select "engine", "topology", "replica_set_name" from "qpanel"."db_instance" where "id" = $1', parameters: [ID] },
+      {
+        sql: 'select "engine", "topology", "replica_set_name", "srv_host" from "qpanel"."db_instance" where "id" = $1',
+        parameters: [ID]
+      },
       { sql: 'select "id" from "qpanel"."datacenter" where "id" in ($1)', parameters: [DC] },
       { sql: 'delete from "qpanel"."db_instance_node" where "id_db_instance" = $1', parameters: [ID] },
       {
@@ -602,7 +610,9 @@ describe('updateDbInstance over a fake PostgreSQL', () => {
 
   it('refuses a datacenter that does not exist, keeps the old nodes and rolls back', async () => {
     const app = await start({
-      db: { rows: answering([CURRENT, [{ engine: 'mongodb', topology: 'replica_set', replica_set_name: null }]]) }
+      db: {
+        rows: answering([CURRENT, [{ engine: 'mongodb', topology: 'replica_set', replica_set_name: null, srv_host: null }]])
+      }
     })
     const response = await app.post({ query: UPDATE, variables: { id: ID, input: { nodes: [NODE] } } })
 
@@ -656,8 +666,11 @@ describe('updateDbInstance over a fake PostgreSQL', () => {
   })
 
   describe('the rules that join several fields are applied to the instance as it would be after the update', () => {
-    const current = (engine: string, topology: string, replicaSetName: string | null) =>
-      answering([CURRENT, [{ engine, topology, replica_set_name: replicaSetName }]], [INSTANCE, [instanceRow()]])
+    const current = (engine: string, topology: string, replicaSetName: string | null, srvHost: string | null = null) =>
+      answering(
+        [CURRENT, [{ engine, topology, replica_set_name: replicaSetName, srv_host: srvHost }]],
+        [INSTANCE, [instanceRow()]]
+      )
 
     async function updateWith(
       row: ReturnType<typeof current>,
@@ -686,16 +699,32 @@ describe('updateDbInstance over a fake PostgreSQL', () => {
         null,
         { topology: 'REPLICA_SET', replicaSetName: 'rs0' }
       ],
-      ['an update that leaves a coherent instance alone', 'mongodb', 'replica_set', 'rs0', { notes: 'x' }]
-    ])('accepts %s', async (_label, engine, topology, replicaSetName, input) => {
-      const { app, response } = await updateWith(current(engine, topology, replicaSetName), input)
+      ['an update that leaves a coherent instance alone', 'mongodb', 'replica_set', 'rs0', { notes: 'x' }],
+      ['a Redis replica set', 'redis', 'standalone', null, { topology: 'REPLICA_SET' }],
+      ['a master name on a Redis Sentinel setup', 'redis', 'sentinel', null, { replicaSetName: 'mymaster' }],
+      ['an SRV host on a MongoDB instance', 'mongodb', 'sharded', null, { srvHost: 's.example.test' }],
+      ['a stored SRV host that a MongoDB instance keeps', 'mongodb', 'sharded', null, { notes: 'x' }, 's.example.test'],
+      ['a null SRV host on another engine', 'postgres', 'standalone', null, { srvHost: null }],
+      [
+        'a stored SRV host on another engine cleared in the same call',
+        'postgres',
+        'standalone',
+        null,
+        { srvHost: null },
+        's.example.test'
+      ]
+    ] as [string, string, string, string | null, Record<string, unknown>, string?][])(
+      'accepts %s',
+      async (_label, engine, topology, replicaSetName, input, srvHost) => {
+        const { app, response } = await updateWith(current(engine, topology, replicaSetName, srvHost), input)
 
-      expect(response.json()).not.toHaveProperty('errors')
-      expect(steps(app)).toContain('update db_instance')
-    })
+        expect(response.json()).not.toHaveProperty('errors')
+        expect(steps(app)).toContain('update db_instance')
+      }
+    )
 
     it.each([
-      ['a topology the stored engine does not have', 'redis', 'standalone', null, { topology: 'REPLICA_SET' }],
+      ['a topology the stored engine does not have', 'redis', 'standalone', null, { topology: 'SHARDED' }],
       [
         'a topology the stored engine does not have, on a MongoDB instance',
         'mongodb',
@@ -724,14 +753,26 @@ describe('updateDbInstance over a fake PostgreSQL', () => {
         'replica_set',
         'rs0',
         { topology: 'STANDALONE', notes: 'x' }
-      ]
-    ])('refuses %s', async (_label, engine, topology, replicaSetName, input) => {
-      const { app, response } = await updateWith(current(engine, topology, replicaSetName), input)
+      ],
+      [
+        'a Sentinel setup that becomes a Redis replica set and keeps its master name',
+        'redis',
+        'sentinel',
+        'mymaster',
+        { topology: 'REPLICA_SET' }
+      ],
+      ['an SRV host on another engine', 'redis', 'standalone', null, { srvHost: 's.example.test' }],
+      ['a stored SRV host on another engine that the call leaves', 'mysql', 'standalone', null, { notes: 'x' }, 's.example.test']
+    ] as [string, string, string, string | null, Record<string, unknown>, string?][])(
+      'refuses %s',
+      async (_label, engine, topology, replicaSetName, input, srvHost) => {
+        const { app, response } = await updateWith(current(engine, topology, replicaSetName, srvHost), input)
 
-      expect(response.json()).toMatchObject({ errors: [{ extensions: { code: 'BAD_USER_INPUT' } }] })
-      expect(steps(app)).toEqual(['select db_instance'])
-      expect(app.fakeDb.transactions).toEqual(['begin', 'rollback'])
-    })
+        expect(response.json()).toMatchObject({ errors: [{ extensions: { code: 'BAD_USER_INPUT' } }] })
+        expect(steps(app)).toEqual(['select db_instance'])
+        expect(app.fakeDb.transactions).toEqual(['begin', 'rollback'])
+      }
+    )
   })
 
   it.each([
