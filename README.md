@@ -273,22 +273,25 @@ name, the provider and the region; the sort fields are `NAME`, `CREATED_AT`, `UP
 (`db_instance_node.id_datacenter` is `ON DELETE RESTRICT`).
 
 **Database instances.** `dbInstances(search, sort, limit, offset, engine, environment, idDatacenter)`, `dbInstance(id)`, `createDbInstance(input)`, `updateDbInstance(id, input)`, `deleteDbInstance(id)`.
-An instance is the row (`engine`, `name` unique, `version`, `topology`, `replicaSetName`, `environment`, `tls`, `srvHost`, `params`, `notes`) and its **nodes**: `nodes: [{ idDatacenter, host, port, nodeRole }]`,
+An instance is the row (`engine`, `name` unique, `version`, `topology`, `replicaSetName`, `environments`, `tls`, `srvHost`, `params`, `notes`) and its **nodes**: `nodes: [{ idDatacenter, host, port, nodeRole }]`,
 answered with `datacenterName` joined in and in the order the admin wrote them (`position`, the index in the list).
 
 - **The engine does not change.** `DbInstanceUpdateInput` has no `engine`: an instance keeps it, because its accounts (a MongoDB `authDatabase`, a MySQL `hostPattern`) and its topology depend on it. A wrong engine is a delete and a create.
 - **Engine and topology must make sense** (`TOPOLOGIES` in `src/modules/dbInstance/input.mts`): MongoDB `STANDALONE`, `REPLICA_SET`, `SHARDED`; Redis `STANDALONE`, `CLUSTER`, `SENTINEL`; PostgreSQL and MySQL `STANDALONE`,
   `REPLICA_SET`, `CLUSTER`. `replicaSetName` goes with a MongoDB `REPLICA_SET` and with nothing else. Both rules are `BAD_USER_INPUT`, and on an update they are checked against the instance **as it would be after the
   update** (the stored engine, the new or the stored topology, the new or the stored replica set name): moving a MongoDB replica set to another topology takes `replicaSetName: null` in the same call.
+- **An instance serves one or more environments** (parent ADR-033). `environments` has at least one of `DEVELOPMENT`, `TESTING`, `STAGING`, `PRODUCTION` and names none twice: an empty list or a repeated name is `BAD_USER_INPUT`
+  (`readEnvironments`). Any order is taken; the enum's order is stored and answered. A create requires it; on an update an absent `environments` leaves the list alone, a present one **replaces** it, and `null` is `BAD_USER_INPUT`.
+  An instance used by every environment names all four: there is no "no environment".
 - **Nodes** are 1 to 50. `host` is a host name (one or more labels, so `db1` and `postgres.gio.lan` are hosts) or an IP literal, lower-cased, up to 253 characters, with no scheme, port, path, user, bracket or zone id
   (`normalizeHost`, `src/input/dns.mts`); `port` 1 to 65535; `nodeRole` free text up to 100. Every `idDatacenter` must name a datacenter (`BAD_USER_INPUT`: it is a reference inside an input). On create **and update** the
   list **replaces** the old one in the same transaction (the old rows are deleted, the new ones inserted, so their ids change); on an update an absent `nodes` leaves the list alone, and an empty or `null` one is `BAD_USER_INPUT`.
   A failure anywhere (a taken name, a datacenter that is not there) rolls the whole update back, nodes included.
 - **`params`** is the `JSONObject` scalar (a JSON object, as it comes in a variable or a literal and as it is answered). The module accepts a **flat** object only: keys `^[A-Za-z][A-Za-z0-9_]{0,63}$`, values strings, finite
   numbers or booleans, at most 4096 bytes as JSON text; a string with a NUL or a lone surrogate is refused (`jsonb` would). `params` is stored and answered as it is: never put a password or a key in it, those are the management accounts' and are encrypted. `null`, an array or a nested value is `BAD_USER_INPUT`. An update **replaces** the object (`{}` clears it).
-  `tls` and `params` take no `null`; `version` (50), `replicaSetName` (100), `environment`, `srvHost` (a host) and `notes` clear with `null` or a blank text. `environment: null` means the instance is shared by every environment.
-- **Lists** search the name, the version, the replica set name, the SRV host and the **host of any node**. `engine` and `environment` keep exactly that value (a shared instance has no environment, so an `environment` filter
-  does not match it), `idDatacenter` keeps the instances with a node in that datacenter; all of them narrow the page and the total. Sort fields `NAME`, `CREATED_AT`, `UPDATED_AT` (default `NAME ASC`). Each page reads its nodes
+  `tls` and `params` take no `null`; `version` (50), `replicaSetName` (100), `srvHost` (a host) and `notes` clear with `null` or a blank text.
+- **Lists** search the name, the version, the replica set name, the SRV host and the **host of any node**. `engine` keeps exactly that engine, `environment` every instance that **serves** that environment, alone or among
+  others, and `idDatacenter` the instances with a node in that datacenter; all of them narrow the page and the total. Sort fields `NAME`, `CREATED_AT`, `UPDATED_AT` (default `NAME ASC`). Each page reads its nodes
   with **one more statement** for all of its instances, so a list costs three statements however many instances it has.
 - `deleteDbInstance` deletes the instance, its nodes and its management accounts, with their secrets (`ON DELETE CASCADE`), unless an application database still uses it: `CONFLICT` (`app_database.id_db_instance` is `ON DELETE RESTRICT`).
 
@@ -414,8 +417,8 @@ Three read-only queries (`src/modules/stats/`) answer every figure of the dashbo
 
 - **One statement per group of figures, aggregated in PostgreSQL** (`count(*) FILTER`, `GROUP BY`, `sum`), never rows pulled into Node and counted there. The statements are the functions of `src/modules/stats/statements.mts`, raw `sql` (so every
   table is written `qpanel.<table>`: `WithSchemaPlugin` does not reach raw SQL), and every value that is not a constant is a parameter. The statements of one query are sent at once; the figures of one query are not one snapshot.
-- **Zeros are answered, not omitted**: `globalStats.instances` has an entry for each of the four engines, `appDatabases` one for each engine and each of the four environments **and shared** (`environment: null`, an instance that serves
-  every environment), twenty in all, and `engineStats.appDatabases` its five. The rows come from the database's own enums (`unnest(enum_range(…))`, with `null` appended for shared) joined to the tables from the left, so an entry with nothing is a 0
+- **Zeros are answered, not omitted**: `globalStats.instances` has an entry for each of the four engines, `appDatabases` one for each engine and each of the four environments **and shared** (`environment: null`, the instances that serve
+  more than one environment), twenty in all, and `engineStats.appDatabases` its five. An instance that serves exactly one environment is counted under it, one that serves several under shared and nowhere else: nothing is counted twice. The rows come from the database's own enums (`unnest(enum_range(…))`, with `null` appended for shared) joined to the tables from the left, so an entry with nothing is a 0
   PostgreSQL counted; they are ordered as the enums are declared, shared last. `globalStats.staleCredentials.byPurpose` has its two entries the same way, from qpanel-common's `SECRET_PURPOSES` (a purpose is text, not a database enum).
 - **Money is whole euro cents**, as `Float` in GraphQL (an `Int` is 32 bits and the yearly revenue of one client can pass it; a `Float` holds every integer up to 2^53). A price is widened to `bigint` before it is multiplied, and `sum` answers text,
   which the readers turn into a number. **Yearly** is each price times its invoices a year (MONTHLY 12, QUARTERLY 4, SEMIANNUAL 2, ANNUAL 1); **ONE_OFF** is invoiced once and is **not** part of it: it is `oneOffCents`. The figures
@@ -602,7 +605,7 @@ lint, types, `yarn test:cov` (unit and integration) and `yarn test:mutation`. Qo
 - Subdomains and services (Phase 7): there is no `subdomain(id)` or `service(id)` query, the tree of `domain(id)` reads both; the billing columns of a service are flat fields written as a group (the brief names none),
   and the group is validated before the database, so the table's check never fires for a caller's mistake.
 - Datacenters, database instances, accounts and `revealSecret` (Phase 8): the engine of an instance is immutable on an update (its accounts' fields depend on it); `nodes` are 1 to 50 and an update that names them replaces the list;
-  `params` is flat and `null` is refused (`{}` clears); the `environment` filter is strict equality, so a shared instance (`null`) never matches it; `srvHost` is validated as a host name; the instance search also matches node hosts;
+  `params` is flat and `null` is refused (`{}` clears); the `environment` filter keeps the instances that serve that environment (ADR-033 replaced the strict equality, which never matched a shared instance); `srvHost` is validated as a host name; the instance search also matches node hosts;
   `normalizeHost` accepts a single-label host (`db1`). A `JSONObject` scalar was added for `params`. The account has no list or `dbAccount(id)` of its own: `DbInstance.accounts` is the read. `username` is not unique, as the table.
   An empty password is `BAD_USER_INPUT` and `null` is the removal. The CRUD writes no audit row; `revealSecret` writes one and fails closed. Not here: the parent `docs/data-model.md` should list `secret_revealed`.
 - Application databases (Phase 9): the Redis name is a plain index `0`-`15` (the instance's `params` are not consulted); `DbInstanceNode` gained `position`, and `DbAccount` gained `instance`, so a connection string needs no second operation; the

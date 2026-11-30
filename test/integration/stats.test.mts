@@ -186,13 +186,13 @@ async function datacenter(slug: string): Promise<string> {
 async function instance(
   slug: string,
   engine: DbEngine,
-  environment: Environment | null,
+  environments: Environment[],
   version: string | null,
   datacenters: string[]
 ): Promise<string> {
   const row = await db
     .insertInto('dbInstance')
-    .values({ engine, name: `${F}${slug}`, topology: 'standalone', environment, version })
+    .values({ engine, name: `${F}${slug}`, topology: 'standalone', environments, version })
     .returning('id')
     .executeTakeFirstOrThrow()
 
@@ -289,7 +289,7 @@ const V3 = `${F}7.2`
  *   2147483647 monthly, the largest price an `integer` holds, whose twelve months do not fit one. t3 bills a one-off and nothing yearly.
  * - empty: no domain and no note.
  *
- * Three instances of PostgreSQL (production, shared and development), one of Redis. Production has a database with two users, which
+ * Three instances of PostgreSQL (production, shared by testing and production, and development), one of Redis. Production has a database with two users, which
  * c1 reaches from two subdomains (the first user from both), and which c2 reaches through its first user; a second database, reached
  * by no one; the shared instance and the Redis one have a database and a user each, which c1 reaches.
  */
@@ -355,12 +355,12 @@ async function buildScene() {
 
   const dc1 = await datacenter('dc1')
   const dc2 = await datacenter('dc2')
-  const pgProduction = await instance('pg-production', 'postgres', 'production', V1, [dc1, dc2])
-  const pgShared = await instance('pg-shared', 'postgres', null, V1, [dc1])
+  const pgProduction = await instance('pg-production', 'postgres', ['production'], V1, [dc1, dc2])
+  const pgShared = await instance('pg-shared', 'postgres', ['testing', 'production'], V1, [dc1])
 
-  await instance('pg-development', 'postgres', 'development', V2, [])
+  await instance('pg-development', 'postgres', ['development'], V2, [])
 
-  const redis = await instance('redis-development', 'redis', 'development', V3, [dc2])
+  const redis = await instance('redis-development', 'redis', ['development'], V3, [dc2])
 
   await db
     .insertInto('dbAccount')

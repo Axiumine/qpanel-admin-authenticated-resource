@@ -60,7 +60,7 @@ type Engine = 'mongodb' | 'redis' | 'postgres' | 'mysql'
 async function instance(name: string, engine: Engine = 'mongodb'): Promise<string> {
   const row = await db
     .insertInto('dbInstance')
-    .values({ engine, topology: 'standalone', name: `${PREFIX}${name}` })
+    .values({ engine, topology: 'standalone', environments: ['testing'], name: `${PREFIX}${name}` })
     .returning('id')
     .executeTakeFirstOrThrow()
 

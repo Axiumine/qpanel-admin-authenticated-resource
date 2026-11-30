@@ -17,9 +17,10 @@ export const typeDefs = /* GraphQL */ `
   }
 
   """
-  The application databases of one engine in one environment, and the users of those databases. environment is null for the
-  instances that have none: those serving every environment ("shared"). Every engine has a row for each of the four environments and
-  for shared, 0 when there is none.
+  The application databases of one engine in one environment, and the users of those databases. An instance that serves exactly one
+  environment is counted under it; one that serves more than one is counted under shared, where environment is null, and under no
+  environment, so nothing is counted twice. Every engine has a row for each of the four environments and for shared, 0 when there is
+  none.
   """
   type AppDatabaseStats {
     engine: DbEngine!

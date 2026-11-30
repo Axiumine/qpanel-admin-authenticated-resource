@@ -15,9 +15,11 @@ export const ONE_OFF_SQL = "coalesce(sum(b.price_cents::bigint) filter (where b.
 /** The rows of the grids: every engine of the database's enum, and every environment of its enum followed by null ("shared"). */
 const EVERY_ENGINE_SQL = 'unnest(enum_range(null::qpanel.db_engine)) as e(engine)'
 const EVERY_ENVIRONMENT_SQL = 'unnest(array_append(enum_range(null::qpanel.environment), null)) as v(environment)'
+/** The one entry an instance is counted in: its environment when it serves exactly one, null when it serves several. */
+const GRID_ENVIRONMENT_SQL = 'case when cardinality(i.environments) = 1 then i.environments[1]::qpanel.environment end'
 
 const appDatabasesSql = (engines: string): string =>
-  `select e.engine, v.environment, count(distinct d.id) as databases, count(u.id) as users from ${engines} cross join ${EVERY_ENVIRONMENT_SQL} left join (qpanel.db_instance i join qpanel.app_database d on d.id_db_instance = i.id ) on i.engine = e.engine and i.environment is not distinct from v.environment left join qpanel.app_database_user u on u.id_app_database = d.id group by e.engine, v.environment order by e.engine, v.environment`
+  `select e.engine, v.environment, count(distinct d.id) as databases, count(u.id) as users from ${engines} cross join ${EVERY_ENVIRONMENT_SQL} left join (qpanel.db_instance i join qpanel.app_database d on d.id_db_instance = i.id ) on i.engine = e.engine and ${GRID_ENVIRONMENT_SQL} is not distinct from v.environment left join qpanel.app_database_user u on u.id_app_database = d.id group by e.engine, v.environment order by e.engine, v.environment`
 
 /** Every statement `globalStats` sends, and the parameters it sends with it, for a clock of 2026-11-27 at noon (UTC). */
 export const GLOBAL_STATEMENTS: Record<string, readonly unknown[]> = {
@@ -46,7 +48,7 @@ export const CLIENT_STATEMENTS: Record<string, readonly unknown[]> = {
     [CLIENT_ID],
   [`with ${BILLING_SQL} select ${YEARLY_SQL} as yearly_cents, ${ONE_OFF_SQL} as one_off_cents from billing b where b.id_client = $1`]:
     [CLIENT_ID],
-  [`with reached as ( select i.engine, i.environment, d.id as id_app_database, u.id as id_app_database_user from qpanel.domain dm join qpanel.subdomain sd on sd.id_domain = dm.id join qpanel.subdomain_app_database l on l.id_subdomain = sd.id join qpanel.app_database_user u on u.id = l.id_app_database_user join qpanel.app_database d on d.id = u.id_app_database join qpanel.db_instance i on i.id = d.id_db_instance where dm.id_client = $1 ) select e.engine, v.environment, count(distinct r.id_app_database) as databases, count(distinct r.id_app_database_user) as users from ${EVERY_ENGINE_SQL} cross join ${EVERY_ENVIRONMENT_SQL} left join reached r on r.engine = e.engine and r.environment is not distinct from v.environment group by e.engine, v.environment order by e.engine, v.environment`]:
+  [`with reached as ( select i.engine, ${GRID_ENVIRONMENT_SQL} as environment, d.id as id_app_database, u.id as id_app_database_user from qpanel.domain dm join qpanel.subdomain sd on sd.id_domain = dm.id join qpanel.subdomain_app_database l on l.id_subdomain = sd.id join qpanel.app_database_user u on u.id = l.id_app_database_user join qpanel.app_database d on d.id = u.id_app_database join qpanel.db_instance i on i.id = d.id_db_instance where dm.id_client = $1 ) select e.engine, v.environment, count(distinct r.id_app_database) as databases, count(distinct r.id_app_database_user) as users from ${EVERY_ENGINE_SQL} cross join ${EVERY_ENVIRONMENT_SQL} left join reached r on r.engine = e.engine and r.environment is not distinct from v.environment group by e.engine, v.environment order by e.engine, v.environment`]:
     [CLIENT_ID],
   'select "id", "name", "expires_on" from "qpanel"."domain" where "id_client" = $1 order by "expires_on", "id" limit $2': [
     CLIENT_ID,

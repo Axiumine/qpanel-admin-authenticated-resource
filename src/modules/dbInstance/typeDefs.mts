@@ -49,9 +49,9 @@ export const typeDefs = /* GraphQL */ `
     replicaSetName: String
 
     """
-    Null means the instance is shared by every environment.
+    The environments the instance serves: at least one, none twice, in the order the enum declares them.
     """
-    environment: Environment
+    environments: [Environment!]!
     tls: Boolean!
 
     """
@@ -119,8 +119,9 @@ export const typeDefs = /* GraphQL */ `
   A new instance. The topology must be one the engine has (MONGODB: STANDALONE, REPLICA_SET, SHARDED; REDIS: STANDALONE, CLUSTER,
   SENTINEL; POSTGRES and MYSQL: STANDALONE, REPLICA_SET, CLUSTER). replicaSetName goes with a MONGODB REPLICA_SET and with nothing
   else. nodes has 1 to 50 entries. params is a flat object: keys a letter followed by up to 63 letters, digits or underscores,
-  values strings, numbers or booleans, 4096 bytes of JSON at most. A field left out takes the column's default: no environment,
-  tls false, params {}. tls and params take no null.
+  values strings, numbers or booleans, 4096 bytes of JSON at most. environments has at least one entry and names none twice; any
+  order is taken and the enum's order is stored. A field left out takes the column's default: tls false, params {}. tls and params
+  take no null.
   """
   input DbInstanceInput {
     engine: DbEngine!
@@ -140,7 +141,7 @@ export const typeDefs = /* GraphQL */ `
     Up to 100 characters.
     """
     replicaSetName: String
-    environment: Environment
+    environments: [Environment!]!
     tls: Boolean
 
     """
@@ -158,16 +159,17 @@ export const typeDefs = /* GraphQL */ `
 
   """
   What updateDbInstance changes. The engine is not here: an instance keeps its engine. A field that is absent stays as it is;
-  version, replicaSetName, environment, srvHost and notes accept null to clear the value. nodes, when present, replaces the whole
-  list (1 to 50 entries). The topology and the replica set name are checked as they would be after the update: moving a MongoDB
-  replica set to another topology needs replicaSetName: null in the same call.
+  version, replicaSetName, srvHost and notes accept null to clear the value. environments, when present, replaces the whole list
+  (at least one entry, none twice; null and an empty list are refused). nodes, when present, replaces the whole list (1 to 50
+  entries). The topology and the replica set name are checked as they would be after the update: moving a MongoDB replica set to
+  another topology needs replicaSetName: null in the same call.
   """
   input DbInstanceUpdateInput {
     name: String
     version: String
     topology: DbTopology
     replicaSetName: String
-    environment: Environment
+    environments: [Environment!]
     tls: Boolean
     srvHost: String
     params: JSONObject
@@ -178,10 +180,9 @@ export const typeDefs = /* GraphQL */ `
   extend type Query {
     """
     A page of database instances. search matches the name, the version, the replica set name, the SRV host and the host of any node
-    anywhere in them, ignoring case (% and _ match themselves). engine and environment keep exactly that engine or environment (a
-    shared instance has no environment, so an environment filter does not match it); idDatacenter keeps the instances that have a
-    node in that datacenter. sort defaults to NAME ASC; limit is 1 to 100; ties are broken by id, so pages are stable. Errors:
-    BAD_USER_INPUT.
+    anywhere in them, ignoring case (% and _ match themselves). engine keeps exactly that engine; environment keeps every instance
+    that serves that environment, alone or among others; idDatacenter keeps the instances that have a node in that datacenter. sort
+    defaults to NAME ASC; limit is 1 to 100; ties are broken by id, so pages are stable. Errors: BAD_USER_INPUT.
     """
     dbInstances(
       search: String

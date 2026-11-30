@@ -13,6 +13,7 @@ import {
   readDbInstanceCreate,
   readDbInstanceName,
   readDbInstanceUpdate,
+  readEnvironments,
   readHost,
   readNodes,
   readParams,
@@ -219,12 +220,51 @@ describe('readNodes', () => {
   })
 })
 
-describe('readDbInstanceCreate', () => {
-  const MINIMAL = { engine: 'postgres', name: ' pg-main ', topology: 'standalone', nodes: [NODE] } as const
+describe('readEnvironments', () => {
+  it.each([
+    ['one', ['staging'], ['staging']],
+    ['two in the other order', ['production', 'testing'], ['testing', 'production']],
+    [
+      'all four, shuffled',
+      ['production', 'development', 'staging', 'testing'],
+      ['development', 'testing', 'staging', 'production']
+    ]
+  ] as const)('answers %s in the order of the enum', (_label, raw, expected) => {
+    expect(readEnvironments(raw)).toStrictEqual(expected)
+  })
 
-  it('writes the columns the input names, with the engine, the name and the topology always there, and the nodes apart', () => {
+  it('leaves the list it is given as it was', () => {
+    const raw = ['production', 'development'] as const
+
+    readEnvironments(raw)
+
+    expect(raw).toStrictEqual(['production', 'development'])
+  })
+
+  it.each([
+    ['an empty list', []],
+    ['an environment named twice', ['testing', 'testing']],
+    ['a repeat among others', ['development', 'production', 'development']],
+    ['all four and one again', ['development', 'testing', 'staging', 'production', 'testing']],
+    ['a name that is no environment', ['qa']],
+    ['a name that is no environment beside one that is', ['testing', 'qa']]
+  ])('refuses %s', (_label, raw) => {
+    expect(() => readEnvironments(raw as never)).toThrow(BAD_USER_INPUT)
+  })
+})
+
+describe('readDbInstanceCreate', () => {
+  const MINIMAL = {
+    engine: 'postgres',
+    name: ' pg-main ',
+    topology: 'standalone',
+    environments: ['testing'],
+    nodes: [NODE]
+  } as const
+
+  it('writes the columns the input names, with the engine, the name, the topology and the environments always there, and the nodes apart', () => {
     expect(readDbInstanceCreate(MINIMAL)).toStrictEqual({
-      values: { engine: 'postgres', name: 'pg-main', topology: 'standalone' },
+      values: { engine: 'postgres', name: 'pg-main', topology: 'standalone', environments: ['testing'] },
       nodes: [{ idDatacenter: DC, host: 'db1.example.test', port: 5432, nodeRole: null }]
     })
     expect(
@@ -234,7 +274,7 @@ describe('readDbInstanceCreate', () => {
         topology: 'replica_set',
         version: ' 8.0 ',
         replicaSetName: ' rs0 ',
-        environment: 'production',
+        environments: ['production', 'development'],
         tls: true,
         srvHost: ' Cluster0.Example.Test ',
         params: { authSource: 'admin' },
@@ -247,7 +287,7 @@ describe('readDbInstanceCreate', () => {
       topology: 'replica_set',
       version: '8.0',
       replicaSetName: 'rs0',
-      environment: 'production',
+      environments: ['development', 'production'],
       tls: true,
       srvHost: 'cluster0.example.test',
       params: '{"authSource":"admin"}',
@@ -256,22 +296,22 @@ describe('readDbInstanceCreate', () => {
   })
 
   it('clears an optional field with null or a blank text', () => {
-    expect(readDbInstanceCreate({ ...MINIMAL, version: null, environment: null, srvHost: ' ', notes: '' }).values).toStrictEqual(
-      {
-        engine: 'postgres',
-        name: 'pg-main',
-        topology: 'standalone',
-        version: null,
-        environment: null,
-        srvHost: null,
-        notes: null
-      }
-    )
+    expect(readDbInstanceCreate({ ...MINIMAL, version: null, srvHost: ' ', notes: '' }).values).toStrictEqual({
+      engine: 'postgres',
+      name: 'pg-main',
+      topology: 'standalone',
+      environments: ['testing'],
+      version: null,
+      srvHost: null,
+      notes: null
+    })
   })
 
   it.each([
     ['a blank name', { name: ' ' }],
     ['a topology the engine does not have', { topology: 'sharded' }],
+    ['no environment', { environments: [] }],
+    ['an environment named twice', { environments: ['staging', 'staging'] }],
     ['a replica set name on a PostgreSQL instance', { replicaSetName: 'rs0' }],
     ['a null tls', { tls: null }],
     ['null params', { params: null }],
@@ -310,7 +350,9 @@ describe('readDbInstanceUpdate', () => {
     expect(readDbInstanceUpdate({ version: ' 17 ' }).values).toStrictEqual({ version: '17' })
     expect(readDbInstanceUpdate({ topology: 'cluster' }).values).toStrictEqual({ topology: 'cluster' })
     expect(readDbInstanceUpdate({ replicaSetName: ' rs1 ' }).values).toStrictEqual({ replicaSetName: 'rs1' })
-    expect(readDbInstanceUpdate({ environment: 'staging' }).values).toStrictEqual({ environment: 'staging' })
+    expect(readDbInstanceUpdate({ environments: ['staging', 'testing'] }).values).toStrictEqual({
+      environments: ['testing', 'staging']
+    })
     expect(readDbInstanceUpdate({ tls: false }).values).toStrictEqual({ tls: false })
     expect(readDbInstanceUpdate({ srvHost: ' A.Example.Test ' }).values).toStrictEqual({ srvHost: 'a.example.test' })
     expect(readDbInstanceUpdate({ params: { a: 1 } }).values).toStrictEqual({ params: '{"a":1}' })
@@ -324,10 +366,13 @@ describe('readDbInstanceUpdate', () => {
     })
   })
 
-  it('clears the version, the replica set name, the environment, the SRV host and the notes with null or a blank text', () => {
-    expect(
-      readDbInstanceUpdate({ version: null, replicaSetName: null, environment: null, srvHost: null, notes: null }).values
-    ).toStrictEqual({ version: null, replicaSetName: null, environment: null, srvHost: null, notes: null })
+  it('clears the version, the replica set name, the SRV host and the notes with null or a blank text', () => {
+    expect(readDbInstanceUpdate({ version: null, replicaSetName: null, srvHost: null, notes: null }).values).toStrictEqual({
+      version: null,
+      replicaSetName: null,
+      srvHost: null,
+      notes: null
+    })
     expect(readDbInstanceUpdate({ version: ' ', replicaSetName: ' ', srvHost: ' ', notes: ' ' }).values).toStrictEqual({
       version: null,
       replicaSetName: null,
@@ -340,6 +385,9 @@ describe('readDbInstanceUpdate', () => {
     ['a null name', { name: null }],
     ['a blank name', { name: ' ' }],
     ['a null topology', { topology: null }],
+    ['null environments', { environments: null }],
+    ['an empty list of environments', { environments: [] }],
+    ['an environment named twice', { environments: ['production', 'production'] }],
     ['a null tls', { tls: null }],
     ['null params', { params: null }],
     ['null nodes', { nodes: null }],
@@ -378,7 +426,7 @@ describe('toDbInstance', () => {
           version: '17',
           topology: 'cluster',
           replicaSetName: null,
-          environment: 'staging',
+          environments: ['testing', 'staging'],
           tls: true,
           srvHost: null,
           params: { a: 1 },
@@ -395,7 +443,7 @@ describe('toDbInstance', () => {
       version: '17',
       topology: 'cluster',
       replicaSetName: null,
-      environment: 'staging',
+      environments: ['testing', 'staging'],
       tls: true,
       srvHost: null,
       params: { a: 1 },

@@ -46,7 +46,7 @@ interface Filters {
 /**
  * The instances the filters and the search keep (all of them without any), still to be counted or selected. The search matches the
  * name, the version, the replica set name, the SRV host and the host of any node. `idDatacenter` keeps the instances that have a
- * node in that datacenter. `environment` keeps exactly the instances of that environment: a shared one (none) is not matched.
+ * node in that datacenter. `environment` keeps every instance that serves that environment, alone or among others.
  */
 function matching(db: Kysely<Database>, filters: Filters) {
   const { pattern, engine, environment, idDatacenter } = filters
@@ -71,7 +71,9 @@ function matching(db: Kysely<Database>, filters: Filters) {
   }
 
   if (engine !== undefined) instances = instances.where('dbInstance.engine', '=', engine)
-  if (environment !== undefined) instances = instances.where('dbInstance.environment', '=', environment)
+  if (environment !== undefined) {
+    instances = instances.where((eb) => eb(eb.val(environment), '=', eb.fn.any('dbInstance.environments')))
+  }
 
   if (idDatacenter !== undefined) {
     instances = instances.where((eb) =>

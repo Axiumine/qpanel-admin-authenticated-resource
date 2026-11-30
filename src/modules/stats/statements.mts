@@ -16,11 +16,17 @@ export const TOP_CLIENTS = 10
 
 /**
  * The rows of the grids come from the enums of the database, so that a figure with no row is 0 and not missing: every engine of
- * `qpanel.db_engine`, and every environment of `qpanel.environment` followed by null, the "shared" entry of an instance that serves
- * every environment. A grid is ordered as the enums are declared, null last.
+ * `qpanel.db_engine`, and every environment of `qpanel.environment` followed by null, the "shared" entry of the instances that serve
+ * more than one environment. A grid is ordered as the enums are declared, null last.
  */
 const EVERY_ENGINE = sql`unnest(enum_range(null::qpanel.db_engine)) as e(engine)`
 const EVERY_ENVIRONMENT = sql`unnest(array_append(enum_range(null::qpanel.environment), null)) as v(environment)`
+
+/**
+ * The one grid entry the instance `i` is counted in: its environment when it serves exactly one, null ("shared") when it serves
+ * several. One entry for each instance, so nothing is counted twice.
+ */
+const GRID_ENVIRONMENT = sql`case when cardinality(i.environments) = 1 then i.environments[1]::qpanel.environment end`
 
 export interface GlobalCountsRow {
   readonly activeClients: string
@@ -97,7 +103,7 @@ from ${engines}
 cross join ${EVERY_ENVIRONMENT}
 left join (qpanel.db_instance i
   join qpanel.app_database d on d.id_db_instance = i.id
-) on i.engine = e.engine and i.environment is not distinct from v.environment
+) on i.engine = e.engine and ${GRID_ENVIRONMENT} is not distinct from v.environment
 left join qpanel.app_database_user u on u.id_app_database = d.id
 group by e.engine, v.environment
 order by e.engine, v.environment`
@@ -194,7 +200,7 @@ where b.id_client = ${id}`
  */
 export function clientAppDatabases(id: string) {
   return sql<AppDatabaseCountRow>`with reached as (
-  select i.engine, i.environment, d.id as id_app_database, u.id as id_app_database_user
+  select i.engine, ${GRID_ENVIRONMENT} as environment, d.id as id_app_database, u.id as id_app_database_user
   from qpanel.domain dm
   join qpanel.subdomain sd on sd.id_domain = dm.id
   join qpanel.subdomain_app_database l on l.id_subdomain = sd.id

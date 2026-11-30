@@ -1,4 +1,4 @@
-import type { DbEngine, DbTopology, Environment } from '@thedoctorweb_agency/qpanel-common/db/schema'
+import { type DbEngine, type DbTopology, type Environment, ENVIRONMENTS } from '@thedoctorweb_agency/qpanel-common/db/schema'
 
 import { AppError } from '../../errors/appError.mts'
 import { normalizeHost } from '../../input/dns.mts'
@@ -47,15 +47,15 @@ export interface DbNodeValues {
 }
 
 /**
- * The fields of an instance as an operation receives them: every one may be absent. `name`, `topology`, `tls` and `params` take no
- * `null` (their columns require a value); `version`, `replicaSetName`, `environment`, `srvHost` and `notes` do (which clears them).
+ * The fields of an instance as an operation receives them: every one may be absent. `name`, `topology`, `environments`, `tls` and
+ * `params` take no `null` (their columns require a value); `version`, `replicaSetName`, `srvHost` and `notes` do (which clears them).
  */
 export interface DbInstanceFieldsInput {
   readonly name?: string | null
   readonly version?: string | null
   readonly topology?: DbTopology | null
   readonly replicaSetName?: string | null
-  readonly environment?: Environment | null
+  readonly environments?: readonly Environment[] | null
   readonly tls?: boolean | null
   readonly srvHost?: string | null
   readonly params?: unknown
@@ -63,11 +63,12 @@ export interface DbInstanceFieldsInput {
   readonly nodes?: readonly DbNodeInput[] | null
 }
 
-/** What `createDbInstance` receives: the schema makes the engine, the name, the topology and the nodes required. */
+/** What `createDbInstance` receives: the schema makes the engine, the name, the topology, the environments and the nodes required. */
 export type DbInstanceCreateInput = DbInstanceFieldsInput & {
   readonly engine: DbEngine
   readonly name: string
   readonly topology: DbTopology
+  readonly environments: readonly Environment[]
   readonly nodes: readonly DbNodeInput[]
 }
 
@@ -80,7 +81,7 @@ export interface DbInstanceValues {
   version?: string | null
   topology?: DbTopology
   replicaSetName?: string | null
-  environment?: Environment | null
+  environments?: Environment[]
   tls?: boolean
   srvHost?: string | null
   /** The JSON text of the object, which is how the column is written. */
@@ -119,6 +120,18 @@ export function readDbInstanceName(raw: string | null): string {
 /** An optional text: trimmed, `null` for a blank one and for a `null`, `BAD_USER_INPUT` for one over `max` characters. */
 function readOptional(raw: string | null, max: number): string | null {
   return raw === null ? null : readOptionalText(raw, max)
+}
+
+/**
+ * The environments an instance serves, in the order of the database's enum, which is how they are stored and answered.
+ * `BAD_USER_INPUT` for an empty list (an instance serves at least one environment) and for one that names an environment twice.
+ */
+export function readEnvironments(raw: readonly Environment[]): Environment[] {
+  const environments = ENVIRONMENTS.filter((environment) => raw.includes(environment))
+
+  if (raw.length === 0 || environments.length !== raw.length) throw new AppError('BAD_USER_INPUT')
+
+  return environments
 }
 
 /** A host or an IP literal as `normalizeHost` stores it, or `BAD_USER_INPUT`. */
@@ -181,8 +194,8 @@ export function readNodes(raw: readonly DbNodeInput[]): DbNodeValues[] {
 }
 
 /**
- * The columns the input names besides the name and the nodes, each validated. `topology`, `tls` and `params` take no `null`. A field
- * the input does not name is not in the answer, so it is not written.
+ * The columns the input names besides the name, the environments and the nodes, each validated. `topology`, `tls` and `params` take no
+ * `null`. A field the input does not name is not in the answer, so it is not written.
  */
 function readDbInstanceFields(input: DbInstanceFieldsInput): DbInstanceValues {
   const values: DbInstanceValues = {}
@@ -192,7 +205,6 @@ function readDbInstanceFields(input: DbInstanceFieldsInput): DbInstanceValues {
   if (input.replicaSetName !== undefined) {
     values.replicaSetName = readOptional(input.replicaSetName, DB_INSTANCE_REPLICA_SET_NAME_MAX)
   }
-  if (input.environment !== undefined) values.environment = input.environment
   if (input.tls !== undefined) values.tls = orInvalid(input.tls)
   if (input.srvHost !== undefined) values.srvHost = readSrvHost(input.srvHost)
   if (input.params !== undefined) values.params = readParams(input.params)
@@ -204,12 +216,16 @@ function readDbInstanceFields(input: DbInstanceFieldsInput): DbInstanceValues {
 /** The instance to insert and its nodes. The engine, the topology and the replica set name must go together (`assertCoherent`). */
 export function readDbInstanceCreate(
   input: DbInstanceCreateInput
-): DbInstanceWrite<DbInstanceValues & { engine: DbEngine; name: string; topology: DbTopology }, DbNodeValues[]> {
+): DbInstanceWrite<
+  DbInstanceValues & { engine: DbEngine; name: string; topology: DbTopology; environments: Environment[] },
+  DbNodeValues[]
+> {
   const values = {
     ...readDbInstanceFields(input),
     engine: input.engine,
     name: readDbInstanceName(input.name),
-    topology: input.topology
+    topology: input.topology,
+    environments: readEnvironments(input.environments)
   }
 
   assertCoherent({ engine: values.engine, topology: values.topology, replicaSetName: values.replicaSetName ?? null })
@@ -225,7 +241,8 @@ export function readDbInstanceUpdate(input: DbInstanceUpdateInput): DbInstanceWr
   return {
     values: {
       ...readDbInstanceFields(input),
-      ...(input.name === undefined ? {} : { name: readDbInstanceName(input.name) })
+      ...(input.name === undefined ? {} : { name: readDbInstanceName(input.name) }),
+      ...(input.environments === undefined ? {} : { environments: readEnvironments(orInvalid(input.environments)) })
     },
     nodes: input.nodes === undefined ? undefined : readNodes(orInvalid(input.nodes))
   }

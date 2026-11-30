@@ -18,7 +18,7 @@ export const BASE_TYPE_DEFS = /* GraphQL */ `
   }
 
   """
-  Where a piece of infrastructure runs. A subdomain and, later, a database instance carry one.
+  Where a piece of infrastructure runs. A subdomain may carry one; a database instance serves one or more.
   """
   enum Environment {
     DEVELOPMENT

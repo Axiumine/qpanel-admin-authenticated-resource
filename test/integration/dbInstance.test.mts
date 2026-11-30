@@ -55,7 +55,7 @@ async function clean() {
   await db.deleteFrom('datacenter').where('name', 'like', `${PREFIX}%`).execute()
 }
 
-const FIELDS = `id engine name version topology replicaSetName environment tls srvHost params notes createdAt updatedAt
+const FIELDS = `id engine name version topology replicaSetName environments tls srvHost params notes createdAt updatedAt
   nodes { id idDatacenter datacenterName host port nodeRole }`
 const CREATE = `mutation ($input: DbInstanceInput!) { createDbInstance(input: $input) { ${FIELDS} } }`
 const UPDATE = `mutation ($id: ID!, $input: DbInstanceUpdateInput!) { updateDbInstance(id: $id, input: $input) { ${FIELDS} } }`
@@ -79,6 +79,7 @@ async function create(name: string, input: Record<string, unknown> = {}): Promis
       engine: 'POSTGRES',
       name: `${PREFIX}${name}`,
       topology: 'STANDALONE',
+      environments: ['TESTING'],
       nodes: [node(datacenters.home, `${name}.example.test`, 5432)],
       ...input
     }
@@ -95,7 +96,7 @@ async function seed(
     name: string
     engine?: 'mongodb' | 'redis' | 'postgres' | 'mysql'
     topology?: 'standalone' | 'cluster'
-    environment?: 'staging' | 'production' | null
+    environments?: ('development' | 'testing' | 'staging' | 'production')[]
     version?: string
     srvHost?: string
     replicaSetName?: string
@@ -110,7 +111,7 @@ async function seed(
   for (const { hosts, datacenter, ...row } of rows) {
     const inserted = await db
       .insertInto('dbInstance')
-      .values({ engine: 'postgres', topology: 'standalone', ...row, name: `${PREFIX}${row.name}` })
+      .values({ engine: 'postgres', topology: 'standalone', environments: ['testing'], ...row, name: `${PREFIX}${row.name}` })
       .returning('id')
       .executeTakeFirstOrThrow()
 
@@ -157,7 +158,7 @@ describe('createDbInstance, dbInstance', () => {
         version: ' 8.0 ',
         topology: 'REPLICA_SET',
         replicaSetName: ' rs0 ',
-        environment: 'PRODUCTION',
+        environments: ['PRODUCTION', 'DEVELOPMENT'],
         tls: true,
         srvHost: ' Cluster0.Example.Test ',
         params: { authSource: 'admin', retryWrites: true, maxPoolSize: 20, ratio: 1.5 },
@@ -184,7 +185,7 @@ describe('createDbInstance, dbInstance', () => {
       version: '8.0',
       topology: 'replica_set',
       replicaSetName: 'rs0',
-      environment: 'production',
+      environments: ['development', 'production'],
       tls: true,
       srvHost: 'cluster0.example.test',
       params: { authSource: 'admin', retryWrites: true, maxPoolSize: 20, ratio: 1.5 },
@@ -202,7 +203,7 @@ describe('createDbInstance, dbInstance', () => {
       version: '8.0',
       topology: 'REPLICA_SET',
       replicaSetName: 'rs0',
-      environment: 'PRODUCTION',
+      environments: ['DEVELOPMENT', 'PRODUCTION'],
       tls: true,
       srvHost: 'cluster0.example.test',
       params: { authSource: 'admin', retryWrites: true, maxPoolSize: 20, ratio: 1.5 },
@@ -245,6 +246,7 @@ describe('createDbInstance, dbInstance', () => {
         engine: 'REDIS',
         name: `${PREFIX}redis`,
         topology: 'SENTINEL',
+        environments: ['STAGING'],
         version: '  ',
         srvHost: null,
         notes: '',
@@ -257,7 +259,7 @@ describe('createDbInstance, dbInstance', () => {
       topology: 'SENTINEL',
       version: null,
       replicaSetName: null,
-      environment: null,
+      environments: ['STAGING'],
       tls: false,
       srvHost: null,
       params: {},
@@ -269,7 +271,7 @@ describe('createDbInstance, dbInstance', () => {
     const answer = await gql(
       service,
       authorization,
-      `mutation { createDbInstance(input: { engine: POSTGRES, name: "${PREFIX}literal", topology: STANDALONE, params: { sslmode: "require", pool: 5, on: true }, nodes: [{ idDatacenter: "${datacenters.home}", host: "db1", port: 5432 }] }) { params } }`
+      `mutation { createDbInstance(input: { engine: POSTGRES, name: "${PREFIX}literal", topology: STANDALONE, environments: [TESTING], params: { sslmode: "require", pool: 5, on: true }, nodes: [{ idDatacenter: "${datacenters.home}", host: "db1", port: 5432 }] }) { params } }`
     )
 
     expect(answer.data?.['createDbInstance']).toEqual({ params: { sslmode: 'require', pool: 5, on: true } })
@@ -289,7 +291,13 @@ describe('createDbInstance, dbInstance', () => {
         counter += 1
 
         const answer = await gql(service, authorization, CREATE, {
-          input: { engine, name: `${PREFIX}t${counter}`, topology, nodes: [node(datacenters.home, 'db1', 5432)] }
+          input: {
+            engine,
+            name: `${PREFIX}t${counter}`,
+            topology,
+            environments: ['TESTING'],
+            nodes: [node(datacenters.home, 'db1', 5432)]
+          }
         })
 
         if (allowed[engine].includes(topology)) expect(answer.errors, `${engine} ${topology}`).toBeUndefined()
@@ -311,6 +319,7 @@ describe('createDbInstance, dbInstance', () => {
             engine: 'MONGODB',
             name: `${PREFIX}rs1`,
             topology: 'SHARDED',
+            environments: ['TESTING'],
             replicaSetName: 'rs0',
             nodes: [node(datacenters.home, 'a')]
           }
@@ -324,6 +333,7 @@ describe('createDbInstance, dbInstance', () => {
             engine: 'POSTGRES',
             name: `${PREFIX}rs2`,
             topology: 'REPLICA_SET',
+            environments: ['TESTING'],
             replicaSetName: 'rs0',
             nodes: [node(datacenters.home, 'a')]
           }
@@ -339,6 +349,7 @@ describe('createDbInstance, dbInstance', () => {
         engine: 'POSTGRES',
         name: `${PREFIX}taken`,
         topology: 'STANDALONE',
+        environments: ['TESTING'],
         nodes: [node(datacenters.cloud, 'second.example.test', 5432)]
       }
     })
@@ -355,6 +366,7 @@ describe('createDbInstance, dbInstance', () => {
         engine: 'POSTGRES',
         name: `${PREFIX}ghost`,
         topology: 'STANDALONE',
+        environments: ['TESTING'],
         nodes: [node(datacenters.home, 'a', 5432), node(MISSING, 'b', 5432)]
       }
     })
@@ -364,9 +376,19 @@ describe('createDbInstance, dbInstance', () => {
   })
 
   it('refuses what the rules refuse with BAD_USER_INPUT, and stores nothing', async () => {
-    const base = { engine: 'POSTGRES', name: `${PREFIX}bad`, topology: 'STANDALONE', nodes: [node(datacenters.home, 'a', 5432)] }
+    const base = {
+      engine: 'POSTGRES',
+      name: `${PREFIX}bad`,
+      topology: 'STANDALONE',
+      environments: ['TESTING'],
+      nodes: [node(datacenters.home, 'a', 5432)]
+    }
     const attempts: Record<string, unknown>[] = [
       { name: '   ' },
+      { environments: [] },
+      { environments: ['TESTING', 'TESTING'] },
+      { environments: null },
+      { environments: ['QA'] },
       { name: `${PREFIX}${'x'.repeat(100)}` },
       { nodes: [] },
       { nodes: [node(datacenters.home, 'a', 0)] },
@@ -407,6 +429,7 @@ describe('updateDbInstance', () => {
           engine: 'POSTGRES',
           name: `${PREFIX}pg`,
           topology: 'STANDALONE',
+          environments: ['TESTING'],
           version: '17',
           tls: true,
           params: { sslmode: 'require' },
@@ -418,13 +441,13 @@ describe('updateDbInstance', () => {
 
     const answer = await gql(service, authorization, UPDATE, {
       id: created.id,
-      input: { name: `${PREFIX}pg-main`, environment: 'STAGING' }
+      input: { name: `${PREFIX}pg-main`, environments: ['STAGING'] }
     })
     const after = answer.data?.['updateDbInstance'] as Record<string, unknown>
 
     expect(after).toMatchObject({
       name: `${PREFIX}pg-main`,
-      environment: 'STAGING',
+      environments: ['STAGING'],
       version: '17',
       tls: true,
       params: { sslmode: 'require' },
@@ -445,7 +468,7 @@ describe('updateDbInstance', () => {
         srvHost: 'S.example.test',
         params: { c: 3 },
         notes: ' n ',
-        environment: 'PRODUCTION'
+        environments: ['PRODUCTION', 'TESTING']
       }
     })
 
@@ -456,14 +479,40 @@ describe('updateDbInstance', () => {
       srvHost: 's.example.test',
       params: { c: 3 },
       notes: 'n',
-      environment: 'PRODUCTION'
+      environments: ['TESTING', 'PRODUCTION']
     })
   })
 
-  it('clears the version, the environment, the SRV host and the notes with null or a blank text, and params with an empty object', async () => {
+  it('replaces the environments, in the order of the enum, and refuses null, an empty list and a repeat, changing nothing', async () => {
+    const { id } = await create('served', { environments: ['PRODUCTION', 'STAGING'] })
+    const stored = async () =>
+      await db.selectFrom('dbInstance').select(['environments', 'updatedAt']).where('id', '=', id).executeTakeFirstOrThrow()
+    const before = await stored()
+
+    expect(before.environments).toEqual(['staging', 'production'])
+
+    for (const environments of [null, [], ['TESTING', 'TESTING']]) {
+      const answer = await gql(service, authorization, UPDATE, { id, input: { environments } })
+
+      expect(codesOf(answer), JSON.stringify(environments)).toEqual(['BAD_USER_INPUT'])
+    }
+
+    expect(await stored()).toEqual(before)
+
+    const answer = await gql(service, authorization, UPDATE, {
+      id,
+      input: { environments: ['PRODUCTION', 'STAGING', 'TESTING', 'DEVELOPMENT'] }
+    })
+
+    expect(answer.data?.['updateDbInstance']).toMatchObject({
+      environments: ['DEVELOPMENT', 'TESTING', 'STAGING', 'PRODUCTION']
+    })
+    expect((await stored()).environments).toEqual(['development', 'testing', 'staging', 'production'])
+  })
+
+  it('clears the version, the SRV host and the notes with null or a blank text, and params with an empty object', async () => {
     const { id } = await create('clear', {
       version: '1',
-      environment: 'STAGING',
       srvHost: 's.example.test',
       notes: 'n',
       params: { a: 1 }
@@ -471,12 +520,11 @@ describe('updateDbInstance', () => {
 
     const nulls = await gql(service, authorization, UPDATE, {
       id,
-      input: { version: null, environment: null, srvHost: null, notes: null, params: {} }
+      input: { version: null, srvHost: null, notes: null, params: {} }
     })
 
     expect(nulls.data?.['updateDbInstance']).toMatchObject({
       version: null,
-      environment: null,
       srvHost: null,
       notes: null,
       params: {}
@@ -503,6 +551,7 @@ describe('updateDbInstance', () => {
           engine: 'POSTGRES',
           name: `${PREFIX}swap`,
           topology: 'CLUSTER',
+          environments: ['TESTING'],
           nodes: [node(datacenters.home, 'old1', 5432), node(datacenters.home, 'old2', 5432)]
         }
       })
@@ -696,13 +745,19 @@ describe('dbInstances', () => {
     expect((await names({ sort: { field: 'UPDATED_AT', direction: 'DESC' } })).names).toEqual(['three', 'one', 'two'])
   })
 
-  it('narrows by engine, by exactly that environment and by the datacenter of a node, in the page and in the total', async () => {
+  it('narrows by engine, by an environment the instance serves and by the datacenter of a node, in the page and in the total', async () => {
     await seed([
-      { name: 'pg-prod', engine: 'postgres', environment: 'production' },
-      { name: 'pg-stage', engine: 'postgres', environment: 'staging', datacenter: datacenters.cloud },
-      { name: 'redis-shared', engine: 'redis', environment: null },
-      { name: 'redis-stage', engine: 'redis', environment: 'staging', datacenter: datacenters.cloud },
-      { name: 'multi', engine: 'mysql', topology: 'cluster', environment: 'production', datacenter: datacenters.home }
+      { name: 'pg-prod', engine: 'postgres', environments: ['production'] },
+      { name: 'pg-stage', engine: 'postgres', environments: ['staging'], datacenter: datacenters.cloud },
+      { name: 'redis-shared', engine: 'redis', environments: ['development', 'testing', 'staging', 'production'] },
+      { name: 'redis-stage', engine: 'redis', environments: ['staging'], datacenter: datacenters.cloud },
+      {
+        name: 'multi',
+        engine: 'mysql',
+        topology: 'cluster',
+        environments: ['testing', 'production'],
+        datacenter: datacenters.home
+      }
     ])
     await db
       .insertInto('dbInstanceNode')
@@ -719,8 +774,10 @@ describe('dbInstances', () => {
 
     expect(await names({ engine: 'POSTGRES' })).toEqual({ names: ['pg-prod', 'pg-stage'], total: 2 })
     expect(await names({ engine: 'REDIS' })).toEqual({ names: ['redis-shared', 'redis-stage'], total: 2 })
-    expect(await names({ environment: 'STAGING' })).toEqual({ names: ['pg-stage', 'redis-stage'], total: 2 })
-    expect(await names({ environment: 'PRODUCTION' })).toEqual({ names: ['multi', 'pg-prod'], total: 2 })
+    expect(await names({ environment: 'STAGING' })).toEqual({ names: ['pg-stage', 'redis-shared', 'redis-stage'], total: 3 })
+    expect(await names({ environment: 'PRODUCTION' })).toEqual({ names: ['multi', 'pg-prod', 'redis-shared'], total: 3 })
+    expect(await names({ environment: 'TESTING' })).toEqual({ names: ['multi', 'redis-shared'], total: 2 })
+    expect(await names({ environment: 'DEVELOPMENT' })).toEqual({ names: ['redis-shared'], total: 1 })
     expect(await names({ idDatacenter: datacenters.cloud })).toEqual({ names: ['multi', 'pg-stage', 'redis-stage'], total: 3 })
     expect(await names({ idDatacenter: datacenters.home })).toEqual({ names: ['multi', 'pg-prod', 'redis-shared'], total: 3 })
     expect(await names({ engine: 'REDIS', environment: 'STAGING', idDatacenter: datacenters.cloud })).toEqual({
@@ -780,7 +837,7 @@ describe('dbInstances', () => {
           topology: 'REPLICA_SET',
           replicaSetName: 'rs0',
           version: '8',
-          environment: 'STAGING',
+          environments: ['STAGING', 'DEVELOPMENT'],
           tls: true,
           srvHost: 's.example.test',
           params: { a: 1 },

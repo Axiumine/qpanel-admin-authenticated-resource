@@ -168,7 +168,7 @@ describe('createDatacenter, datacenter, updateDatacenter, deleteDatacenter', () 
     const ids = await seed([{ name: 'Free' }, { name: 'Used' }])
     const instance = await db
       .insertInto('dbInstance')
-      .values({ engine: 'postgres', name: `${PREFIX}pg`, topology: 'standalone' })
+      .values({ engine: 'postgres', name: `${PREFIX}pg`, topology: 'standalone', environments: ['testing'] })
       .returning('id')
       .executeTakeFirstOrThrow()
 

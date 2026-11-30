@@ -497,7 +497,7 @@ describe('the database instance schema', () => {
       version: 'String',
       topology: 'DbTopology!',
       replicaSetName: 'String',
-      environment: 'Environment',
+      environments: '[Environment!]!',
       tls: 'Boolean!',
       srvHost: 'String',
       params: 'JSONObject!',
@@ -519,14 +519,14 @@ describe('the database instance schema', () => {
     })
   })
 
-  it('requires the engine, the name, the topology and the nodes on create, and none of them on update, which has no engine', () => {
+  it('requires the engine, the name, the topology, the environments and the nodes on create, and none on update, which has no engine', () => {
     expect(typesOf('DbInstanceInput')).toEqual({
       engine: 'DbEngine!',
       name: 'String!',
       version: 'String',
       topology: 'DbTopology!',
       replicaSetName: 'String',
-      environment: 'Environment',
+      environments: '[Environment!]!',
       tls: 'Boolean',
       srvHost: 'String',
       params: 'JSONObject',
@@ -538,7 +538,7 @@ describe('the database instance schema', () => {
       version: 'String',
       topology: 'DbTopology',
       replicaSetName: 'String',
-      environment: 'Environment',
+      environments: '[Environment!]',
       tls: 'Boolean',
       srvHost: 'String',
       params: 'JSONObject',

@@ -35,7 +35,7 @@ function instanceRow(id = ID, extra: Record<string, unknown> = {}): Record<strin
     version: '8.0',
     topology: 'replica_set',
     replica_set_name: 'rs0',
-    environment: 'production',
+    environments: ['testing', 'production'],
     tls: true,
     srv_host: null,
     params: { authSource: 'admin' },
@@ -84,7 +84,7 @@ function steps(app: TestApp): string[] {
   })
 }
 
-const FIELDS = `id engine name version topology replicaSetName environment tls srvHost params notes createdAt updatedAt
+const FIELDS = `id engine name version topology replicaSetName environments tls srvHost params notes createdAt updatedAt
   nodes { id idDatacenter datacenterName host port nodeRole position }`
 const EXPECTED = {
   id: ID,
@@ -93,7 +93,7 @@ const EXPECTED = {
   version: '8.0',
   topology: 'REPLICA_SET',
   replicaSetName: 'rs0',
-  environment: 'PRODUCTION',
+  environments: ['TESTING', 'PRODUCTION'],
   tls: true,
   srvHost: null,
   params: { authSource: 'admin' },
@@ -116,7 +116,7 @@ const CREATE = `mutation ($input: DbInstanceInput!) { createDbInstance(input: $i
 const UPDATE = `mutation ($id: ID!, $input: DbInstanceUpdateInput!) { updateDbInstance(id: $id, input: $input) { ${FIELDS} } }`
 
 const NODE = { idDatacenter: DC, host: 'A.example.test', port: 27_017 }
-const MONGO = { engine: 'MONGODB', name: 'mongo-main', topology: 'REPLICA_SET', nodes: [NODE] }
+const MONGO = { engine: 'MONGODB', name: 'mongo-main', topology: 'REPLICA_SET', environments: ['PRODUCTION'], nodes: [NODE] }
 
 /** What the statements of a create or an update that finds everything answer. */
 const WORKING = answering(
@@ -136,7 +136,7 @@ const OPERATIONS: [string, string][] = [
   ['dbInstance', `{ dbInstance(id: "${ID}") { id } }`],
   [
     'createDbInstance',
-    `mutation { createDbInstance(input: { engine: POSTGRES, name: "x", topology: STANDALONE, nodes: [{ idDatacenter: "${DC}", host: "db1", port: 5432 }] }) { id } }`
+    `mutation { createDbInstance(input: { engine: POSTGRES, name: "x", topology: STANDALONE, environments: [TESTING], nodes: [{ idDatacenter: "${DC}", host: "db1", port: 5432 }] }) { id } }`
   ],
   ['updateDbInstance', `mutation { updateDbInstance(id: "${ID}", input: {}) { id } }`],
   ['deleteDbInstance', `mutation { deleteDbInstance(id: "${ID}") }`]
@@ -253,7 +253,7 @@ describe('dbInstances over a fake PostgreSQL', () => {
     })
   })
 
-  it('narrows by engine, by environment and by the datacenter of a node, in the list and in the total', async () => {
+  it('narrows by engine, by an environment the instance serves and by the datacenter of a node, in the list and in the total', async () => {
     const app = await start({ db: { rows: (sql) => (sql.includes('count(') ? [{ total: '0' }] : []) } })
 
     await app.post({
@@ -262,7 +262,7 @@ describe('dbInstances over a fake PostgreSQL', () => {
 
     const [items, count] = [...app.fakeDb.queries].sort((a) => (a.sql.includes('count(') ? 1 : -1))
     const where =
-      ' where "qpanel"."db_instance"."engine" = $1 and "qpanel"."db_instance"."environment" = $2 and exists (select "qpanel"."db_instance_node"."id" from "qpanel"."db_instance_node" where "qpanel"."db_instance_node"."id_db_instance" = "qpanel"."db_instance"."id" and "qpanel"."db_instance_node"."id_datacenter" = $3)'
+      ' where "qpanel"."db_instance"."engine" = $1 and $2 = any("qpanel"."db_instance"."environments") and exists (select "qpanel"."db_instance_node"."id" from "qpanel"."db_instance_node" where "qpanel"."db_instance_node"."id_db_instance" = "qpanel"."db_instance"."id" and "qpanel"."db_instance_node"."id_datacenter" = $3)'
 
     expect(items).toEqual({
       sql: `select * from "qpanel"."db_instance"${where} order by lower("name") asc, "id" asc limit $4 offset $5`,
@@ -284,7 +284,7 @@ describe('dbInstances over a fake PostgreSQL', () => {
     [
       'an environment alone',
       '{ dbInstances(environment: PRODUCTION) { total } }',
-      'where "qpanel"."db_instance"."environment" = $1 order',
+      'where $1 = any("qpanel"."db_instance"."environments") order',
       ['production']
     ],
     ['null filters', '{ dbInstances(engine: null, environment: null, idDatacenter: null) { total } }', 'db_instance" order', []]
@@ -386,8 +386,8 @@ describe('createDbInstance over a fake PostgreSQL', () => {
     expect(app.fakeDb.queries).toEqual([
       { sql: 'select "id" from "qpanel"."datacenter" where "id" in ($1)', parameters: [DC] },
       {
-        sql: 'insert into "qpanel"."db_instance" ("topology", "replica_set_name", "tls", "params", "engine", "name") values ($1, $2, $3, $4, $5, $6) returning "id"',
-        parameters: ['replica_set', 'rs0', true, '{"authSource":"admin"}', 'mongodb', 'mongo-main']
+        sql: 'insert into "qpanel"."db_instance" ("topology", "replica_set_name", "tls", "params", "engine", "name", "environments") values ($1, $2, $3, $4, $5, $6, $7) returning "id"',
+        parameters: ['replica_set', 'rs0', true, '{"authSource":"admin"}', 'mongodb', 'mongo-main', ['production']]
       },
       {
         sql: 'insert into "qpanel"."db_instance_node" ("id_datacenter", "host", "port", "node_role", "id_db_instance", "position") values ($1, $2, $3, $4, $5, $6), ($7, $8, $9, $10, $11, $12)',
@@ -425,12 +425,20 @@ describe('createDbInstance over a fake PostgreSQL', () => {
 
     await app.post({
       query: CREATE,
-      variables: { input: { engine: 'POSTGRES', name: 'pg', topology: 'STANDALONE', nodes: [NODE] } }
+      variables: {
+        input: {
+          engine: 'POSTGRES',
+          name: 'pg',
+          topology: 'STANDALONE',
+          environments: ['STAGING', 'DEVELOPMENT'],
+          nodes: [NODE]
+        }
+      }
     })
 
     expect(app.fakeDb.queries[1]).toEqual({
-      sql: 'insert into "qpanel"."db_instance" ("topology", "engine", "name") values ($1, $2, $3) returning "id"',
-      parameters: ['standalone', 'postgres', 'pg']
+      sql: 'insert into "qpanel"."db_instance" ("topology", "engine", "name", "environments") values ($1, $2, $3, $4) returning "id"',
+      parameters: ['standalone', 'postgres', 'pg', ['development', 'staging']]
     })
   })
 
@@ -459,6 +467,8 @@ describe('createDbInstance over a fake PostgreSQL', () => {
     const refusals: [string, Record<string, unknown>][] = [
       ['a blank name', { name: '  ' }],
       ['a topology the engine does not have', { engine: 'REDIS', topology: 'REPLICA_SET' }],
+      ['no environment', { environments: [] }],
+      ['an environment named twice', { environments: ['STAGING', 'STAGING'] }],
       ['a replica set name on a standalone instance', { topology: 'STANDALONE', replicaSetName: 'rs0' }],
       ['no node', { nodes: [] }],
       ['a node with a bad port', { nodes: [{ ...NODE, port: 0 }] }],
@@ -483,14 +493,15 @@ describe('createDbInstance over a fake PostgreSQL', () => {
     const app = await start({ db: { rows: WORKING } })
 
     await app.post({
-      query: `mutation { createDbInstance(input: { engine: POSTGRES, name: "pg", topology: STANDALONE, params: { sslmode: "require", pool: 5, on: true }, nodes: [{ idDatacenter: "${DC}", host: "db1", port: 5432 }] }) { id } }`
+      query: `mutation { createDbInstance(input: { engine: POSTGRES, name: "pg", topology: STANDALONE, environments: [PRODUCTION, TESTING], params: { sslmode: "require", pool: 5, on: true }, nodes: [{ idDatacenter: "${DC}", host: "db1", port: 5432 }] }) { id } }`
     })
 
     expect(app.fakeDb.queries[1]?.parameters).toEqual([
       'standalone',
       '{"sslmode":"require","pool":5,"on":true}',
       'postgres',
-      'pg'
+      'pg',
+      ['testing', 'production']
     ])
   })
 
@@ -529,7 +540,7 @@ describe('updateDbInstance over a fake PostgreSQL', () => {
           version: null,
           tls: false,
           params: { a: 1 },
-          environment: null,
+          environments: ['PRODUCTION', 'DEVELOPMENT'],
           srvHost: 'S.example.test',
           notes: ' n '
         }
@@ -540,8 +551,8 @@ describe('updateDbInstance over a fake PostgreSQL', () => {
     expect(app.fakeDb.queries).toEqual([
       { sql: 'select "engine", "topology", "replica_set_name" from "qpanel"."db_instance" where "id" = $1', parameters: [ID] },
       {
-        sql: 'update "qpanel"."db_instance" set "version" = $1, "environment" = $2, "tls" = $3, "srv_host" = $4, "params" = $5, "notes" = $6, "name" = $7, "updated_at" = now() where "id" = $8',
-        parameters: [null, null, false, 's.example.test', '{"a":1}', 'n', 'renamed', ID]
+        sql: 'update "qpanel"."db_instance" set "version" = $1, "tls" = $2, "srv_host" = $3, "params" = $4, "notes" = $5, "name" = $6, "environments" = $7, "updated_at" = now() where "id" = $8',
+        parameters: [null, false, 's.example.test', '{"a":1}', 'n', 'renamed', ['development', 'production'], ID]
       },
       { sql: 'select * from "qpanel"."db_instance" where "id" = $1', parameters: [ID] },
       { sql: NODES_SQL, parameters: [ID] }
@@ -623,6 +634,9 @@ describe('updateDbInstance over a fake PostgreSQL', () => {
     const refusals: [string, Record<string, unknown>][] = [
       ['a null name', { name: null }],
       ['a null topology', { topology: null }],
+      ['null environments', { environments: null }],
+      ['an empty list of environments', { environments: [] }],
+      ['an environment named twice', { environments: ['TESTING', 'TESTING'] }],
       ['a null tls', { tls: null }],
       ['null params', { params: null }],
       ['null nodes', { nodes: null }],

@@ -25,7 +25,7 @@ export function engineCounts(rows: readonly EngineCountRow[]): EngineCountView[]
 
 export interface AppDatabaseCountRow {
   readonly engine: DbEngine
-  /** `null` for the instances that serve every environment: the "shared" entry. */
+  /** `null` for the instances that serve more than one environment: the "shared" entry. */
   readonly environment: Environment | null
   readonly databases: string
   readonly users: string

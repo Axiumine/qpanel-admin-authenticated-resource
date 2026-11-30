@@ -95,7 +95,7 @@ type Engine = 'mongodb' | 'redis' | 'postgres' | 'mysql'
 async function instance(name: string, engine: Engine = 'postgres'): Promise<string> {
   const row = await db
     .insertInto('dbInstance')
-    .values({ engine, topology: 'standalone', name: `${PREFIX}${name}` })
+    .values({ engine, topology: 'standalone', environments: ['testing'], name: `${PREFIX}${name}` })
     .returning('id')
     .executeTakeFirstOrThrow()
 
@@ -809,6 +809,7 @@ describe('appDatabaseUser, DbInstance.appDatabases and the connection data', () 
           name: `${PREFIX}conn`,
           topology: 'REPLICA_SET',
           replicaSetName: 'rs0',
+          environments: ['TESTING'],
           tls: true,
           params: { authSource: 'admin' },
           nodes: [

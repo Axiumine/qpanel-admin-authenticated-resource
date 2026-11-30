@@ -21,7 +21,8 @@ export interface DbInstanceView {
   readonly version: string | null
   readonly topology: Selectable<DbInstanceTable>['topology']
   readonly replicaSetName: string | null
-  readonly environment: Selectable<DbInstanceTable>['environment']
+  /** At least one, in the order of the database's enum. */
+  readonly environments: Selectable<DbInstanceTable>['environments']
   readonly tls: boolean
   readonly srvHost: string | null
   readonly params: Record<string, unknown>
@@ -56,7 +57,7 @@ export function toDbInstance(row: Selectable<DbInstanceTable>, nodes: readonly D
     version: row.version,
     topology: row.topology,
     replicaSetName: row.replicaSetName,
-    environment: row.environment,
+    environments: row.environments,
     tls: row.tls,
     srvHost: row.srvHost,
     params: row.params,

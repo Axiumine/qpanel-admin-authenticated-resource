@@ -27,7 +27,7 @@ export interface Snapshot {
   readonly subdomains: { id: string; idDomain: string }[]
   readonly services: { idSubdomain: string; priceCents: number | null; invoiceFrequency: InvoiceFrequency | null }[]
   readonly datacenters: { id: string }[]
-  readonly instances: { id: string; engine: DbEngine; environment: Environment | null; version: string | null }[]
+  readonly instances: { id: string; engine: DbEngine; environments: Environment[]; version: string | null }[]
   readonly nodes: { idDbInstance: string; idDatacenter: string }[]
   readonly accounts: { idDbInstance: string }[]
   readonly appDatabases: { id: string; idDbInstance: string }[]
@@ -48,7 +48,7 @@ export async function readSnapshot(trx: Kysely<Database>): Promise<Snapshot> {
     subdomains: await trx.selectFrom('subdomain').select(['id', 'idDomain']).execute(),
     services: await trx.selectFrom('service').select(['idSubdomain', 'priceCents', 'invoiceFrequency']).execute(),
     datacenters: await trx.selectFrom('datacenter').select('id').execute(),
-    instances: await trx.selectFrom('dbInstance').select(['id', 'engine', 'environment', 'version']).execute(),
+    instances: await trx.selectFrom('dbInstance').select(['id', 'engine', 'environments', 'version']).execute(),
     nodes: await trx.selectFrom('dbInstanceNode').select(['idDbInstance', 'idDatacenter']).execute(),
     accounts: await trx.selectFrom('dbAccount').select('idDbInstance').execute(),
     appDatabases: await trx.selectFrom('appDatabase').select(['id', 'idDbInstance']).execute(),
@@ -169,8 +169,13 @@ export function appDatabaseGrid(snapshot: Snapshot, engines: readonly DbEngine[]
   return engines.flatMap((engine) =>
     [...ENVIRONMENTS, null].map((environment) => {
       const instance = (idDbInstance: string) => instanceOf.get(idDbInstance)
-      const inBucket = (idDbInstance: string) =>
-        instance(idDbInstance)?.engine === engine && (instance(idDbInstance)?.environment ?? null) === environment
+      // An instance that serves one environment is in that entry; one that serves several is in the shared one (null).
+      const bucketOf = (served: readonly Environment[]) => (served.length === 1 ? served[0] : null)
+      const inBucket = (idDbInstance: string) => {
+        const found = instance(idDbInstance)
+
+        return found?.engine === engine && bucketOf(found.environments) === environment
+      }
 
       return {
         engine,
