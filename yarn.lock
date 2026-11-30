@@ -2084,9 +2084,9 @@ __metadata:
   languageName: node
   linkType: hard
 
-"@thedoctorweb_agency/qpanel-db-setup@npm:^0.3.0":
-  version: 0.3.0
-  resolution: "@thedoctorweb_agency/qpanel-db-setup@npm:0.3.0"
+"@thedoctorweb_agency/qpanel-db-setup@npm:^0.4.0":
+  version: 0.4.0
+  resolution: "@thedoctorweb_agency/qpanel-db-setup@npm:0.4.0"
   dependencies:
     "@thedoctorweb_agency/qpanel-common": "npm:^0.2.0"
     kysely: "npm:^0.29.9"
@@ -2094,7 +2094,7 @@ __metadata:
     redis: "npm:^6"
   bin:
     qpanel-db-setup: dist/src/bin.mjs
-  checksum: 10c0/b79c26e1c4c4306f1f87a61923a93ef4fd756c42cb4621f7db1bcf978925c0728c9c21dae832a40cd00c902636347a42f2b9b26afe06f4aab0e57e5e544a7d9c
+  checksum: 10c0/c0219d9583bea6d01aa161513f9528cbfa7e70698f5d10722fcb76f3adc9183c6ed1c87c618ceb6f7ec869d6b3e5189ac093ebee2e20ebd429e244096ed65e59
   languageName: node
   linkType: hard
 
@@ -5195,7 +5195,7 @@ __metadata:
     "@stryker-mutator/core": "npm:^10.1.1"
     "@stryker-mutator/vitest-runner": "npm:^10.1.1"
     "@thedoctorweb_agency/qpanel-common": "npm:^0.7.0"
-    "@thedoctorweb_agency/qpanel-db-setup": "npm:^0.3.0"
+    "@thedoctorweb_agency/qpanel-db-setup": "npm:^0.4.0"
     "@types/graphql-depth-limit": "npm:^1.1.6"
     "@types/koa": "npm:^3.0.3"
     "@types/koa-bodyparser": "npm:^4.3.13"
