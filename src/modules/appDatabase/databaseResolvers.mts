@@ -3,10 +3,26 @@ import { type Kysely, sql } from 'kysely'
 
 import type { RequestContext } from '../../context.mts'
 import { orNotFound, readId } from '../../input/id.mts'
+import type { DbInstanceShape } from '../dbInstance/input.mts'
 import { loadDbInstance } from '../dbInstance/resolvers.mts'
 import { readAppDatabaseName } from './input.mts'
 import { type AppDatabaseView, toAppDatabase, toAppDatabaseUser } from './model.mts'
 import { userRows } from './query.mts'
+
+/**
+ * Inserts a database on an instance, whose engine and topology decide what a name is (`BAD_USER_INPUT`): the one write of a new
+ * database. A name taken on the instance is the unique violation, `CONFLICT`.
+ */
+export async function insertAppDatabase(
+  db: Kysely<Database>,
+  instance: Pick<DbInstanceShape, 'engine' | 'topology'>,
+  idDbInstance: string,
+  rawName: string
+) {
+  const name = readAppDatabaseName(instance, rawName)
+
+  return await db.insertInto('appDatabase').values({ idDbInstance, name }).returningAll().executeTakeFirstOrThrow()
+}
 
 /** The application database `id`, or `NOT_FOUND`. */
 export async function loadAppDatabase(db: Kysely<Database>, id: string): Promise<AppDatabaseView> {
@@ -58,10 +74,8 @@ export async function createAppDatabase(
   const instance = orNotFound(
     await db.selectFrom('dbInstance').select(['engine', 'topology']).where('id', '=', idDbInstance).executeTakeFirst()
   )
-  const name = readAppDatabaseName(instance, args.input.name)
-  const row = await db.insertInto('appDatabase').values({ idDbInstance, name }).returningAll().executeTakeFirstOrThrow()
 
-  return toAppDatabase(row)
+  return toAppDatabase(await insertAppDatabase(db, instance, idDbInstance, args.input.name))
 }
 
 /**

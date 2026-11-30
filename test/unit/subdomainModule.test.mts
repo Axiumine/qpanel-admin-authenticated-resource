@@ -63,6 +63,8 @@ function serviceRow(id: string, idSubdomain: string, name: string): Record<strin
     id_subdomain: idSubdomain,
     name,
     port: 443,
+    id_server: null,
+    host: null,
     price_cents: null,
     invoice_frequency: null,
     payment_terms_days: null,
@@ -185,6 +187,65 @@ describe('Domain.subdomains over a fake PostgreSQL', () => {
       sql: 'select * from "qpanel"."service" where "id_subdomain" in ($1, $2, $3) order by lower("name"), "id"',
       parameters: [ID, SECOND, THIRD]
     })
+  })
+
+  it('reads the servers of all the services in one statement, and gives each service its own', async () => {
+    const WEB = '0190aaaa-bbbb-7ccc-8ddd-eeeeffff0051'
+    const DB1 = '0190aaaa-bbbb-7ccc-8ddd-eeeeffff0052'
+    const server = (id: string, name: string) => ({
+      id,
+      id_datacenter: ID,
+      name,
+      notes: null,
+      created_at: CREATED,
+      updated_at: UPDATED,
+      datacenter_name: 'Hetzner'
+    })
+    const app = await start({
+      db: {
+        rows: answering(
+          [DOMAIN_JOINED, [DOMAIN_ROW]],
+          [SUBDOMAINS, [subdomainRow(ID, 'api'), subdomainRow(SECOND, 'www')]],
+          [
+            SERVICES,
+            [
+              { ...serviceRow('0190aaaa-bbbb-7ccc-8ddd-eeeeffff00a1', ID, 'nginx'), id_server: WEB, host: '10.0.0.1' },
+              serviceRow('0190aaaa-bbbb-7ccc-8ddd-eeeeffff00a2', ID, 'cron'),
+              { ...serviceRow('0190aaaa-bbbb-7ccc-8ddd-eeeeffff00a3', SECOND, 'mongo'), id_server: DB1 },
+              { ...serviceRow('0190aaaa-bbbb-7ccc-8ddd-eeeeffff00a4', SECOND, 'node'), id_server: WEB }
+            ]
+          ],
+          [/^select "qpanel"."server"\.\*/u, [server(WEB, 'web1'), server(DB1, 'db1')]]
+        )
+      }
+    })
+    const response = await app.post({
+      query: `{ domain(id: "${DOMAIN_ID}") { subdomains { services { name host server { name datacenterName } } } } }`
+    })
+    const hetzner = (name: string) => ({ name, datacenterName: 'Hetzner' })
+
+    expect(response.json()).toEqual({
+      data: {
+        domain: {
+          subdomains: [
+            {
+              services: [
+                { name: 'nginx', host: '10.0.0.1', server: hetzner('web1') },
+                { name: 'cron', host: null, server: null }
+              ]
+            },
+            {
+              services: [
+                { name: 'mongo', host: null, server: hetzner('db1') },
+                { name: 'node', host: null, server: hetzner('web1') }
+              ]
+            }
+          ]
+        }
+      }
+    })
+    expect(steps(app)).toEqual(['select domain', 'select subdomain', 'select service', 'select server'])
+    expect(app.fakeDb.queries[3]?.parameters).toEqual([WEB, DB1, WEB])
   })
 
   it('asks for no services when the domain has no subdomain, and for no subdomain when the query does not ask', async () => {

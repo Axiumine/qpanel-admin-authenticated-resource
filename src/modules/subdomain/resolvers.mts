@@ -4,12 +4,19 @@ import { type Kysely, sql } from 'kysely'
 import type { RequestContext } from '../../context.mts'
 import { orNotFound, readId } from '../../input/id.mts'
 import { servicesOfSubdomains } from '../service/resolvers.mts'
-import { readSubdomainCreate, readSubdomainUpdate, type SubdomainCreateInput, type SubdomainUpdateInput } from './input.mts'
+import { createContents } from './contents.mts'
+import {
+  readSubdomainContents,
+  readSubdomainCreate,
+  readSubdomainUpdate,
+  type SubdomainCreateInput,
+  type SubdomainUpdateInput
+} from './input.mts'
 import { type SubdomainView, toSubdomain } from './model.mts'
 
 /**
- * `Domain.subdomains`: the subdomains of the domain by label, each with its services. **Two statements for the whole tree**, however
- * many subdomains the domain has: the subdomains, then the services of all of them at once.
+ * `Domain.subdomains`: the subdomains of the domain by label, each with its services. **One statement per level for the whole tree**,
+ * however many subdomains the domain has: the subdomains, then the services of all of them at once, then the servers those name.
  */
 export async function listSubdomains(
   domain: { id: string; name: string },
@@ -45,21 +52,31 @@ async function domainNameOf(db: Kysely<Database>, idDomain: string): Promise<str
 }
 
 /**
- * `Mutation.createSubdomain`. The domain must exist (`NOT_FOUND`: it is the parent, as for `addClientNote`), because the label is
- * checked against its name. A label already used under the domain is the unique violation: `CONFLICT`.
+ * `Mutation.createSubdomain`: the subdomain and everything it is given (services, links to database users, new users and their
+ * databases), **in one transaction**. The domain must exist (`NOT_FOUND`: it is the parent, as for `addClientNote`), because the
+ * label is checked against its name. Every field is validated before the transaction opens, but what only the database knows. A
+ * label already used under the domain is the unique violation, `CONFLICT`, as is any other name or endpoint already taken.
  */
 export async function createSubdomain(
   _parent: unknown,
   args: { input: SubdomainCreateInput },
-  { db }: RequestContext
+  { db, masterKeyRing }: RequestContext
 ): Promise<SubdomainView> {
   const idDomain = readId(args.input.idDomain)
   const domainName = await domainNameOf(db, idDomain)
-  const row = await db
-    .insertInto('subdomain')
-    .values({ ...readSubdomainCreate(args.input, domainName), idDomain })
-    .returningAll()
-    .executeTakeFirstOrThrow()
+  const values = readSubdomainCreate(args.input, domainName)
+  const contents = readSubdomainContents(args.input)
+  const row = await db.transaction().execute(async (trx) => {
+    const made = await trx
+      .insertInto('subdomain')
+      .values({ ...values, idDomain })
+      .returningAll()
+      .executeTakeFirstOrThrow()
+
+    await createContents(trx, masterKeyRing, made.id, contents)
+
+    return made
+  })
 
   return toSubdomain(row, domainName)
 }

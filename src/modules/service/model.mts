@@ -1,12 +1,17 @@
 import type { ServiceTable } from '@thedoctorweb_agency/qpanel-common/db/schema'
 import type { Selectable } from 'kysely'
 
-/** The service as GraphQL answers it. The three billing fields are all `null` or all set. */
+import type { ServerView } from '../server/model.mts'
+
+/** The service as GraphQL answers it, with the server it names. The three billing fields are all `null` or all set. */
 export interface ServiceView {
   readonly id: string
   readonly idSubdomain: string
   readonly name: string
   readonly port: number | null
+  readonly idServer: string | null
+  readonly server: ServerView | null
+  readonly host: string | null
   readonly priceCents: number | null
   readonly invoiceFrequency: Selectable<ServiceTable>['invoiceFrequency']
   readonly paymentTermsDays: number | null
@@ -15,12 +20,16 @@ export interface ServiceView {
   readonly updatedAt: string
 }
 
-export function toService(row: Selectable<ServiceTable>): ServiceView {
+/** `servers` holds the server the row names, by id (`serversById`). */
+export function toService(row: Selectable<ServiceTable>, servers: ReadonlyMap<string | null, ServerView>): ServiceView {
   return {
     id: row.id,
     idSubdomain: row.idSubdomain,
     name: row.name,
     port: row.port,
+    idServer: row.idServer,
+    server: servers.get(row.idServer) ?? null,
+    host: row.host,
     priceCents: row.priceCents,
     invoiceFrequency: row.invoiceFrequency,
     paymentTermsDays: row.paymentTermsDays,

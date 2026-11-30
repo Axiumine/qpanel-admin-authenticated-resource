@@ -1,4 +1,4 @@
-import { isIP } from 'node:net'
+import { isIP, isIPv4, isIPv6 } from 'node:net'
 import { domainToASCII, domainToUnicode } from 'node:url'
 
 /** The longest name, a domain's or a subdomain's whole FQDN, in the A-label form without the final dot (RFC 1035). */
@@ -45,13 +45,18 @@ export function normalizeDomainName(raw: string): string | null {
     : null
 }
 
+/** The label of the domain itself (the apex of its zone), whose FQDN is the domain's name. */
+export const APEX_LABEL = '@'
+
 /**
  * The label of a subdomain (`staging`, `api.staging`, or an IDN such as `müller`) in the A-label form, or `null` when it is not
  * one: every label valid, lower case, and the FQDN it makes with `domainName` (an A-label already) at most 253 octets. The
  * conversion runs on the whole FQDN, as the brief says, and takes the label back: a lone numeric label such as `1` would be
- * read as an IP address, which a name that ends in a domain never is.
+ * read as an IP address, which a name that ends in a domain never is. `@` alone is the domain itself.
  */
 export function normalizeSubdomainLabel(raw: string, domainName: string): string | null {
+  if (raw === APEX_LABEL) return raw
+
   if (!TYPED.test(raw)) return null
 
   const fqdn = domainToASCII(`${raw}.${domainName}`)
@@ -81,9 +86,24 @@ export function normalizeHost(raw: string): string | null {
     : null
 }
 
-/** The FQDN of a subdomain: its label and its domain's name, both in the A-label form. */
+/** The FQDN of a subdomain: its label and its domain's name, both in the A-label form; the domain's name alone for `@`. */
 export function toFqdn(label: string, domainName: string): string {
-  return `${label}.${domainName}`
+  return label === APEX_LABEL ? domainName : `${label}.${domainName}`
+}
+
+/**
+ * The address a service listens on, as it is stored: `localhost`, an IPv4 address, or an IPv6 address in its canonical form
+ * (lower case, zeros compressed, as the URL parser writes it), without brackets, a zone id or a netmask. `null` for anything
+ * else. The caller trims the text and caps its length first.
+ */
+export function normalizeAddress(raw: string): string | null {
+  const address = raw.toLowerCase()
+
+  if (address === 'localhost' || isIPv4(address)) return address
+
+  if (!isIPv6(address) || address.includes('%')) return null
+
+  return new URL(`http://[${address}]`).hostname.slice(1, -1)
 }
 
 /** What a person reads: the U-label form of a name stored as A-labels. */

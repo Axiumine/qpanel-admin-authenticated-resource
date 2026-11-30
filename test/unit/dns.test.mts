@@ -1,7 +1,9 @@
 import { describe, expect, it } from 'vitest'
 
 import {
+  APEX_LABEL,
   FQDN_MAX,
+  normalizeAddress,
   normalizeDomainName,
   normalizeHost,
   normalizeSubdomainLabel,
@@ -149,6 +151,18 @@ describe('normalizeSubdomainLabel', () => {
     expect(normalizeSubdomainLabel(label(room + 1), domain)).toBeNull()
   })
 
+  it('takes @ alone, the domain itself, whatever the length of the domain', () => {
+    const longest = nameOfLength(FQDN_MAX)
+
+    expect(APEX_LABEL).toBe('@')
+    expect(normalizeSubdomainLabel('@', 'example.com')).toBe('@')
+    expect(normalizeSubdomainLabel('@', longest)).toBe('@')
+  })
+
+  it.each([['@@'], ['@.api'], ['api.@'], ['a@b'], ['@ '], ['＠']])('refuses %s', (raw) => {
+    expect(normalizeSubdomainLabel(raw, 'example.com')).toBeNull()
+  })
+
   it('checks the label against the domain it is for', () => {
     const domain = 'xn--mller-kva.de'
 
@@ -160,6 +174,10 @@ describe('normalizeSubdomainLabel', () => {
 describe('toFqdn and toUnicodeName', () => {
   it('joins the label and the domain with a dot', () => {
     expect(toFqdn('api.staging', 'example.com')).toBe('api.staging.example.com')
+  })
+
+  it('answers the domain name alone for @', () => {
+    expect(toFqdn('@', 'example.com')).toBe('example.com')
   })
 
   it('shows the U-label form, and a plain name as it is', () => {
@@ -253,5 +271,36 @@ describe('normalizeHost', () => {
     ['a bad label after a good one', 'good.-bad']
   ])('refuses %s', (_label, raw) => {
     expect(normalizeHost(raw)).toBeNull()
+  })
+})
+
+describe('normalizeAddress', () => {
+  it.each([
+    ['localhost', 'localhost', 'localhost'],
+    ['localhost in capitals', 'LocalHost', 'localhost'],
+    ['an IPv4 address', '10.0.0.1', '10.0.0.1'],
+    ['the loopback', '127.0.0.1', '127.0.0.1'],
+    ['an IPv6 address', '::1', '::1'],
+    ['a long IPv6 form', '2001:0DB8:0000:0000:0000:0000:0000:0005', '2001:db8::5'],
+    ['an IPv4-mapped address', '::FFFF:192.0.2.1', '::ffff:c000:201']
+  ])('stores %s in canonical form', (_label, raw, expected) => {
+    expect(normalizeAddress(raw)).toBe(expected)
+  })
+
+  it.each([
+    ['nothing', ''],
+    ['a host name', 'db1.example.test'],
+    ['a name that starts like localhost', 'localhost.'],
+    ['three octets', '10.0.1'],
+    ['a leading zero', '010.0.0.1'],
+    ['an octet over 255', '10.0.0.256'],
+    ['a netmask', '10.0.0.0/8'],
+    ['a port', '10.0.0.1:80'],
+    ['brackets', '[::1]'],
+    ['a zone id', 'fe80::1%eth0'],
+    ['two compressions', '1::2::3'],
+    ['a space', '10.0.0.1 x']
+  ])('refuses %s', (_label, raw) => {
+    expect(normalizeAddress(raw)).toBeNull()
   })
 })

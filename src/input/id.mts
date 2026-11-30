@@ -32,3 +32,10 @@ export function orNotFound<T>(row: T | undefined): T {
 
   return row
 }
+
+/** The row an id of an input names, or `BAD_USER_INPUT` when it names none. */
+export function orBadReference<T>(row: T | undefined): T {
+  if (row === undefined) throw new AppError('BAD_USER_INPUT')
+
+  return row
+}

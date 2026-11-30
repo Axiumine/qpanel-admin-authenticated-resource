@@ -100,7 +100,7 @@ export async function updateDatacenter(
   return toDatacenter(orNotFound(row))
 }
 
-/** `Mutation.deleteDatacenter`. A datacenter a node still names is the database's restrict violation: `CONFLICT`. */
+/** `Mutation.deleteDatacenter`. A datacenter a node or a server still names is the database's restrict violation: `CONFLICT`. */
 export async function deleteDatacenter(_parent: unknown, args: { id: string }, { db }: RequestContext): Promise<boolean> {
   const id = readId(args.id)
 

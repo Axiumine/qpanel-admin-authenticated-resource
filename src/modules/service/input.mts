@@ -2,7 +2,9 @@ import type { InvoiceFrequency } from '@thedoctorweb_agency/qpanel-common/db/sch
 
 import { AppError } from '../../errors/appError.mts'
 import { readPaymentTermsDays, readPriceCents } from '../../input/billing.mts'
-import { orInvalid, readNotes, readRequiredText } from '../../input/text.mts'
+import { normalizeAddress } from '../../input/dns.mts'
+import { readReferenceId } from '../../input/id.mts'
+import { orInvalid, readNotes, readOptionalText, readRequiredText } from '../../input/text.mts'
 
 /** The longest service name. */
 export const SERVICE_NAME_MAX = 100
@@ -10,13 +12,18 @@ export const SERVICE_NAME_MAX = 100
 /** The highest TCP or UDP port (`service_port_range` is 1 to 65535). */
 export const PORT_MAX = 65_535
 
+/** The longest text of an address: an IPv6 address with its last four bytes written as IPv4. */
+export const SERVICE_HOST_MAX = 45
+
 /**
- * The fields of a service as an operation receives them: every one may be absent. `name` takes no `null`; `port` and `notes` do
- * (which clear them). The three billing fields are one group (see `readServiceBilling`).
+ * The fields of a service as an operation receives them: every one may be absent. `name` takes no `null`; `port`, `idServer`,
+ * `host` and `notes` do (which clear them). The three billing fields are one group (see `readServiceBilling`).
  */
 export interface ServiceFieldsInput {
   readonly name?: string | null
   readonly port?: number | null
+  readonly idServer?: string | null
+  readonly host?: string | null
   readonly priceCents?: number | null
   readonly invoiceFrequency?: InvoiceFrequency | null
   readonly paymentTermsDays?: number | null
@@ -40,6 +47,8 @@ export interface ServiceBillingValues {
 export interface ServiceValues extends Partial<ServiceBillingValues> {
   name?: string
   port?: number | null
+  idServer?: string | null
+  host?: string | null
   notes?: string | null
 }
 
@@ -81,22 +90,39 @@ export function readServiceName(raw: string | null): string {
   return readRequiredText(orInvalid(raw), SERVICE_NAME_MAX)
 }
 
+/** The address a service listens on, trimmed: `localhost`, IPv4 or IPv6 in canonical form, `null` for a blank one. */
+export function readServiceHost(raw: string): string | null {
+  const text = readOptionalText(raw, SERVICE_HOST_MAX)
+
+  return text === null ? null : orInvalid(normalizeAddress(text))
+}
+
 /**
- * The columns the input names besides the name, each validated: the port 1 to 65535 or `null`, the billing group, the notes
- * trimmed with a blank as `null`. A field the input does not name is not in the answer, so it is not written.
+ * The columns the input names besides the name, each validated: the port 1 to 65535 or `null`, the server's id (whether it names a
+ * server is the resolver's question) or `null`, the host, the billing group, the notes trimmed with a blank as `null`. A host that
+ * comes with a `null` server is `BAD_USER_INPUT`; one that comes with no server named is checked against the service's row by the
+ * database (`service_host_needs_server`). A field the input does not name is not in the answer, so it is not written.
  */
 export function readServiceFields(input: ServiceFieldsInput): ServiceValues {
   const values: ServiceValues = { ...readServiceBilling(input) }
 
   if (input.port !== undefined) values.port = input.port === null ? null : readPort(input.port)
+  if (input.idServer !== undefined) values.idServer = input.idServer === null ? null : readReferenceId(input.idServer)
+  if (input.host !== undefined) values.host = input.host === null ? null : readServiceHost(input.host)
   if (input.notes !== undefined) values.notes = readNotes(input.notes)
+
+  if (values.idServer === null && typeof values.host === 'string') throw new AppError('BAD_USER_INPUT')
 
   return values
 }
 
-/** The row `createService` inserts (without its subdomain). */
+/** The row `createService` inserts (without its subdomain). A new service takes a host only with a server. */
 export function readServiceCreate(input: ServiceFieldsInput & { readonly name: string }): ServiceValues & { name: string } {
-  return { ...readServiceFields(input), name: readServiceName(input.name) }
+  const values = readServiceFields(input)
+
+  if (typeof values.host === 'string' && values.idServer === undefined) throw new AppError('BAD_USER_INPUT')
+
+  return { ...values, name: readServiceName(input.name) }
 }
 
 /** The columns `updateService` sets: only what the input names. */

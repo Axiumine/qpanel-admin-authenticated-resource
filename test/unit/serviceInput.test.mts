@@ -6,8 +6,10 @@ import {
   readServiceBilling,
   readServiceCreate,
   readServiceFields,
+  readServiceHost,
   readServiceName,
-  readServiceUpdate
+  readServiceUpdate,
+  SERVICE_HOST_MAX
 } from '../../src/modules/service/input.mts'
 
 const BAD_USER_INPUT = expect.objectContaining({ code: 'BAD_USER_INPUT' }) as unknown
@@ -124,5 +126,75 @@ describe('readServiceCreate and readServiceUpdate', () => {
     expect(readServiceUpdate({ name: ' api ', port: null })).toEqual({ name: 'api', port: null })
     expect(() => readServiceUpdate({ name: null })).toThrow(BAD_USER_INPUT)
     expect(() => readServiceUpdate({ name: '' })).toThrow(BAD_USER_INPUT)
+  })
+})
+
+const SERVER_ID = '0190aaaa-bbbb-7ccc-8ddd-eeeeffff0055'
+
+describe('readServiceHost', () => {
+  it('answers the address trimmed and in canonical form, and null for a blank one', () => {
+    expect(readServiceHost('  LOCALHOST ')).toBe('localhost')
+    expect(readServiceHost(' 10.0.0.1 ')).toBe('10.0.0.1')
+    expect(readServiceHost('2001:0DB8:0000:0000:0000:0000:0000:0005')).toBe('2001:db8::5')
+    expect(readServiceHost('   ')).toBeNull()
+  })
+
+  it('takes the longest address there is, and refuses a longer text', () => {
+    const longest = '0000:0000:0000:0000:0000:ffff:192.168.100.100'
+
+    expect(longest).toHaveLength(SERVICE_HOST_MAX)
+    expect(readServiceHost(longest)).toBe('::ffff:c0a8:6464')
+    expect(() => readServiceHost(`0${longest}`)).toThrow(BAD_USER_INPUT)
+  })
+
+  it.each([
+    ['a host name', 'db1.example.test'],
+    ['a netmask', '10.0.0.1/32'],
+    ['a port', '10.0.0.1:80'],
+    ['brackets', '[::1]'],
+    ['a zone', 'fe80::1%eth0']
+  ])('refuses %s', (_label, raw) => {
+    expect(() => readServiceHost(raw)).toThrow(BAD_USER_INPUT)
+  })
+})
+
+describe('the server and the host of a service', () => {
+  it('writes only what the input names, the id as it came and the host canonical', () => {
+    expect(readServiceFields({ idServer: SERVER_ID })).toStrictEqual({ idServer: SERVER_ID })
+    expect(readServiceFields({ host: '::0001' })).toStrictEqual({ host: '::1' })
+    expect(readServiceFields({ idServer: SERVER_ID, host: 'Localhost' })).toStrictEqual({
+      idServer: SERVER_ID,
+      host: 'localhost'
+    })
+  })
+
+  it('clears each with null, and the host with a blank text', () => {
+    expect(readServiceFields({ idServer: null })).toStrictEqual({ idServer: null })
+    expect(readServiceFields({ host: null })).toStrictEqual({ host: null })
+    expect(readServiceFields({ host: ' ' })).toStrictEqual({ host: null })
+    expect(readServiceFields({ idServer: null, host: null })).toStrictEqual({ idServer: null, host: null })
+    expect(readServiceFields({ idServer: null, host: '' })).toStrictEqual({ idServer: null, host: null })
+  })
+
+  it('refuses a server id that is not one, and a host with a null server', () => {
+    expect(() => readServiceFields({ idServer: 'nope' })).toThrow(BAD_USER_INPUT)
+    expect(() => readServiceFields({ idServer: null, host: '10.0.0.1' })).toThrow(BAD_USER_INPUT)
+  })
+
+  it('create takes a host only with a server', () => {
+    expect(readServiceCreate({ name: 'a', idServer: SERVER_ID, host: '10.0.0.1' })).toEqual({
+      name: 'a',
+      idServer: SERVER_ID,
+      host: '10.0.0.1'
+    })
+    expect(readServiceCreate({ name: 'a', host: null })).toEqual({ name: 'a', host: null })
+    expect(readServiceCreate({ name: 'a', host: '' })).toEqual({ name: 'a', host: null })
+    expect(readServiceCreate({ name: 'a', idServer: null })).toEqual({ name: 'a', idServer: null })
+    expect(() => readServiceCreate({ name: 'a', host: '10.0.0.1' })).toThrow(BAD_USER_INPUT)
+    expect(() => readServiceCreate({ name: 'a', idServer: null, host: '10.0.0.1' })).toThrow(BAD_USER_INPUT)
+  })
+
+  it('update takes a host with no server named, which the row decides', () => {
+    expect(readServiceUpdate({ host: '10.0.0.1' })).toEqual({ host: '10.0.0.1' })
   })
 })

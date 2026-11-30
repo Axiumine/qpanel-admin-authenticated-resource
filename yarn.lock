@@ -2073,14 +2073,14 @@ __metadata:
   languageName: node
   linkType: hard
 
-"@thedoctorweb_agency/qpanel-common@npm:^0.6.0":
-  version: 0.6.0
-  resolution: "@thedoctorweb_agency/qpanel-common@npm:0.6.0"
+"@thedoctorweb_agency/qpanel-common@npm:^0.7.0":
+  version: 0.7.0
+  resolution: "@thedoctorweb_agency/qpanel-common@npm:0.7.0"
   dependencies:
     "@types/pg": "npm:^8.23.1"
     kysely: "npm:^0.29.9"
     pg: "npm:^8.23.1"
-  checksum: 10c0/c55da027f3635fbbcc09383b3e5891b631f87fe551b65386003628bf4080b665668fdf20842fe324d07c0e3e8f83a326214de305872ac925a602229b5968a2dc
+  checksum: 10c0/05a68bede5569cbe9e9a57e3c0170499511d62a55623d20ffd3e74d2163e477c160c39c4760aec52b4486aeee7c0de32644eb185bfbab5d5097b1890c8bc1e9d
   languageName: node
   linkType: hard
 
@@ -5194,7 +5194,7 @@ __metadata:
     "@sentry/node": "npm:10.78.0"
     "@stryker-mutator/core": "npm:^10.1.1"
     "@stryker-mutator/vitest-runner": "npm:^10.1.1"
-    "@thedoctorweb_agency/qpanel-common": "npm:^0.6.0"
+    "@thedoctorweb_agency/qpanel-common": "npm:^0.7.0"
     "@thedoctorweb_agency/qpanel-db-setup": "npm:^0.3.0"
     "@types/graphql-depth-limit": "npm:^1.1.6"
     "@types/koa": "npm:^3.0.3"

@@ -14,6 +14,7 @@ import { dbInstanceModule } from '../../src/modules/dbInstance/index.mts'
 import { domainModule } from '../../src/modules/domain/index.mts'
 import { registrarModule } from '../../src/modules/registrar/index.mts'
 import { secretModule } from '../../src/modules/secret/index.mts'
+import { serverModule } from '../../src/modules/server/index.mts'
 import { serviceModule } from '../../src/modules/service/index.mts'
 import { sessionModule } from '../../src/modules/session/index.mts'
 import { statsModule } from '../../src/modules/stats/index.mts'
@@ -64,6 +65,9 @@ describe('buildSchema', () => {
       'createDatacenter',
       'updateDatacenter',
       'deleteDatacenter',
+      'createServer',
+      'updateServer',
+      'deleteServer',
       'createDbInstance',
       'updateDbInstance',
       'deleteDbInstance',
@@ -89,7 +93,7 @@ describe('buildSchema', () => {
     expect(result.errors?.map((error) => error.message)).toEqual(['Type Mutation must define one or more fields.'])
   })
 
-  it('registers the session, account, registrar, client, domain, subdomain, service, datacenter, database instance, management account, application database, secret, audit and statistics modules', () => {
+  it('registers the session, account, registrar, client, domain, subdomain, service, datacenter, server, database instance, management account, application database, secret, audit and statistics modules', () => {
     expect(MODULES).toEqual([
       sessionModule,
       accountModule,
@@ -99,6 +103,7 @@ describe('buildSchema', () => {
       subdomainModule,
       serviceModule,
       datacenterModule,
+      serverModule,
       dbInstanceModule,
       dbAccountModule,
       appDatabaseModule,
@@ -114,6 +119,7 @@ describe('buildSchema', () => {
     expect(subdomainModule.name).toBe('subdomain')
     expect(serviceModule.name).toBe('service')
     expect(datacenterModule.name).toBe('datacenter')
+    expect(serverModule.name).toBe('server')
     expect(dbInstanceModule.name).toBe('dbInstance')
     expect(dbAccountModule.name).toBe('dbAccount')
     expect(appDatabaseModule.name).toBe('appDatabase')
@@ -131,6 +137,8 @@ describe('buildSchema', () => {
       'domain',
       'datacenters',
       'datacenter',
+      'servers',
+      'server',
       'dbInstances',
       'dbInstance',
       'dbAccount',
@@ -403,7 +411,15 @@ describe('the subdomain and service schema', () => {
   })
 
   it('requires the parent and the label on create, and neither on update, where a subdomain does not move', () => {
-    expect(typesOf('SubdomainInput')).toEqual({ idDomain: 'ID!', label: 'String!', environment: 'Environment', notes: 'String' })
+    expect(typesOf('SubdomainInput')).toEqual({
+      idDomain: 'ID!',
+      label: 'String!',
+      environment: 'Environment',
+      notes: 'String',
+      services: '[SubdomainServiceInput!]',
+      idAppDatabaseUsers: '[ID!]',
+      newDatabaseUsers: '[SubdomainNewDatabaseUserInput!]'
+    })
     expect(typesOf('SubdomainUpdateInput')).toEqual({ label: 'String', environment: 'Environment', notes: 'String' })
   })
 
@@ -413,6 +429,9 @@ describe('the subdomain and service schema', () => {
       idSubdomain: 'ID!',
       name: 'String!',
       port: 'Int',
+      idServer: 'ID',
+      server: 'Server',
+      host: 'String',
       priceCents: 'Int',
       invoiceFrequency: 'InvoiceFrequency',
       paymentTermsDays: 'Int',
@@ -427,6 +446,8 @@ describe('the subdomain and service schema', () => {
       idSubdomain: 'ID!',
       name: 'String!',
       port: 'Int',
+      idServer: 'ID',
+      host: 'String',
       priceCents: 'Int',
       invoiceFrequency: 'InvoiceFrequency',
       paymentTermsDays: 'Int',
@@ -435,11 +456,84 @@ describe('the subdomain and service schema', () => {
     expect(typesOf('ServiceUpdateInput')).toEqual({
       name: 'String',
       port: 'Int',
+      idServer: 'ID',
+      host: 'String',
       priceCents: 'Int',
       invoiceFrequency: 'InvoiceFrequency',
       paymentTermsDays: 'Int',
       notes: 'String'
     })
+  })
+})
+
+describe('the inputs of a subdomain made with its contents', () => {
+  const schema = buildSchema(MODULES)
+  const typesOf = (name: string) =>
+    Object.fromEntries(
+      Object.entries(
+        (schema.getType(name) as { getFields(): Record<string, { type: { toString(): string } }> }).getFields()
+      ).map(([field, definition]) => [field, definition.type.toString()])
+    )
+
+  it('takes a service as ServiceInput does but without the subdomain', () => {
+    const { idSubdomain, ...service } = typesOf('ServiceInput')
+
+    expect(idSubdomain).toBe('ID!')
+    expect(typesOf('SubdomainServiceInput')).toEqual(service)
+  })
+
+  it('takes a new user as AppDatabaseUserInput does, with a database that exists or a new one in place of its id', () => {
+    const { idAppDatabase, ...user } = typesOf('AppDatabaseUserInput')
+
+    expect(idAppDatabase).toBe('ID!')
+    expect(typesOf('SubdomainNewDatabaseUserInput')).toEqual({
+      ...user,
+      idAppDatabase: 'ID',
+      newDatabase: 'SubdomainNewDatabaseInput'
+    })
+    expect(typesOf('SubdomainNewDatabaseInput')).toEqual(typesOf('AppDatabaseInput'))
+  })
+})
+
+describe('the server schema', () => {
+  const schema = buildSchema(MODULES)
+  const typesOf = (name: string) =>
+    Object.fromEntries(
+      Object.entries(
+        (schema.getType(name) as { getFields(): Record<string, { type: { toString(): string } }> }).getFields()
+      ).map(([field, definition]) => [field, definition.type.toString()])
+    )
+
+  it('answers the datacenter, the name and the notes, and moves no server in an update', () => {
+    expect(typesOf('Server')).toEqual({
+      id: 'ID!',
+      idDatacenter: 'ID!',
+      datacenterName: 'String!',
+      name: 'String!',
+      notes: 'String',
+      createdAt: 'String!',
+      updatedAt: 'String!'
+    })
+    expect(typesOf('ServerInput')).toEqual({ idDatacenter: 'ID!', name: 'String!', notes: 'String' })
+    expect(typesOf('ServerUpdateInput')).toEqual({ name: 'String', notes: 'String' })
+    expect(typesOf('ServerPage')).toEqual({ items: '[Server!]!', total: 'Int!' })
+  })
+
+  it('lists with the arguments every list has, the datacenter to narrow it and the sort of its own', () => {
+    const servers = schema.getQueryType()?.getFields()['servers']
+
+    expect(servers?.args.map((arg) => [arg.name, arg.type.toString(), arg.defaultValue])).toEqual([
+      ['idDatacenter', 'ID', undefined],
+      ['search', 'String', undefined],
+      ['sort', '[ServerSort!]', undefined],
+      ['limit', 'Int', 25],
+      ['offset', 'Int', 0]
+    ])
+    expect(
+      (schema.getType('ServerSortField') as unknown as { getValues(): { name: string }[] })
+        .getValues()
+        .map((value) => value.name)
+    ).toEqual(['NAME', 'DATACENTER_NAME', 'CREATED_AT', 'UPDATED_AT'])
   })
 })
 

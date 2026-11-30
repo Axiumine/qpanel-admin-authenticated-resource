@@ -1,7 +1,7 @@
 export const typeDefs = /* GraphQL */ `
   """
-  A place the agency's servers run in: a provider's datacenter, an office, a rack at home. A database instance names the
-  datacenters its nodes are in.
+  A place the agency's servers run in: a provider's datacenter, an office, a rack at home. Each server is in one (servers), and a
+  database instance names the datacenters its nodes are in.
   """
   type Datacenter {
     id: ID!
@@ -111,7 +111,7 @@ export const typeDefs = /* GraphQL */ `
     updateDatacenter(id: ID!, input: DatacenterUpdateInput!): Datacenter!
 
     """
-    Answers true. Errors: NOT_FOUND, CONFLICT (a database instance still has a node in this datacenter).
+    Answers true. Errors: NOT_FOUND, CONFLICT (a database instance still has a node in this datacenter, or it still has a server).
     """
     deleteDatacenter(id: ID!): Boolean!
   }

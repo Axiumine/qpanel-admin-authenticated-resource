@@ -5,7 +5,7 @@ authenticated GraphQL endpoint, plus a health endpoint. Port **4143**. Koa 3 + A
 `@thedoctorweb_agency/qpanel-common`) and the Redis cluster. One tier, one admin, no roles (ADR-004, ADR-008).
 
 > **Status:** the wiring, the auth middleware, the error model, the health endpoint, the account operations (`session`, `me`, `changePassword`,
-> `requestEmailChange`) and the registrar, client, domain, subdomain, service, datacenter, database instance, management account, application database, secret and audit log modules (below) are in, `revealSecret` included. Statistics do not exist yet. The
+> `requestEmailChange`) and the registrar, client, domain, subdomain, service, datacenter, server, database instance, management account, application database, secret and audit log modules (below) are in, `revealSecret` included. Statistics do not exist yet. The
 > authorization service (4142) mints the tokens; this service only reads them.
 
 | Endpoint | What |
@@ -36,7 +36,7 @@ src/
   input/                 what every module reads its arguments with: text (trim, blank is null, caps, no NUL), ids (a UUID or NOT_FOUND / BAD_USER_INPUT), IBAN,
                          DNS names (IDN, FQDN), calendar dates and the clock's dates, billing (price, payment terms)
   lists/                 what every list shares: paging (limit 1-100, offset), the escaped ILIKE pattern, the `sort` argument
-  modules/<domain>/      one folder per domain: typeDefs.mts, resolvers.mts, index.mts   (today: session, account, registrar, client, domain, subdomain, service, datacenter, dbInstance, dbAccount, appDatabase, secret, audit, stats)
+  modules/<domain>/      one folder per domain: typeDefs.mts, resolvers.mts, index.mts   (today: session, account, registrar, client, domain, subdomain, service, datacenter, server, dbInstance, dbAccount, appDatabase, secret, audit, stats)
 test/
   unit/                  the whole Koa + Apollo stack over small fakes of Redis and PostgreSQL, on an ephemeral port
   integration/           the real service against `qpanel_test` and the Redis cluster
@@ -105,6 +105,7 @@ Authentication runs before the body is read. A Redis failure is a 500 `INTERNAL_
 | `createSubdomain`, `updateSubdomain`, `deleteSubdomain`, `Domain.subdomains` | `subdomain` | [Subdomains and services](#subdomains-and-services) |
 | `createService`, `updateService`, `deleteService`, `Subdomain.services` | `service` | [Subdomains and services](#subdomains-and-services) |
 | `datacenters`, `datacenter`, `createDatacenter`, `updateDatacenter`, `deleteDatacenter` | `datacenter` | [Datacenters, database instances and accounts](#datacenters-database-instances-and-accounts) |
+| `servers`, `server`, `createServer`, `updateServer`, `deleteServer` | `server` | [Datacenters, database instances and accounts](#datacenters-database-instances-and-accounts) |
 | `dbInstances`, `dbInstance`, `createDbInstance`, `updateDbInstance`, `deleteDbInstance`, `DbInstance.accounts`, `DbInstance.appDatabases` | `dbInstance` | [Datacenters, database instances and accounts](#datacenters-database-instances-and-accounts) |
 | `dbAccount`, `createDbAccount`, `updateDbAccount`, `deleteDbAccount`, `DbAccount.instance` | `dbAccount` | [Datacenters, database instances and accounts](#datacenters-database-instances-and-accounts) |
 | `appDatabaseUser`, `createAppDatabase`, `updateAppDatabase`, `deleteAppDatabase`, `createAppDatabaseUser`, `updateAppDatabaseUser`, `deleteAppDatabaseUser`, `linkSubdomainDatabaseUser`, `unlinkSubdomainDatabaseUser`, `AppDatabase.users`, `AppDatabase.instance`, `AppDatabaseUser.appDatabase`, `AppDatabaseUser.subdomains`, `Subdomain.databaseUsers` | `appDatabase` | [Application databases, their users and the connection data](#application-databases-their-users-and-the-connection-data) |
@@ -164,7 +165,7 @@ SocketLabs Injection API, no environment read, never `SocketLabsLib`). Tests inj
 
 ## Sorting
 
-Every paged list (`registrars`, `clients`, `domains`, `datacenters`, `dbInstances`, `auditEvents`) takes `sort: [XSort!]`, a list of `{ field, direction = ASC }` read in
+Every paged list (`registrars`, `clients`, `domains`, `datacenters`, `servers`, `dbInstances`, `auditEvents`) takes `sort: [XSort!]`, a list of `{ field, direction = ASC }` read in
 one place (`readSort` and `orderBySort`, `src/lists/lists.mts`):
 
 - The entries **apply in order**: the second decides between the rows the first calls equal, and so on. A field named twice is `BAD_USER_INPUT`, before any statement.
@@ -258,18 +259,36 @@ gains `domains`: the holder's domains by name, a field resolver, read only when 
 
 The rules of [Domains](#domains) hold here too. The SDL: `src/modules/subdomain/typeDefs.mts`, `src/modules/service/typeDefs.mts`.
 
-**The tree.** `domain(id)` answers `subdomains` (by label), each with its `services` (by name, case-insensitive): **one statement per level**, so a domain costs three statements however many subdomains and services it has
-(the domain, its subdomains, then the services of all of them with one `IN` list). `Domain.subdomains` is a field resolver, read only when the query asks for it, and it carries the services with it;
+**The tree.** `domain(id)` answers `subdomains` (by label), each with its `services` (by name, case-insensitive): **one statement per level**, so a domain costs four statements however many subdomains and services it has
+(the domain, its subdomains, the services of all of them with one `IN` list, then the servers those name with another; none of the last when no service names a server). `Domain.subdomains` is a field resolver, read only when the query asks for it, and it carries the services and their servers with it;
 `Subdomain.services` reads its own only for a subdomain that did not come out of a tree (a mutation's answer). There is no `subdomain(id)` or `service(id)` query: the tree is how both are read.
 
-**Subdomains.** `createSubdomain(input: { idDomain, label, environment, notes })`, `updateSubdomain(id, input)`, `deleteSubdomain(id)`. `label` is one or more DNS labels joined by dots (`staging`, `api.staging`), lower case,
-each a valid label (1 to 63 letters, digits and hyphens, no hyphen at either end), and an IDN label is stored as its A-label (`müller` becomes `xn--mller-kva`). The FQDN `label.domain` is at most 253 characters, which is
-why creating or relabelling reads the domain's name first. Every subdomain answers `fqdn` (A-labels, what DNS knows) and `unicodeFqdn`. `environment` is `DEVELOPMENT`, `TESTING`, `STAGING`, `PRODUCTION` or `null`
+**Subdomains.** `createSubdomain(input)`, `updateSubdomain(id, input)`, `deleteSubdomain(id)`. `label` is one or more DNS labels joined by dots (`staging`, `api.staging`), lower case,
+each a valid label (1 to 63 letters, digits and hyphens, no hyphen at either end), and an IDN label is stored as its A-label (`müller` becomes `xn--mller-kva`). The label may also be `@`, alone: the domain itself, whose
+`fqdn` and `unicodeFqdn` are the domain's name; a domain has at most one. The FQDN `label.domain` is at most 253 characters, which is why creating or relabelling reads the domain's name first. Every subdomain answers `fqdn` (A-labels, what DNS knows) and `unicodeFqdn`. `environment` is `DEVELOPMENT`, `TESTING`, `STAGING`, `PRODUCTION` or `null`
 (no environment). A label already used under the domain, in any case, is `CONFLICT`. The domain of a new subdomain must exist: `NOT_FOUND` (it is the parent, as `addClientNote`'s client), and an update never moves a
 subdomain to another domain. Deleting a subdomain deletes its services and its links to database users.
 
-**Services.** `createService(input: { idSubdomain, name, port, priceCents, invoiceFrequency, paymentTermsDays, notes })`, `updateService(id, input)`, `deleteService(id)`. `name` is 1 to 100 characters, unique within
-the subdomain (`CONFLICT`). `port` is 1 to 65535 or `null`. **The three billing fields are one group** (ADR-019: `service_billing_all_or_none`): all `null`, a service that is not invoiced on its own, or all set
+**Everything at once.** Besides `idDomain`, `label`, `environment` and `notes`, `createSubdomain` takes three lists, each of at most 50 entries, absent, `null` or empty for none (`src/modules/subdomain/contents.mts`):
+
+- `services`: the fields of `createService` without `idSubdomain`, with its rules;
+- `idAppDatabaseUsers`: existing application database users to link; an id named twice counts once;
+- `newDatabaseUsers`: users to create and link. Each takes the fields of `createAppDatabaseUser` and **exactly one** of `idAppDatabase` (an existing database) and `newDatabase: { idDbInstance, name }` (a database made for
+  it, with the rules of `createAppDatabase`). Engine rules, roles and the write-only password are those of [users](#application-databases-their-users-and-the-connection-data); the password goes through the secret module.
+
+**All of it is one transaction**: a refusal of any entry leaves no subdomain, service, database, user, secret or link behind. Every field that can be checked without PostgreSQL is checked before the transaction opens. An
+`idServer`, a user id, `idAppDatabase` or `idDbInstance` that names nothing is `BAD_USER_INPUT` (it is a reference inside an input), as are a database name or a host pattern the instance's engine does not accept; a name or
+an endpoint already taken, by a stored row or by another entry of the same call, is `CONFLICT`. The code does not say which entry failed. Two new users cannot share one `newDatabase` (the second insert of its name is
+`CONFLICT`): create the database with the first, and add the second user to it afterwards. `updateSubdomain` takes none of the three lists.
+
+**Services.** `createService(input: { idSubdomain, name, port, idServer, host, priceCents, invoiceFrequency, paymentTermsDays, notes })`, `updateService(id, input)`, `deleteService(id)`. `name` is 1 to 100 characters, unique within
+the subdomain (`CONFLICT`). `port` is 1 to 65535 or `null`.
+
+**Where a service runs.** `idServer` names a [server](#datacenters-database-instances-and-accounts) (`BAD_USER_INPUT` for one that is not there) and `host` is the address the service listens on there: `localhost`, an IPv4
+address or an IPv6 address, without brackets, a zone id or a netmask, stored and answered in canonical form (lower case, IPv6 zeros compressed; `normalizeAddress`, `src/input/dns.mts`); a blank one is `null`. **A host needs a
+server**: `BAD_USER_INPUT`, which on an update that names only one of the two is the database's check (`service_host_needs_server`), so removing the server of a service that has a host takes `idServer: null` and `host: null`.
+**(server, address, port) is unique** across all services when all three are set, with `localhost` counting as `127.0.0.1` (`service_id_server_host_port_unique`): `CONFLICT`. `Service.server` answers the server with its
+datacenter name. **The three billing fields are one group** (ADR-019: `service_billing_all_or_none`): all `null`, a service that is not invoiced on its own, or all set
 (`priceCents` at least 0, `invoiceFrequency`, `paymentTermsDays` 0 to 365). On a create, name none of them or all three. On an update, **name none and nothing changes; name any and the three are written together**, an
 absent one counting as `null`, so `priceCents: null` alone clears the group, and a price with no frequency is `BAD_USER_INPUT` (never the database's check, which would be a masked failure). `notes` as for a domain.
 
@@ -279,8 +298,14 @@ The rules of [Registrars and clients](#registrars-and-clients) hold here too (se
 
 **Datacenters.** `datacenters(search, sort, limit, offset)`, `datacenter(id)`, `createDatacenter(input: { name, provider, region, notes })`, `updateDatacenter(id, input)`, `deleteDatacenter(id)`. `name` is 1 to 100
 characters and unique (`CONFLICT`); `provider` and `region` are up to 100 characters, `notes` up to 10000; a blank text or `null` clears an optional field, and `name` cannot be cleared. `search` matches the
-name, the provider and the region; the sort fields ([Sorting](#sorting)) are `NAME`, `PROVIDER`, `REGION`, `CREATED_AT`, `UPDATED_AT` (default `NAME ASC`). A datacenter that a database instance still has a node in cannot be deleted: `CONFLICT`
-(`db_instance_node.id_datacenter` is `ON DELETE RESTRICT`).
+name, the provider and the region; the sort fields ([Sorting](#sorting)) are `NAME`, `PROVIDER`, `REGION`, `CREATED_AT`, `UPDATED_AT` (default `NAME ASC`). A datacenter that still has a server, or a node of a database instance, cannot be deleted: `CONFLICT`
+(`server.id_datacenter` and `db_instance_node.id_datacenter` are `ON DELETE RESTRICT`).
+
+**Servers.** The machines of a datacenter that services run on. `servers(idDatacenter, search, sort, limit, offset)`, `server(id)`, `createServer(input: { idDatacenter, name, notes })`, `updateServer(id, input: { name, notes })`,
+`deleteServer(id)`; every server answers `datacenterName`, joined in. `name` is 1 to 100 characters, unique **within its datacenter**, ignoring case (`CONFLICT`); `notes` as everywhere, and `name` cannot be cleared. The datacenter of a new
+server must exist (`NOT_FOUND`: it is the parent) and a server does not move to another one. `servers` is both a datacenter's list (`idDatacenter`) and the picker of a service (without it); an `idDatacenter` that names nothing
+answers an empty page. `search` matches the server's name and the datacenter's; the sort fields are `NAME`, `DATACENTER_NAME`, `CREATED_AT`, `UPDATED_AT`, and the default is `DATACENTER_NAME ASC`, `NAME ASC`. A server a
+service still runs on cannot be deleted: `CONFLICT`. The SDL: `src/modules/server/typeDefs.mts`.
 
 **Database instances.** `dbInstances(search, sort, limit, offset, engine, environment, idDatacenter)`, `dbInstance(id)`, `createDbInstance(input)`, `updateDbInstance(id, input)`, `deleteDbInstance(id)`.
 An instance is the row (`engine`, `name` unique, `version`, `topology`, `replicaSetName`, `environments`, `tls`, `srvHost`, `params`, `notes`) and its **nodes**: `nodes: [{ idDatacenter, host, port, nodeRole }]`,

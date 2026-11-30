@@ -1,9 +1,17 @@
+import type { Database } from '@thedoctorweb_agency/qpanel-common/db/schema'
+import type { MasterKeyRing } from '@thedoctorweb_agency/qpanel-common/encryption/masterKeyRing'
 import type { SecretPurpose } from '@thedoctorweb_agency/qpanel-common/encryption/secretCipher'
-import { sql } from 'kysely'
+import { type Kysely, sql } from 'kysely'
 
 import type { RequestContext } from '../../context.mts'
 import { orNotFound, readId } from '../../input/id.mts'
-import { applyEngineRules, type DbAccountUpdateInput, readCredentialCreate, readCredentialUpdate } from '../dbAccount/input.mts'
+import {
+  applyEngineRules,
+  type DbAccountUpdateInput,
+  type DbAccountValues,
+  readCredentialCreate,
+  readCredentialUpdate
+} from '../dbAccount/input.mts'
 import { storeNewPassword, updateWithPassword } from '../secret/store.mts'
 import { loadAppDatabase } from './databaseResolvers.mts'
 import { type AppDatabaseUserView, type AppDatabaseView, toAppDatabaseUser } from './model.mts'
@@ -20,6 +28,25 @@ export interface AppDatabaseUserInput {
   readonly roles?: readonly string[] | null
   readonly password?: string | null
   readonly notes?: string | null
+}
+
+/**
+ * Inserts a user and stores its password, in the caller's transaction (the two commit or roll back together): the one write of a new
+ * application database user. The values have passed `applyEngineRules`; the password goes to `src/modules/secret/` and nowhere else.
+ */
+export async function insertAppDatabaseUser(
+  trx: Kysely<Database>,
+  ring: MasterKeyRing,
+  user: DbAccountValues & { readonly username: string; readonly idAppDatabase: string },
+  password: string | undefined
+) {
+  const idSecret = await storeNewPassword(trx, ring, PASSWORD_PURPOSE, password)
+
+  return await trx
+    .insertInto('appDatabaseUser')
+    .values({ ...user, idSecret })
+    .returningAll()
+    .executeTakeFirstOrThrow()
 }
 
 /** `AppDatabase.users`: the users of the database by username (ignoring case), then by id. Read only when the database was not read with its instance. */
@@ -74,15 +101,9 @@ export async function createAppDatabaseUser(
   const { values, password } = readCredentialCreate(args.input)
   const context = orNotFound(await databaseContext(db, idAppDatabase))
   const checked = applyEngineRules(context.engine, values, true)
-  const row = await db.transaction().execute(async (trx) => {
-    const idSecret = await storeNewPassword(trx, masterKeyRing, PASSWORD_PURPOSE, password)
-
-    return await trx
-      .insertInto('appDatabaseUser')
-      .values({ ...checked, idAppDatabase, idSecret })
-      .returningAll()
-      .executeTakeFirstOrThrow()
-  })
+  const row = await db
+    .transaction()
+    .execute(async (trx) => await insertAppDatabaseUser(trx, masterKeyRing, { ...checked, idAppDatabase }, password))
 
   return toAppDatabaseUser({ ...row, ...context })
 }

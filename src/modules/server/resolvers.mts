@@ -1,0 +1,135 @@
+import type { Database } from '@thedoctorweb_agency/qpanel-common/db/schema'
+import { type Kysely, sql } from 'kysely'
+
+import type { RequestContext } from '../../context.mts'
+import { orNotFound, readId, readReferenceId } from '../../input/id.mts'
+import { ifGiven } from '../../input/text.mts'
+import {
+  orderBySort,
+  type Page,
+  type PagingArgs,
+  readPaging,
+  readSearchPattern,
+  readSort,
+  type SortArg,
+  type SortExpressions
+} from '../../lists/lists.mts'
+import { readServerCreate, readServerUpdate, type ServerCreateInput, type ServerUpdateInput } from './input.mts'
+import { type ServerView, toServer } from './model.mts'
+import { serverRows, serversWithDatacenter } from './query.mts'
+
+export type ServerSortField = 'NAME' | 'DATACENTER_NAME' | 'CREATED_AT' | 'UPDATED_AT'
+
+export interface ServersArgs extends PagingArgs {
+  readonly idDatacenter?: string | null
+  readonly search?: string | null
+  readonly sort?: readonly SortArg<ServerSortField>[] | null
+}
+
+/** What each sortable field orders by (`SortExpressions`). */
+const SORTS: SortExpressions<Database, 'server' | 'datacenter', ServerSortField> = {
+  NAME: (eb) => eb.fn('lower', ['server.name']),
+  DATACENTER_NAME: (eb) => eb.fn('lower', ['datacenter.name']),
+  CREATED_AT: (eb) => eb.ref('server.createdAt'),
+  UPDATED_AT: (eb) => eb.ref('server.updatedAt')
+}
+
+/** By datacenter, then by name: the order of a picker, and by name alone for one datacenter's servers. */
+const DEFAULT_SORT: readonly SortArg<ServerSortField>[] = [
+  { field: 'DATACENTER_NAME', direction: 'ASC' },
+  { field: 'NAME', direction: 'ASC' }
+]
+
+/** The server `id` as GraphQL answers it, or `NOT_FOUND`. */
+async function loadServer(db: Kysely<Database>, id: string): Promise<ServerView> {
+  const row = await serverRows(serversWithDatacenter(db)).where('server.id', '=', id).executeTakeFirst()
+
+  return toServer(orNotFound(row))
+}
+
+/**
+ * `Query.servers`: a page and the number of matches, of one datacenter or of all of them. The search matches the server's name and
+ * its datacenter's. Ties are broken by id.
+ */
+export async function listServers(_parent: unknown, args: ServersArgs, { db }: RequestContext): Promise<Page<ServerView>> {
+  const { limit, offset } = readPaging(args)
+  const pattern = readSearchPattern(args.search)
+  const idDatacenter = ifGiven(args.idDatacenter, readReferenceId)
+  const sort = readSort(args.sort, DEFAULT_SORT)
+
+  let matches = serversWithDatacenter(db)
+
+  if (idDatacenter !== undefined) matches = matches.where('server.idDatacenter', '=', idDatacenter)
+  if (pattern !== undefined)
+    matches = matches.where((eb) => eb.or([eb('server.name', 'ilike', pattern), eb('datacenter.name', 'ilike', pattern)]))
+
+  const [rows, count] = await Promise.all([
+    orderBySort(serverRows(matches), sort, SORTS, 'server.id').limit(limit).offset(offset).execute(),
+    matches.select((eb) => eb.fn.countAll<string>().as('total')).executeTakeFirstOrThrow()
+  ])
+
+  return { items: rows.map(toServer), total: Number(count.total) }
+}
+
+/** `Query.server`. */
+export async function getServer(_parent: unknown, args: { id: string }, { db }: RequestContext): Promise<ServerView> {
+  return await loadServer(db, readId(args.id))
+}
+
+/**
+ * `Mutation.createServer`. The datacenter must exist (`NOT_FOUND`: it is the parent). A name already used in the datacenter, in any
+ * case, is the unique violation: `CONFLICT`.
+ */
+export async function createServer(
+  _parent: unknown,
+  args: { input: ServerCreateInput },
+  { db }: RequestContext
+): Promise<ServerView> {
+  const idDatacenter = readId(args.input.idDatacenter)
+  const values = readServerCreate(args.input)
+  const datacenter = orNotFound(
+    await db.selectFrom('datacenter').select('name').where('id', '=', idDatacenter).executeTakeFirst()
+  )
+  const row = await db
+    .insertInto('server')
+    .values({ ...values, idDatacenter })
+    .returningAll()
+    .executeTakeFirstOrThrow()
+
+  return toServer({ ...row, datacenterName: datacenter.name })
+}
+
+/** `Mutation.updateServer`: sets what the input names. `updated_at` is always set (see `updateRegistrar`). */
+export async function updateServer(
+  _parent: unknown,
+  args: { id: string; input: ServerUpdateInput },
+  { db }: RequestContext
+): Promise<ServerView> {
+  const id = readId(args.id)
+  const values = readServerUpdate(args.input)
+
+  orNotFound(
+    await db
+      .updateTable('server')
+      .set({ ...values, updatedAt: sql`now()` })
+      .where('id', '=', id)
+      .returning('id')
+      .executeTakeFirst()
+  )
+
+  return await loadServer(db, id)
+}
+
+/** `Mutation.deleteServer`. A server a service still runs on is the database's restrict violation: `CONFLICT`. */
+export async function deleteServer(_parent: unknown, args: { id: string }, { db }: RequestContext): Promise<boolean> {
+  const id = readId(args.id)
+
+  orNotFound(await db.deleteFrom('server').where('id', '=', id).returning('id').executeTakeFirst())
+
+  return true
+}
+
+export const resolvers = {
+  Query: { servers: listServers, server: getServer },
+  Mutation: { createServer, updateServer, deleteServer }
+}

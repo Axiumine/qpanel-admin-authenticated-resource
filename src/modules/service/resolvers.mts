@@ -1,14 +1,33 @@
-import type { Database } from '@thedoctorweb_agency/qpanel-common/db/schema'
-import { type Kysely, sql } from 'kysely'
+import type { Database, ServiceTable } from '@thedoctorweb_agency/qpanel-common/db/schema'
+import { type Kysely, type Selectable, sql } from 'kysely'
 
 import type { RequestContext } from '../../context.mts'
 import { orNotFound, readId } from '../../input/id.mts'
+import { requireServers, serversById } from '../server/query.mts'
 import { readServiceCreate, readServiceUpdate, type ServiceCreateInput, type ServiceUpdateInput } from './input.mts'
 import { type ServiceView, toService } from './model.mts'
 
+/** The rows as GraphQL answers them, their servers read in one statement for all of them (none when no row names one). */
+async function withServers(db: Kysely<Database>, rows: readonly Selectable<ServiceTable>[]): Promise<ServiceView[]> {
+  const servers = await serversById(
+    db,
+    rows.flatMap((row) => (row.idServer === null ? [] : [row.idServer]))
+  )
+
+  return rows.map((row) => toService(row, servers))
+}
+
+/** One row as GraphQL answers it. */
+async function withServer(db: Kysely<Database>, row: Selectable<ServiceTable>): Promise<ServiceView> {
+  const servers = await serversById(db, row.idServer === null ? [] : [row.idServer])
+
+  return toService(row, servers)
+}
+
 /**
- * The services of these subdomains, by name (lower case) and id: **one statement for any number of subdomains**, which is how a
- * tree read stays at one query per level. The caller never passes an empty list (`in ()` is not SQL).
+ * The services of these subdomains, by name (lower case) and id, each with its server: **one statement for the services and one for
+ * their servers, for any number of subdomains**, which is how a tree read stays at one query per level. The caller never passes an
+ * empty list (`in ()` is not SQL).
  */
 export async function servicesOfSubdomains(db: Kysely<Database>, idSubdomains: readonly string[]): Promise<ServiceView[]> {
   const rows = await db
@@ -19,11 +38,11 @@ export async function servicesOfSubdomains(db: Kysely<Database>, idSubdomains: r
     .orderBy('id')
     .execute()
 
-  return rows.map(toService)
+  return await withServers(db, rows)
 }
 
 /**
- * `Subdomain.services`. A subdomain read through `Domain.subdomains` already carries its services (one statement for the whole
+ * `Subdomain.services`. A subdomain read through `Domain.subdomains` already carries its services (read once for the whole
  * domain); one that comes out of a mutation does not, and asks for its own.
  */
 export async function listServices(
@@ -35,8 +54,9 @@ export async function listServices(
 }
 
 /**
- * `Mutation.createService`. The subdomain must exist (`NOT_FOUND`: it is the parent, as for `addClientNote`). A name already used
- * in the subdomain is the unique violation: `CONFLICT`. The three billing fields come together or not at all.
+ * `Mutation.createService`. The subdomain must exist (`NOT_FOUND`: it is the parent, as for `addClientNote`), and a named server too
+ * (`BAD_USER_INPUT`). A name already used in the subdomain, or a server, host and port already taken, is a unique violation:
+ * `CONFLICT`. The three billing fields come together or not at all.
  */
 export async function createService(
   _parent: unknown,
@@ -47,6 +67,7 @@ export async function createService(
   const values = readServiceCreate(args.input)
 
   orNotFound(await db.selectFrom('subdomain').select('id').where('id', '=', idSubdomain).executeTakeFirst())
+  await requireServers(db, [values])
 
   const row = await db
     .insertInto('service')
@@ -54,7 +75,7 @@ export async function createService(
     .returningAll()
     .executeTakeFirstOrThrow()
 
-  return toService(row)
+  return await withServer(db, row)
 }
 
 /** `Mutation.updateService`: sets what the input names. `updated_at` is always set (see `updateRegistrar`). */
@@ -65,6 +86,9 @@ export async function updateService(
 ): Promise<ServiceView> {
   const id = readId(args.id)
   const values = readServiceUpdate(args.input)
+
+  await requireServers(db, [values])
+
   const row = await db
     .updateTable('service')
     .set({ ...values, updatedAt: sql`now()` })
@@ -72,7 +96,7 @@ export async function updateService(
     .returningAll()
     .executeTakeFirst()
 
-  return toService(orNotFound(row))
+  return await withServer(db, orNotFound(row))
 }
 
 /** `Mutation.deleteService`. */

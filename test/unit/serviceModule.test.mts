@@ -27,6 +27,8 @@ const SERVICE_ROW = {
   id_subdomain: SUBDOMAIN_ID,
   name: 'nginx',
   port: 443,
+  id_server: null,
+  host: null,
   price_cents: 1000,
   invoice_frequency: 'monthly',
   payment_terms_days: 30,
@@ -35,7 +37,19 @@ const SERVICE_ROW = {
   updated_at: UPDATED
 }
 
+const SERVER_ID = '0190aaaa-bbbb-7ccc-8ddd-eeeeffff0055'
+const SERVER_ROW = {
+  id: SERVER_ID,
+  id_datacenter: ID,
+  name: 'web1',
+  notes: null,
+  created_at: CREATED,
+  updated_at: UPDATED,
+  datacenter_name: 'Hetzner'
+}
+
 const FIELDS = 'id idSubdomain name port priceCents invoiceFrequency paymentTermsDays notes createdAt updatedAt'
+const HOSTED = `idServer host server { id idDatacenter datacenterName name notes createdAt updatedAt }`
 const EXPECTED = {
   id: ID,
   idSubdomain: SUBDOMAIN_ID,
@@ -55,6 +69,8 @@ function answering(...entries: [RegExp, Record<string, unknown>[]][]): (sql: str
 }
 
 const PARENT = /^select "id" from "qpanel"."subdomain"/u
+const KNOWN_SERVERS = /^select "id" from "qpanel"."server"/u
+const SERVERS = /^select "qpanel"."server"\.\*/u
 const INSERT = /^insert into "qpanel"."service"/u
 const UPDATE = /^update "qpanel"."service"/u
 
@@ -313,6 +329,117 @@ describe('Mutation.updateService over a fake PostgreSQL', () => {
     expect((await app.post({ query: UPDATE_MUTATION, variables: { id: ID, input: {} } })).json()).toMatchObject({
       data: { updateService: { invoiceFrequency: shown } }
     })
+  })
+})
+
+describe('a service on a server, over a fake PostgreSQL', () => {
+  const hosted = { ...SERVICE_ROW, id_server: SERVER_ID, host: '10.0.0.1' }
+  const world = answering(
+    [PARENT, [{ id: SUBDOMAIN_ID }]],
+    [KNOWN_SERVERS, [{ id: SERVER_ID }]],
+    [SERVERS, [SERVER_ROW]],
+    [INSERT, [hosted]],
+    [UPDATE, [hosted]]
+  )
+  const answer = {
+    idServer: SERVER_ID,
+    host: '10.0.0.1',
+    server: {
+      id: SERVER_ID,
+      idDatacenter: ID,
+      datacenterName: 'Hetzner',
+      name: 'web1',
+      notes: null,
+      createdAt: '2026-11-28T10:00:00.123Z',
+      updatedAt: '2026-11-28T11:30:00.456Z'
+    }
+  }
+  const create = `mutation ($input: ServiceInput!) { createService(input: $input) { ${HOSTED} } }`
+  const update = `mutation ($id: ID!, $input: ServiceUpdateInput!) { updateService(id: $id, input: $input) { ${HOSTED} } }`
+
+  it('createService checks the server, writes it and the host, and answers the server from one statement', async () => {
+    const app = await start({ db: { rows: world } })
+    const response = await app.post({
+      query: create,
+      variables: { input: { ...REQUIRED, idServer: SERVER_ID, host: ' 10.0.0.1 ' } }
+    })
+
+    expect(response.json()).toEqual({ data: { createService: answer } })
+    expect(app.fakeDb.queries.slice(1)).toEqual([
+      { sql: 'select "id" from "qpanel"."server" where "id" in ($1)', parameters: [SERVER_ID] },
+      {
+        sql: 'insert into "qpanel"."service" ("id_server", "host", "name", "id_subdomain") values ($1, $2, $3, $4) returning *',
+        parameters: [SERVER_ID, '10.0.0.1', 'nginx', SUBDOMAIN_ID]
+      },
+      {
+        sql: 'select "qpanel"."server".*, "qpanel"."datacenter"."name" as "datacenter_name" from "qpanel"."server" inner join "qpanel"."datacenter" on "qpanel"."datacenter"."id" = "qpanel"."server"."id_datacenter" where "qpanel"."server"."id" in ($1)',
+        parameters: [SERVER_ID]
+      }
+    ])
+  })
+
+  it('updateService checks the server it moves to and answers it', async () => {
+    const app = await start({ db: { rows: world } })
+    const response = await app.post({ query: update, variables: { id: ID, input: { idServer: SERVER_ID, host: 'LocalHost' } } })
+
+    expect(response.json()).toEqual({ data: { updateService: answer } })
+    expect(app.fakeDb.queries[0]).toEqual({
+      sql: 'select "id" from "qpanel"."server" where "id" in ($1)',
+      parameters: [SERVER_ID]
+    })
+    expect(app.fakeDb.queries[1]?.parameters).toEqual([SERVER_ID, 'localhost', ID])
+  })
+
+  it('updateService clears the server and the host with null, asking for no server', async () => {
+    const app = await start({ db: { rows: answering([UPDATE, [SERVICE_ROW]]) } })
+    const response = await app.post({ query: update, variables: { id: ID, input: { idServer: null, host: null } } })
+
+    expect(response.json()).toEqual({ data: { updateService: { idServer: null, host: null, server: null } } })
+    expect(app.fakeDb.queries).toEqual([
+      {
+        sql: 'update "qpanel"."service" set "id_server" = $1, "host" = $2, "updated_at" = now() where "id" = $3 returning *',
+        parameters: [null, null, ID]
+      }
+    ])
+  })
+
+  it.each([
+    ['createService', create, { input: { ...REQUIRED, idServer: SERVER_ID } }],
+    ['updateService', update, { id: ID, input: { idServer: SERVER_ID } }]
+  ])('%s answers BAD_USER_INPUT for a server that is not there, and writes nothing', async (_name, query, variables) => {
+    const app = await start({ db: { rows: answering([PARENT, [{ id: SUBDOMAIN_ID }]]) } })
+    const response = await app.post({ query, variables })
+
+    expect(response.json()).toMatchObject({ errors: [{ extensions: { code: 'BAD_USER_INPUT' } }] })
+    expect(app.fakeDb.statements.every((sql) => sql.startsWith('select'))).toBe(true)
+  })
+
+  it('refuses a bad address, a bad server id and a host without a server before asking PostgreSQL', async () => {
+    const app = await start()
+
+    for (const input of [
+      { ...REQUIRED, idServer: 'nope' },
+      { ...REQUIRED, idServer: SERVER_ID, host: 'db1.example.test' },
+      { ...REQUIRED, idServer: SERVER_ID, host: '10.0.0.0/8' },
+      { ...REQUIRED, host: '10.0.0.1' },
+      { ...REQUIRED, idServer: null, host: 'localhost' }
+    ]) {
+      expect((await app.post({ query: create, variables: { input } })).json(), JSON.stringify(input)).toMatchObject({
+        errors: [{ extensions: { code: 'BAD_USER_INPUT' } }]
+      })
+    }
+
+    expect(
+      (await app.post({ query: update, variables: { id: ID, input: { idServer: null, host: '::1' } } })).json()
+    ).toMatchObject({ errors: [{ extensions: { code: 'BAD_USER_INPUT' } }] })
+    expect(app.fakeDb.statements).toEqual([])
+  })
+
+  it('answers a server that vanished between the two statements as none', async () => {
+    const app = await start({ db: { rows: answering([UPDATE, [hosted]]) } })
+    const response = await app.post({ query: update, variables: { id: ID, input: {} } })
+
+    expect(response.json()).toEqual({ data: { updateService: { idServer: SERVER_ID, host: '10.0.0.1', server: null } } })
   })
 })
 
