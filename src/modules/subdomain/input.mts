@@ -125,12 +125,15 @@ function readTarget(input: NewDatabaseUserInput): DatabaseTarget {
   const existing = input.idAppDatabase ?? null
   const made = input.newDatabase ?? null
 
-  if (existing !== null && made === null) return { idAppDatabase: readReferenceId(existing) }
+  if (existing !== null) {
+    if (made !== null) throw new AppError('BAD_USER_INPUT')
 
-  if (existing === null && made !== null)
-    return { newDatabase: { idDbInstance: readReferenceId(made.idDbInstance), name: made.name } }
+    return { idAppDatabase: readReferenceId(existing) }
+  }
 
-  throw new AppError('BAD_USER_INPUT')
+  if (made === null) throw new AppError('BAD_USER_INPUT')
+
+  return { newDatabase: { idDbInstance: readReferenceId(made.idDbInstance), name: made.name } }
 }
 
 /**
