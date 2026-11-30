@@ -52,8 +52,9 @@ function userRow(extra: Record<string, unknown> = {}): Record<string, unknown> {
 }
 
 const NEW_ID = /^select uuidv7\(\) as "id"$/u
-const INSTANCE_ENGINE = /^select "engine" from "qpanel"."db_instance" where "id" = \$1$/u
-const DATABASE_ENGINE = /^select "qpanel"."db_instance"."engine" from "qpanel"."app_database" /u
+const INSTANCE_ENGINE = /^select "engine", "topology" from "qpanel"."db_instance" where "id" = \$1$/u
+const DATABASE_ENGINE =
+  /^select "qpanel"."db_instance"."engine", "qpanel"."db_instance"."topology" from "qpanel"."app_database" /u
 const CONTEXT = /^select "qpanel"."app_database"."name" as "database_name", /u
 const USER_JOINED = /^select "qpanel"."app_database_user".\*, /u
 const INSERT_DATABASE = /^insert into "qpanel"."app_database" /u
@@ -69,6 +70,8 @@ const DELETE_SECRET = /^delete from "qpanel"."secret" /u
 interface Scene {
   /** The engine of the instance everything is on. */
   readonly engine?: Engine
+  /** Its topology: `standalone` unless a scene says otherwise. */
+  readonly topology?: 'standalone' | 'cluster'
   /** What the user's row says about its secret (`null`: none). */
   readonly idSecret?: string | null
   /** The row the user's insert and update answer. */
@@ -92,7 +95,8 @@ async function start(scene: Scene = {}): Promise<TestApp> {
       ...(scene.failure === undefined ? {} : { failure: scene.failure }),
       rows: (sql) => {
         if (NEW_ID.test(sql)) return [{ id: NEW_SECRET }]
-        if (INSTANCE_ENGINE.test(sql) || DATABASE_ENGINE.test(sql)) return found ? [{ engine }] : []
+        if (INSTANCE_ENGINE.test(sql) || DATABASE_ENGINE.test(sql))
+          return found ? [{ engine, topology: scene.topology ?? 'standalone' }] : []
         if (CONTEXT.test(sql))
           return found ? [{ database_name: 'app', id_db_instance: INSTANCE, instance_name: 'mongo-main', engine }] : []
         if (USER_JOINED.test(sql)) return found ? [userRow({ id_secret: idSecret, engine })] : []
@@ -167,13 +171,13 @@ const USER_ANSWER = {
 }
 
 describe('createAppDatabase', () => {
-  it('reads the engine of the instance, then inserts the database with the name it accepts, and answers it', async () => {
+  it('reads the engine and the topology of the instance, then inserts the database with the name it accepts, and answers it', async () => {
     const app = await start()
     const response = await createDatabase(app, { name: '  app ' })
 
     expect(response.json()).toStrictEqual({ data: { createAppDatabase: DATABASE_ANSWER } })
     expect(app.fakeDb.queries).toStrictEqual([
-      { sql: 'select "engine" from "qpanel"."db_instance" where "id" = $1', parameters: [INSTANCE] },
+      { sql: 'select "engine", "topology" from "qpanel"."db_instance" where "id" = $1', parameters: [INSTANCE] },
       {
         sql: 'insert into "qpanel"."app_database" ("id_db_instance", "name") values ($1, $2) returning *',
         parameters: [INSTANCE, 'app']
@@ -201,6 +205,17 @@ describe('createAppDatabase', () => {
     await createDatabase(app, { name: ' 7 ' })
 
     expect(sent(app, INSERT_DATABASE).parameters).toStrictEqual([INSTANCE, '7'])
+  })
+
+  it('takes the database 0 alone on a Redis cluster', async () => {
+    const app = await start({ engine: 'redis', topology: 'cluster' })
+
+    expect(errorCodes(await createDatabase(app, { name: '1' }))).toStrictEqual(['BAD_USER_INPUT'])
+    expect(steps(app)).toStrictEqual(['select db_instance'])
+
+    await createDatabase(app, { name: '0' })
+
+    expect(sent(app, INSERT_DATABASE).parameters).toStrictEqual([INSTANCE, '0'])
   })
 
   it('answers NOT_FOUND for an instance that does not exist, and for an id that is no UUID without a statement', async () => {
@@ -236,14 +251,14 @@ describe('createAppDatabase', () => {
 })
 
 describe('updateAppDatabase', () => {
-  it('reads the engine through the database, renames it, and sets the update time', async () => {
+  it('reads the engine and the topology through the database, renames it, and sets the update time', async () => {
     const app = await start({ engine: 'postgres' })
     const response = await updateDatabase(app, { name: ' renamed ' })
 
     expect(response.json()).toStrictEqual({ data: { updateAppDatabase: DATABASE_ANSWER } })
     expect(app.fakeDb.queries).toStrictEqual([
       {
-        sql: 'select "qpanel"."db_instance"."engine" from "qpanel"."app_database" inner join "qpanel"."db_instance" on "qpanel"."db_instance"."id" = "qpanel"."app_database"."id_db_instance" where "qpanel"."app_database"."id" = $1',
+        sql: 'select "qpanel"."db_instance"."engine", "qpanel"."db_instance"."topology" from "qpanel"."app_database" inner join "qpanel"."db_instance" on "qpanel"."db_instance"."id" = "qpanel"."app_database"."id_db_instance" where "qpanel"."app_database"."id" = $1',
         parameters: [DATABASE]
       },
       {
@@ -269,6 +284,20 @@ describe('updateAppDatabase', () => {
 
     expect(errorCodes(await updateDatabase(app, { name: 'cache' }))).toStrictEqual(['BAD_USER_INPUT'])
     expect(steps(app)).toStrictEqual(['select app_database'])
+  })
+
+  it('renames a database of a Redis cluster to 0 alone, and still touches one that is not renamed', async () => {
+    const app = await start({ engine: 'redis', topology: 'cluster' })
+
+    expect(errorCodes(await updateDatabase(app, { name: '3' }))).toStrictEqual(['BAD_USER_INPUT'])
+    expect(steps(app)).toStrictEqual(['select app_database'])
+
+    await updateDatabase(app, { name: '0' })
+
+    expect(sent(app, UPDATE_DATABASE).parameters).toStrictEqual(['0', DATABASE])
+    app.fakeDb.statements.length = 0
+    expect((await updateDatabase(app, {})).json()).not.toHaveProperty('errors')
+    expect(steps(app)).toStrictEqual(['select app_database', 'update app_database'])
   })
 
   it('refuses a null name as it refuses a blank one', async () => {

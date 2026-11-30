@@ -1,6 +1,7 @@
 export const typeDefs = /* GraphQL */ `
   """
-  A database an application uses on an instance: a PostgreSQL, MySQL or MongoDB database, or a Redis database index (0 to 15, as text).
+  A database an application uses on an instance: a PostgreSQL, MySQL or MongoDB database, or a Redis database index (0 to 15, as
+  text; a Redis Cluster has 0 alone).
   """
   type AppDatabase {
     id: ID!
@@ -89,7 +90,8 @@ export const typeDefs = /* GraphQL */ `
 
   """
   A new application database. name is checked against the instance's engine: PostgreSQL up to 63 bytes, MySQL up to 64 characters, MongoDB
-  up to 63 bytes with none of / \\ . " $ * < > : | ? and no space, Redis a database index 0 to 15 written as text. Unique on the instance.
+  up to 63 bytes with none of / \\ . " $ * < > : | ? and no space, Redis a database index 0 to 15 written as text, and 0 alone on an
+  instance with the CLUSTER topology (a Redis Cluster has database 0 only). Unique on the instance.
   """
   input AppDatabaseInput {
     idDbInstance: ID!

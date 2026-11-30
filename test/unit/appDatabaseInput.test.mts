@@ -1,9 +1,13 @@
+import type { DbEngine, DbTopology } from '@thedoctorweb_agency/qpanel-common/db/schema'
 import { describe, expect, it } from 'vitest'
 
 import { APP_DATABASE_NAME_MAX, readAppDatabaseName } from '../../src/modules/appDatabase/input.mts'
 import { type AppDatabaseUserRow, toAppDatabase, toAppDatabaseUser } from '../../src/modules/appDatabase/model.mts'
 
 const BAD_USER_INPUT = expect.objectContaining({ code: 'BAD_USER_INPUT' }) as unknown
+
+/** The instance a name is read for. */
+const on = (engine: DbEngine, topology: DbTopology = 'standalone') => ({ engine, topology })
 
 describe('the name limits', () => {
   it('are the ones of the brief', () => {
@@ -13,17 +17,17 @@ describe('the name limits', () => {
 
 describe('readAppDatabaseName for PostgreSQL', () => {
   it('trims, and keeps case and punctuation, which the builders escape', () => {
-    expect(readAppDatabaseName('postgres', '  My-App.DB_1 ')).toBe('My-App.DB_1')
+    expect(readAppDatabaseName(on('postgres'), '  My-App.DB_1 ')).toBe('My-App.DB_1')
   })
 
   it('takes 63 characters and refuses 64', () => {
-    expect(readAppDatabaseName('postgres', 'a'.repeat(63))).toHaveLength(63)
-    expect(() => readAppDatabaseName('postgres', 'a'.repeat(64))).toThrow(BAD_USER_INPUT)
+    expect(readAppDatabaseName(on('postgres'), 'a'.repeat(63))).toHaveLength(63)
+    expect(() => readAppDatabaseName(on('postgres'), 'a'.repeat(64))).toThrow(BAD_USER_INPUT)
   })
 
   it('counts bytes: 32 two-byte characters are 64 bytes', () => {
-    expect(readAppDatabaseName('postgres', 'é'.repeat(31))).toHaveLength(31)
-    expect(() => readAppDatabaseName('postgres', 'é'.repeat(32))).toThrow(BAD_USER_INPUT)
+    expect(readAppDatabaseName(on('postgres'), 'é'.repeat(31))).toHaveLength(31)
+    expect(() => readAppDatabaseName(on('postgres'), 'é'.repeat(32))).toThrow(BAD_USER_INPUT)
   })
 
   it.each([
@@ -31,22 +35,22 @@ describe('readAppDatabaseName for PostgreSQL', () => {
     ['blank', '   '],
     ['one with a NUL', 'a\u0000b']
   ])('refuses %s', (_label, raw) => {
-    expect(() => readAppDatabaseName('postgres', raw)).toThrow(BAD_USER_INPUT)
+    expect(() => readAppDatabaseName(on('postgres'), raw)).toThrow(BAD_USER_INPUT)
   })
 })
 
 describe('readAppDatabaseName for MySQL', () => {
   it('takes 64 characters and refuses 65', () => {
-    expect(readAppDatabaseName('mysql', 'a'.repeat(64))).toHaveLength(64)
-    expect(() => readAppDatabaseName('mysql', 'a'.repeat(65))).toThrow(BAD_USER_INPUT)
+    expect(readAppDatabaseName(on('mysql'), 'a'.repeat(64))).toHaveLength(64)
+    expect(() => readAppDatabaseName(on('mysql'), 'a'.repeat(65))).toThrow(BAD_USER_INPUT)
   })
 
   it('counts characters, not bytes: 64 two-byte characters are allowed', () => {
-    expect(readAppDatabaseName('mysql', 'é'.repeat(64))).toHaveLength(64)
+    expect(readAppDatabaseName(on('mysql'), 'é'.repeat(64))).toHaveLength(64)
   })
 
   it('keeps the punctuation the other engines would refuse, which the builders escape', () => {
-    expect(readAppDatabaseName('mysql', ' my app.$1 ')).toBe('my app.$1')
+    expect(readAppDatabaseName(on('mysql'), ' my app.$1 ')).toBe('my app.$1')
   })
 
   it.each([
@@ -54,29 +58,29 @@ describe('readAppDatabaseName for MySQL', () => {
     ['blank', '  '],
     ['one with a NUL', 'a\u0000b']
   ])('refuses %s', (_label, raw) => {
-    expect(() => readAppDatabaseName('mysql', raw)).toThrow(BAD_USER_INPUT)
+    expect(() => readAppDatabaseName(on('mysql'), raw)).toThrow(BAD_USER_INPUT)
   })
 })
 
 describe('readAppDatabaseName for MongoDB', () => {
   it('trims and keeps letters, digits, hyphens and underscores', () => {
-    expect(readAppDatabaseName('mongodb', ' my_app-1 ')).toBe('my_app-1')
+    expect(readAppDatabaseName(on('mongodb'), ' my_app-1 ')).toBe('my_app-1')
   })
 
   it('takes 63 bytes and refuses 64, counting bytes', () => {
-    expect(readAppDatabaseName('mongodb', 'a'.repeat(63))).toHaveLength(63)
-    expect(() => readAppDatabaseName('mongodb', 'a'.repeat(64))).toThrow(BAD_USER_INPUT)
-    expect(() => readAppDatabaseName('mongodb', 'é'.repeat(32))).toThrow(BAD_USER_INPUT)
+    expect(readAppDatabaseName(on('mongodb'), 'a'.repeat(63))).toHaveLength(63)
+    expect(() => readAppDatabaseName(on('mongodb'), 'a'.repeat(64))).toThrow(BAD_USER_INPUT)
+    expect(() => readAppDatabaseName(on('mongodb'), 'é'.repeat(32))).toThrow(BAD_USER_INPUT)
   })
 
   it.each(['/', '\\', '.', ' ', '"', '$', '*', '<', '>', ':', '|', '?'])('refuses %j anywhere in the name', (char) => {
-    expect(() => readAppDatabaseName('mongodb', `a${char}b`)).toThrow(BAD_USER_INPUT)
+    expect(() => readAppDatabaseName(on('mongodb'), `a${char}b`)).toThrow(BAD_USER_INPUT)
 
     // a space at either end is trimmed away before the name is looked at
     if (char === ' ') return
 
-    expect(() => readAppDatabaseName('mongodb', `${char}ab`)).toThrow(BAD_USER_INPUT)
-    expect(() => readAppDatabaseName('mongodb', `ab${char}`)).toThrow(BAD_USER_INPUT)
+    expect(() => readAppDatabaseName(on('mongodb'), `${char}ab`)).toThrow(BAD_USER_INPUT)
+    expect(() => readAppDatabaseName(on('mongodb'), `ab${char}`)).toThrow(BAD_USER_INPUT)
   })
 
   it.each([
@@ -84,17 +88,38 @@ describe('readAppDatabaseName for MongoDB', () => {
     ['blank', '  '],
     ['one with a NUL', 'a\u0000b']
   ])('refuses %s', (_label, raw) => {
-    expect(() => readAppDatabaseName('mongodb', raw)).toThrow(BAD_USER_INPUT)
+    expect(() => readAppDatabaseName(on('mongodb'), raw)).toThrow(BAD_USER_INPUT)
   })
 })
 
 describe('readAppDatabaseName for Redis', () => {
   it.each(Array.from({ length: 16 }, (_, index) => String(index)))('takes the database index %s', (index) => {
-    expect(readAppDatabaseName('redis', index)).toBe(index)
+    expect(readAppDatabaseName(on('redis'), index)).toBe(index)
   })
 
   it('trims', () => {
-    expect(readAppDatabaseName('redis', ' 5 ')).toBe('5')
+    expect(readAppDatabaseName(on('redis'), ' 5 ')).toBe('5')
+  })
+
+  it.each(['replica_set', 'sentinel'] as const)('takes any of the sixteen indexes on a %s instance too', (topology) => {
+    expect(readAppDatabaseName(on('redis', topology), '1')).toBe('1')
+    expect(readAppDatabaseName(on('redis', topology), '15')).toBe('15')
+  })
+
+  it('takes the index 0 on a cluster, trimmed too', () => {
+    expect(readAppDatabaseName(on('redis', 'cluster'), '0')).toBe('0')
+    expect(readAppDatabaseName(on('redis', 'cluster'), ' 0 ')).toBe('0')
+  })
+
+  it.each([...Array.from({ length: 15 }, (_, index) => String(index + 1)), '16', '00', '', 'cache'])(
+    'refuses %j on a cluster, which has database 0 alone',
+    (raw) => {
+      expect(() => readAppDatabaseName(on('redis', 'cluster'), raw)).toThrow(BAD_USER_INPUT)
+    }
+  )
+
+  it.each(['postgres', 'mysql'] as const)('leaves the names of a %s cluster to the rules of its engine', (engine) => {
+    expect(readAppDatabaseName(on(engine, 'cluster'), 'app')).toBe('app')
   })
 
   it.each([
@@ -112,7 +137,7 @@ describe('readAppDatabaseName for Redis', () => {
     ['blank', '  '],
     ['a long number', '100']
   ])('refuses %s', (_label, raw) => {
-    expect(() => readAppDatabaseName('redis', raw)).toThrow(BAD_USER_INPUT)
+    expect(() => readAppDatabaseName(on('redis'), raw)).toThrow(BAD_USER_INPUT)
   })
 })
 

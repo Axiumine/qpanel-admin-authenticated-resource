@@ -92,10 +92,10 @@ const REVEAL = 'mutation ($id: ID!) { revealSecret(id: $id) }'
 
 type Engine = 'mongodb' | 'redis' | 'postgres' | 'mysql'
 
-async function instance(name: string, engine: Engine = 'postgres'): Promise<string> {
+async function instance(name: string, engine: Engine = 'postgres', topology: 'standalone' | 'cluster' = 'standalone') {
   const row = await db
     .insertInto('dbInstance')
-    .values({ engine, topology: 'standalone', environments: ['testing'], name: `${PREFIX}${name}` })
+    .values({ engine, topology, environments: ['testing'], name: `${PREFIX}${name}` })
     .returning('id')
     .executeTakeFirstOrThrow()
 
@@ -267,6 +267,26 @@ describe('updateAppDatabase', () => {
     expect((await db.selectFrom('appDatabase').select('name').where('id', '=', created.id).executeTakeFirstOrThrow()).name).toBe(
       '4'
     )
+  })
+
+  it('takes the database 0 alone on a Redis cluster, and leaves what an instance moved to a cluster already has', async () => {
+    const cluster = await instance('cluster', 'redis', 'cluster')
+    const refused = await gql(service, authorization, CREATE_DATABASE, { input: { idDbInstance: cluster, name: '1' } })
+
+    expect(codesOf(refused)).toStrictEqual(['BAD_USER_INPUT'])
+    expect((await createDatabase(cluster, '0')).name).toBe('0')
+
+    const moved = await instance('moved', 'redis')
+    const created = await createDatabase(moved, '3')
+
+    await db.updateTable('dbInstance').set({ topology: 'cluster' }).where('id', '=', moved).execute()
+
+    const rename = (name: string) => gql(service, authorization, UPDATE_DATABASE, { id: created.id, input: { name } })
+    const untouched = await gql(service, authorization, UPDATE_DATABASE, { id: created.id, input: {} })
+
+    expect(untouched.data?.['updateAppDatabase']).toMatchObject({ name: '3' })
+    expect(codesOf(await rename('3'))).toStrictEqual(['BAD_USER_INPUT'])
+    expect((await rename('0')).data?.['updateAppDatabase']).toMatchObject({ name: '0' })
   })
 
   it('answers the same database for an input that names nothing', async () => {

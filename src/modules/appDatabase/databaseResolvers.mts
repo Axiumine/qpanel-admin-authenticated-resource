@@ -46,8 +46,8 @@ export async function instanceOfDatabase(database: { idDbInstance: string }, _ar
 }
 
 /**
- * `Mutation.createAppDatabase`. The instance must exist (`NOT_FOUND`: it is the parent), and its engine decides what a name is
- * (`BAD_USER_INPUT`). A name taken on the instance is the database's unique violation, `CONFLICT`.
+ * `Mutation.createAppDatabase`. The instance must exist (`NOT_FOUND`: it is the parent), and its engine and topology decide what a
+ * name is (`BAD_USER_INPUT`). A name taken on the instance is the database's unique violation, `CONFLICT`.
  */
 export async function createAppDatabase(
   _parent: unknown,
@@ -56,17 +56,18 @@ export async function createAppDatabase(
 ): Promise<AppDatabaseView> {
   const idDbInstance = readId(args.input.idDbInstance)
   const instance = orNotFound(
-    await db.selectFrom('dbInstance').select('engine').where('id', '=', idDbInstance).executeTakeFirst()
+    await db.selectFrom('dbInstance').select(['engine', 'topology']).where('id', '=', idDbInstance).executeTakeFirst()
   )
-  const name = readAppDatabaseName(instance.engine, args.input.name)
+  const name = readAppDatabaseName(instance, args.input.name)
   const row = await db.insertInto('appDatabase').values({ idDbInstance, name }).returningAll().executeTakeFirstOrThrow()
 
   return toAppDatabase(row)
 }
 
 /**
- * `Mutation.updateAppDatabase`: renames it. The name is checked against the engine of the database's instance, which never changes, so
- * reading it first needs no transaction. `updated_at` is always set (see `updateRegistrar`). A `null` name is as blank as `''`.
+ * `Mutation.updateAppDatabase`: renames it. The name is checked against the engine and the topology of the database's instance, read
+ * first and with no transaction: the engine never changes, and a change of topology does not look at the databases the instance has.
+ * `updated_at` is always set (see `updateRegistrar`). A `null` name is as blank as `''`.
  */
 export async function updateAppDatabase(
   _parent: unknown,
@@ -78,12 +79,12 @@ export async function updateAppDatabase(
     await db
       .selectFrom('appDatabase')
       .innerJoin('dbInstance', 'dbInstance.id', 'appDatabase.idDbInstance')
-      .select('dbInstance.engine')
+      .select(['dbInstance.engine', 'dbInstance.topology'])
       .where('appDatabase.id', '=', id)
       .executeTakeFirst()
   )
   const { name } = args.input
-  const values = name === undefined ? {} : { name: readAppDatabaseName(current.engine, name ?? '') }
+  const values = name === undefined ? {} : { name: readAppDatabaseName(current, name ?? '') }
   const row = await db
     .updateTable('appDatabase')
     .set({ ...values, updatedAt: sql`now()` })
