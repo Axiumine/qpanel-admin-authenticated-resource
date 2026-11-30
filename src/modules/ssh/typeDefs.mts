@@ -1,0 +1,316 @@
+export const typeDefs = /* GraphQL */ `
+  """
+  One port of a knock sequence.
+  """
+  type KnockPort {
+    port: Int!
+    protocol: KnockProtocol!
+  }
+
+  """
+  Where a server's SSH daemon answers, and what to do before connecting.
+  """
+  type SshEndpoint {
+    idServer: ID!
+
+    """
+    A host name, an IPv4 or an IPv6 address, lower case.
+    """
+    host: String!
+    port: Int!
+
+    """
+    The ports to knock before connecting, in order; empty for a server that does not knock.
+    """
+    knockSequence: [KnockPort!]!
+
+    """
+    The ports to knock after the session, in order; empty for none.
+    """
+    knockCloseSequence: [KnockPort!]!
+
+    """
+    The pause between two knocks, 0 to 60000 milliseconds, or null.
+    """
+    knockDelayMs: Int
+
+    """
+    How long the SSH port stays open after the knock, 1 to 86400 seconds, or null when unknown.
+    """
+    knockOpenSeconds: Int
+
+    """
+    The SSH user of another server this one is reached through, or null when it is reached directly.
+    """
+    idJumpUser: ID
+
+    """
+    The hosts passed through to reach this one, the one reached directly first; empty without a jump user. Read for one server.
+    """
+    jumps: [SshHop!]!
+
+    """
+    ISO 8601, UTC.
+    """
+    createdAt: String!
+
+    """
+    ISO 8601, UTC.
+    """
+    updatedAt: String!
+  }
+
+  """
+  One host passed through: its SSH endpoint and the user that logs in there. What a connection command needs, and no secret.
+  """
+  type SshHop {
+    idServer: ID!
+    serverName: String!
+    idUser: ID!
+    username: String!
+    host: String!
+    port: Int!
+
+    """
+    The file locations of the user's keys that have one, by label.
+    """
+    keyLocations: [String!]!
+    knockSequence: [KnockPort!]!
+    knockCloseSequence: [KnockPort!]!
+    knockDelayMs: Int
+  }
+
+  """
+  An SSH user another server can be reached through.
+  """
+  type SshJumpUser {
+    idUser: ID!
+    username: String!
+    idServer: ID!
+    serverName: String!
+    datacenterName: String!
+  }
+
+  """
+  A key of an SSH user. No operation answers a private key, a passphrase or a PIN: the secret ids are what revealSecret takes.
+  """
+  type SshKey {
+    id: ID!
+    idSshUser: ID!
+    kind: SshKeyKind!
+
+    """
+    1 to 100 characters, unique among the user's keys.
+    """
+    label: String!
+
+    """
+    One line: type, base64 and an optional comment. Or null.
+    """
+    publicKey: String
+
+    """
+    The certificate line of a CERTIFICATE key, or null.
+    """
+    certificate: String
+
+    """
+    Where the private key file is on the computer that connects (~/.ssh/id_ed25519), or null.
+    """
+    location: String
+    hasPrivateKey: Boolean!
+    privateKeySecretId: ID
+    hasPassphrase: Boolean!
+    passphraseSecretId: ID
+    hasPin: Boolean!
+    pinSecretId: ID
+
+    """
+    ISO 8601, UTC.
+    """
+    createdAt: String!
+
+    """
+    ISO 8601, UTC.
+    """
+    updatedAt: String!
+  }
+
+  """
+  An account of a server's SSH daemon. No operation answers its password or its one-time-code secret.
+  """
+  type SshUser {
+    id: ID!
+    idServer: ID!
+    username: String!
+
+    """
+    The ways to log in: each entry is its steps in order, and any one entry is enough.
+    """
+    logins: [[SshAuthMethod!]!]!
+    hasPassword: Boolean!
+    passwordSecretId: ID
+
+    """
+    The secret a one-time code is made from (a TOTP secret or an otpauth URI).
+    """
+    hasOtp: Boolean!
+    otpSecretId: ID
+
+    """
+    By label, ignoring case.
+    """
+    keys: [SshKey!]!
+    notes: String
+
+    """
+    ISO 8601, UTC.
+    """
+    createdAt: String!
+
+    """
+    ISO 8601, UTC.
+    """
+    updatedAt: String!
+  }
+
+  extend type Server {
+    """
+    Where its SSH daemon answers, or null when none is recorded.
+    """
+    sshEndpoint: SshEndpoint
+
+    """
+    Its SSH users, by username ignoring case.
+    """
+    sshUsers: [SshUser!]!
+  }
+
+  input KnockPortInput {
+    port: Int!
+    protocol: KnockProtocol! = TCP
+  }
+
+  """
+  The whole SSH endpoint of a server: what is left out takes its default. host is a host name or an address, up to 253
+  characters; port 1 to 65535. knockSequence and knockCloseSequence are up to 16 ports each; knockCloseSequence, knockDelayMs
+  (0 to 60000) and knockOpenSeconds (1 to 86400) need a knockSequence. idJumpUser is a user of another server that has an
+  endpoint, and the route it makes must not come back to this server.
+  """
+  input SshEndpointInput {
+    host: String!
+    port: Int = 22
+    knockSequence: [KnockPortInput!]
+    knockCloseSequence: [KnockPortInput!]
+    knockDelayMs: Int
+    knockOpenSeconds: Int
+    idJumpUser: ID
+  }
+
+  """
+  A new key. publicKey and certificate are one line each ("type base64 comment", up to 16384 characters); certificate is for
+  CERTIFICATE keys only and its type ends in -cert-v01@openssh.com. location is up to 512 characters, with no double quote, not
+  starting with a hyphen. privateKey, passphrase and pin are written, never read, and stored encrypted (1 byte to 64 KB); pin is
+  for SECURITY_KEY keys only. A private key's line ends become LF and it ends with one.
+  """
+  input SshKeyInput {
+    kind: SshKeyKind!
+    label: String!
+    publicKey: String
+    certificate: String
+    location: String
+    privateKey: String
+    passphrase: String
+    pin: String
+  }
+
+  """
+  A patch: a field left out is unchanged; null clears it (label takes none). The kind of a key does not change.
+  """
+  input SshKeyUpdateInput {
+    label: String
+    publicKey: String
+    certificate: String
+    location: String
+    privateKey: String
+    passphrase: String
+    pin: String
+  }
+
+  """
+  A new SSH user. username is 1 to 128 letters, digits and _ . @ \\ $ -, starting with a letter, a digit or _. logins is 1 to 8
+  ways, each 1 to 4 steps, no way twice, PASSWORD and KEYBOARD_INTERACTIVE at most once in a way. password and otp are written,
+  never read, and stored encrypted. notes is up to 10000 characters. keys is up to 16 keys made with the user: all or nothing.
+  """
+  input SshUserInput {
+    idServer: ID!
+    username: String!
+    logins: [[SshAuthMethod!]!]!
+    password: String
+    otp: String
+    notes: String
+    keys: [SshKeyInput!]
+  }
+
+  """
+  A patch: a field left out is unchanged; null clears password, otp or notes (username and logins take none).
+  """
+  input SshUserUpdateInput {
+    username: String
+    logins: [[SshAuthMethod!]!]
+    password: String
+    otp: String
+    notes: String
+  }
+
+  extend type Query {
+    """
+    The users the server can be reached through: those of the other servers that have an SSH endpoint and whose own route does
+    not pass this server, by server name, then username. Errors: NOT_FOUND (no id).
+    """
+    sshJumpUsers(idServer: ID!): [SshJumpUser!]!
+  }
+
+  extend type Mutation {
+    """
+    Writes the server's SSH endpoint, new or in place of the one it has. Errors: NOT_FOUND (no such server), BAD_USER_INPUT (a
+    field is refused, or the jump user).
+    """
+    setSshEndpoint(idServer: ID!, input: SshEndpointInput!): SshEndpoint!
+
+    """
+    Answers true. Errors: NOT_FOUND (no endpoint), CONFLICT (the route to another server jumps through a user of this one).
+    """
+    deleteSshEndpoint(idServer: ID!): Boolean!
+
+    """
+    Errors: NOT_FOUND (no such server), BAD_USER_INPUT, CONFLICT (the username is taken on the server, or two keys share a label).
+    """
+    createSshUser(input: SshUserInput!): SshUser!
+
+    """
+    Errors: NOT_FOUND, BAD_USER_INPUT, CONFLICT (the username is taken on the server).
+    """
+    updateSshUser(id: ID!, input: SshUserUpdateInput!): SshUser!
+
+    """
+    Its keys go with it, secrets included. Answers true. Errors: NOT_FOUND, CONFLICT (a server's route jumps through it).
+    """
+    deleteSshUser(id: ID!): Boolean!
+
+    """
+    Errors: NOT_FOUND (no such user), BAD_USER_INPUT, CONFLICT (the label is taken for the user).
+    """
+    createSshKey(idSshUser: ID!, input: SshKeyInput!): SshKey!
+
+    """
+    Errors: NOT_FOUND, BAD_USER_INPUT, CONFLICT (the label is taken for the user).
+    """
+    updateSshKey(id: ID!, input: SshKeyUpdateInput!): SshKey!
+
+    """
+    Its secrets go with it. Answers true. Errors: NOT_FOUND.
+    """
+    deleteSshKey(id: ID!): Boolean!
+  }
+`

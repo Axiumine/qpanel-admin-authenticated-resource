@@ -17,6 +17,7 @@ import { secretModule } from '../../src/modules/secret/index.mts'
 import { serverModule } from '../../src/modules/server/index.mts'
 import { serviceModule } from '../../src/modules/service/index.mts'
 import { sessionModule } from '../../src/modules/session/index.mts'
+import { sshModule } from '../../src/modules/ssh/index.mts'
 import { statsModule } from '../../src/modules/stats/index.mts'
 import { subdomainModule } from '../../src/modules/subdomain/index.mts'
 import { graphql, GraphQLObjectType } from '../support/graphql.mts'
@@ -68,6 +69,14 @@ describe('buildSchema', () => {
       'createServer',
       'updateServer',
       'deleteServer',
+      'setSshEndpoint',
+      'deleteSshEndpoint',
+      'createSshUser',
+      'updateSshUser',
+      'deleteSshUser',
+      'createSshKey',
+      'updateSshKey',
+      'deleteSshKey',
       'createDbInstance',
       'updateDbInstance',
       'deleteDbInstance',
@@ -93,7 +102,7 @@ describe('buildSchema', () => {
     expect(result.errors?.map((error) => error.message)).toEqual(['Type Mutation must define one or more fields.'])
   })
 
-  it('registers the session, account, registrar, client, domain, subdomain, service, datacenter, server, database instance, management account, application database, secret, audit and statistics modules', () => {
+  it('registers the session, account, registrar, client, domain, subdomain, service, datacenter, server, SSH access, database instance, management account, application database, secret, audit and statistics modules', () => {
     expect(MODULES).toEqual([
       sessionModule,
       accountModule,
@@ -104,6 +113,7 @@ describe('buildSchema', () => {
       serviceModule,
       datacenterModule,
       serverModule,
+      sshModule,
       dbInstanceModule,
       dbAccountModule,
       appDatabaseModule,
@@ -120,6 +130,7 @@ describe('buildSchema', () => {
     expect(serviceModule.name).toBe('service')
     expect(datacenterModule.name).toBe('datacenter')
     expect(serverModule.name).toBe('server')
+    expect(sshModule.name).toBe('ssh')
     expect(dbInstanceModule.name).toBe('dbInstance')
     expect(dbAccountModule.name).toBe('dbAccount')
     expect(appDatabaseModule.name).toBe('appDatabase')
@@ -139,6 +150,7 @@ describe('buildSchema', () => {
       'datacenter',
       'servers',
       'server',
+      'sshJumpUsers',
       'dbInstances',
       'dbInstance',
       'dbAccount',
@@ -512,7 +524,9 @@ describe('the server schema', () => {
       name: 'String!',
       notes: 'String',
       createdAt: 'String!',
-      updatedAt: 'String!'
+      updatedAt: 'String!',
+      sshEndpoint: 'SshEndpoint',
+      sshUsers: '[SshUser!]!'
     })
     expect(typesOf('ServerInput')).toEqual({ idDatacenter: 'ID!', name: 'String!', notes: 'String' })
     expect(typesOf('ServerUpdateInput')).toEqual({ name: 'String', notes: 'String' })
@@ -534,6 +548,140 @@ describe('the server schema', () => {
         .getValues()
         .map((value) => value.name)
     ).toEqual(['NAME', 'DATACENTER_NAME', 'CREATED_AT', 'UPDATED_AT'])
+  })
+})
+
+describe('the SSH schema', () => {
+  const schema = buildSchema(MODULES)
+  const typesOf = (name: string) =>
+    Object.fromEntries(
+      Object.entries(
+        (schema.getType(name) as { getFields(): Record<string, { type: { toString(): string } }> }).getFields()
+      ).map(([field, definition]) => [field, definition.type.toString()])
+    )
+  const values = (name: string) =>
+    (schema.getType(name) as unknown as { getValues(): { name: string; value: unknown }[] })
+      .getValues()
+      .map((value) => [value.name, value.value])
+  const timestamps = { createdAt: 'String!', updatedAt: 'String!' }
+  const knock = {
+    knockSequence: '[KnockPort!]!',
+    knockCloseSequence: '[KnockPort!]!',
+    knockDelayMs: 'Int'
+  }
+
+  it('answers the address of a server, its knock and the hosts passed through', () => {
+    expect(typesOf('KnockPort')).toEqual({ port: 'Int!', protocol: 'KnockProtocol!' })
+    expect(typesOf('SshEndpoint')).toEqual({
+      idServer: 'ID!',
+      host: 'String!',
+      port: 'Int!',
+      ...knock,
+      knockOpenSeconds: 'Int',
+      idJumpUser: 'ID',
+      jumps: '[SshHop!]!',
+      ...timestamps
+    })
+    expect(typesOf('SshHop')).toEqual({
+      idServer: 'ID!',
+      serverName: 'String!',
+      idUser: 'ID!',
+      username: 'String!',
+      host: 'String!',
+      port: 'Int!',
+      keyLocations: '[String!]!',
+      ...knock
+    })
+    expect(typesOf('SshJumpUser')).toEqual({
+      idUser: 'ID!',
+      username: 'String!',
+      idServer: 'ID!',
+      serverName: 'String!',
+      datacenterName: 'String!'
+    })
+  })
+
+  it('answers users and keys with the ids of their secrets and no secret', () => {
+    expect(typesOf('SshUser')).toEqual({
+      id: 'ID!',
+      idServer: 'ID!',
+      username: 'String!',
+      logins: '[[SshAuthMethod!]!]!',
+      hasPassword: 'Boolean!',
+      passwordSecretId: 'ID',
+      hasOtp: 'Boolean!',
+      otpSecretId: 'ID',
+      keys: '[SshKey!]!',
+      notes: 'String',
+      ...timestamps
+    })
+    expect(typesOf('SshKey')).toEqual({
+      id: 'ID!',
+      idSshUser: 'ID!',
+      kind: 'SshKeyKind!',
+      label: 'String!',
+      publicKey: 'String',
+      certificate: 'String',
+      location: 'String',
+      hasPrivateKey: 'Boolean!',
+      privateKeySecretId: 'ID',
+      hasPassphrase: 'Boolean!',
+      passphraseSecretId: 'ID',
+      hasPin: 'Boolean!',
+      pinSecretId: 'ID',
+      ...timestamps
+    })
+  })
+
+  it('takes secrets in the inputs alone, and changes neither the kind of a key nor the server of a user', () => {
+    const texts = { publicKey: 'String', certificate: 'String', location: 'String' }
+    const secrets = { privateKey: 'String', passphrase: 'String', pin: 'String' }
+
+    expect(typesOf('KnockPortInput')).toEqual({ port: 'Int!', protocol: 'KnockProtocol!' })
+    expect(typesOf('SshEndpointInput')).toEqual({
+      host: 'String!',
+      port: 'Int',
+      knockSequence: '[KnockPortInput!]',
+      knockCloseSequence: '[KnockPortInput!]',
+      knockDelayMs: 'Int',
+      knockOpenSeconds: 'Int',
+      idJumpUser: 'ID'
+    })
+    expect(typesOf('SshKeyInput')).toEqual({ kind: 'SshKeyKind!', label: 'String!', ...texts, ...secrets })
+    expect(typesOf('SshKeyUpdateInput')).toEqual({ label: 'String', ...texts, ...secrets })
+    expect(typesOf('SshUserInput')).toEqual({
+      idServer: 'ID!',
+      username: 'String!',
+      logins: '[[SshAuthMethod!]!]!',
+      password: 'String',
+      otp: 'String',
+      notes: 'String',
+      keys: '[SshKeyInput!]'
+    })
+    expect(typesOf('SshUserUpdateInput')).toEqual({
+      username: 'String',
+      logins: '[[SshAuthMethod!]!]',
+      password: 'String',
+      otp: 'String',
+      notes: 'String'
+    })
+  })
+
+  it('maps the methods, the kinds and the protocols to what the database stores', () => {
+    expect(values('SshAuthMethod')).toEqual([
+      ['PUBLICKEY', 'publickey'],
+      ['PASSWORD', 'password'],
+      ['KEYBOARD_INTERACTIVE', 'keyboard-interactive']
+    ])
+    expect(values('SshKeyKind')).toEqual([
+      ['KEY', 'key'],
+      ['SECURITY_KEY', 'security_key'],
+      ['CERTIFICATE', 'certificate']
+    ])
+    expect(values('KnockProtocol')).toEqual([
+      ['TCP', 'tcp'],
+      ['UDP', 'udp']
+    ])
   })
 })
 
@@ -749,15 +897,23 @@ describe('the management account schema', () => {
     ])
   })
 
-  it('has no output field named for a password, a secret or a ciphertext but the two flags of an account and of a user, and the two mutations', () => {
+  it('has no output field named for a password, a secret or a ciphertext but the flags and secret ids of whoever stores one, and the two mutations', () => {
     const names = Object.values(schema.getTypeMap())
       .filter((type) => type instanceof GraphQLObjectType && !type.name.startsWith('__'))
       .flatMap((type) => Object.keys((type as InstanceType<typeof GraphQLObjectType>).getFields()))
 
+    // `hasPassword` of a management account, of an application database user and of an SSH user; the rest of the SSH ids are
+    // those of an SSH user and of an SSH key.
     expect(names.filter((name) => /password|plaintext|cipher|secret|dek|authTag|iv$/iu.test(name)).sort()).toEqual([
       'changePassword',
       'hasPassword',
       'hasPassword',
+      'hasPassword',
+      'otpSecretId',
+      'passphraseSecretId',
+      'passwordSecretId',
+      'pinSecretId',
+      'privateKeySecretId',
       'revealSecret',
       'secretId',
       'secretId'
@@ -968,7 +1124,12 @@ describe('the statistics schema', () => {
     expect(typesOf('StaleCredentialPurposeStats')).toEqual({ purpose: 'SecretPurpose!', count: 'Int!' })
     expect(purposes).toEqual([
       ['DB_ACCOUNT_PASSWORD', 'db_account.password'],
-      ['APP_DATABASE_USER_PASSWORD', 'app_database_user.password']
+      ['APP_DATABASE_USER_PASSWORD', 'app_database_user.password'],
+      ['SSH_USER_PASSWORD', 'ssh_user.password'],
+      ['SSH_USER_OTP', 'ssh_user.otp'],
+      ['SSH_KEY_PRIVATE_KEY', 'ssh_key.private_key'],
+      ['SSH_KEY_PASSPHRASE', 'ssh_key.passphrase'],
+      ['SSH_KEY_PIN', 'ssh_key.pin']
     ])
   })
 

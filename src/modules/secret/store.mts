@@ -86,9 +86,45 @@ export async function updateWithPassword<Row>(
   password: string | null | undefined,
   update: (pointer: SecretPointer) => Promise<Row>
 ): Promise<Row> {
-  const row = await update(await pointerAfter(trx, ring, owner, password))
+  return await updateWithSecrets(trx, ring, [{ ...owner, column: 'idSecret', value: password }], update)
+}
 
-  if (password === null && owner.idSecret !== null) await deleteSecret(trx, owner.idSecret)
+/** One secret an owner's row points at through `column`, and what an update does with its value (as with a password above). */
+export interface SecretChange<Column extends string> {
+  readonly column: Column
+  readonly purpose: SecretPurpose
+  /** The secret the column names now, or `null`. */
+  readonly idSecret: string | null
+  readonly value: string | null | undefined
+}
+
+/** The columns an update writes: those whose pointer moves, and no other. */
+export type SecretPointers<Column extends string> = Partial<Record<Column, string | null>>
+
+/**
+ * `updateWithPassword` for an owner with several secrets: each change is applied to its secret as a password is, the owner's row
+ * is written once with the pointers that move, and the removed secrets are deleted after it.
+ */
+export async function updateWithSecrets<Column extends string, Row>(
+  trx: Kysely<Database>,
+  ring: MasterKeyRing,
+  changes: readonly SecretChange<Column>[],
+  update: (pointers: SecretPointers<Column>) => Promise<Row>
+): Promise<Row> {
+  const pointers: SecretPointers<Column> = {}
+
+  // One statement at a time: a transaction has one connection.
+  for (const change of changes) {
+    const { idSecret } = await pointerAfter(trx, ring, change, change.value)
+
+    if (idSecret !== undefined) pointers[change.column] = idSecret
+  }
+
+  const row = await update(pointers)
+
+  for (const { idSecret, value } of changes) {
+    if (value === null && idSecret !== null) await deleteSecret(trx, idSecret)
+  }
 
   return row
 }

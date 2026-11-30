@@ -7,6 +7,7 @@ import {
   CLIENT_STATEMENTS,
   ENGINE_STATEMENTS,
   engineRows,
+  expectedByPurpose,
   expectedGrid,
   flat,
   GLOBAL_STATEMENTS,
@@ -211,10 +212,7 @@ describe('globalStats', () => {
           },
           staleCredentials: {
             total: 7,
-            byPurpose: [
-              { purpose: 'DB_ACCOUNT_PASSWORD', count: 3 },
-              { purpose: 'APP_DATABASE_USER_PASSWORD', count: 4 }
-            ]
+            byPurpose: expectedByPurpose(3, 4)
           }
         }
       }
@@ -244,10 +242,7 @@ describe('globalStats', () => {
           revenue: { yearlyCents: 0, oneOffCents: 0, byRegistrar: [], topClients: [] },
           staleCredentials: {
             total: 0,
-            byPurpose: [
-              { purpose: 'DB_ACCOUNT_PASSWORD', count: 0 },
-              { purpose: 'APP_DATABASE_USER_PASSWORD', count: 0 }
-            ]
+            byPurpose: expectedByPurpose()
           }
         }
       }

@@ -11,6 +11,7 @@ import { secretModule } from '../modules/secret/index.mts'
 import { serverModule } from '../modules/server/index.mts'
 import { serviceModule } from '../modules/service/index.mts'
 import { sessionModule } from '../modules/session/index.mts'
+import { sshModule } from '../modules/ssh/index.mts'
 import { statsModule } from '../modules/stats/index.mts'
 import { subdomainModule } from '../modules/subdomain/index.mts'
 import type { GraphQLModule } from './module.mts'
@@ -29,6 +30,7 @@ export const MODULES: readonly GraphQLModule[] = [
   serviceModule,
   datacenterModule,
   serverModule,
+  sshModule,
   dbInstanceModule,
   dbAccountModule,
   appDatabaseModule,

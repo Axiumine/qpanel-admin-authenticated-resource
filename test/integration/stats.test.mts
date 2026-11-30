@@ -22,7 +22,7 @@ import {
 import { acquireStatsLock, type AdminLock, LOCK_HOOK_MS, openTestDatabase } from '../support/db.mts'
 import { codesOf, gql } from '../support/gql.mts'
 import { type LiveService, startLiveService } from '../support/service.mts'
-import { expectedGrid } from '../support/stats.mts'
+import { expectedByPurpose, expectedGrid } from '../support/stats.mts'
 import * as reference from '../support/statsReference.mts'
 
 /**
@@ -605,10 +605,7 @@ describe('globalStats', () => {
 
     // every secret above was written just now, so its `updated_at` is today's: only `value_changed_at` makes any of them old
     expect(after.total - staleBefore.total).toBe(3)
-    expect(added).toStrictEqual([
-      { purpose: 'DB_ACCOUNT_PASSWORD', count: 1 },
-      { purpose: 'APP_DATABASE_USER_PASSWORD', count: 2 }
-    ])
+    expect(added).toStrictEqual(expectedByPurpose(1, 2))
   })
 
   it('lists every registrar with what its domains bill, the ones with none at 0, most yearly revenue first, then by name', async () => {

@@ -93,7 +93,8 @@ export const typeDefs = /* GraphQL */ `
     updateServer(id: ID!, input: ServerUpdateInput!): Server!
 
     """
-    Answers true. Errors: NOT_FOUND, CONFLICT (a service still runs on it).
+    Its SSH endpoint, users and keys go with it, secrets included. Answers true. Errors: NOT_FOUND, CONFLICT (a service still
+    runs on it, or the SSH route to another server jumps through one of its users).
     """
     deleteServer(id: ID!): Boolean!
   }

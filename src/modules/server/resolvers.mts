@@ -120,7 +120,11 @@ export async function updateServer(
   return await loadServer(db, id)
 }
 
-/** `Mutation.deleteServer`. A server a service still runs on is the database's restrict violation: `CONFLICT`. */
+/**
+ * `Mutation.deleteServer`. A server a service still runs on, or with an SSH user another server jumps through, is the database's
+ * restrict violation: `CONFLICT`. Its SSH endpoint, users and keys are deleted with it, and their secrets (the migration's
+ * cascades and triggers).
+ */
 export async function deleteServer(_parent: unknown, args: { id: string }, { db }: RequestContext): Promise<boolean> {
   const id = readId(args.id)
 

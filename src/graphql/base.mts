@@ -43,11 +43,45 @@ export const BASE_TYPE_DEFS = /* GraphQL */ `
   }
 
   """
-  What a stored secret is: the password of a management account, or of a user of an application database.
+  What a stored secret is: the password of a management account or of a user of an application database; an SSH user's password
+  or one-time-code secret; an SSH key's private key, passphrase or security-key PIN.
   """
   enum SecretPurpose {
     DB_ACCOUNT_PASSWORD
     APP_DATABASE_USER_PASSWORD
+    SSH_USER_PASSWORD
+    SSH_USER_OTP
+    SSH_KEY_PRIVATE_KEY
+    SSH_KEY_PASSPHRASE
+    SSH_KEY_PIN
+  }
+
+  """
+  One step of an SSH login, as sshd's AuthenticationMethods names it: PUBLICKEY, PASSWORD, or KEYBOARD_INTERACTIVE (the prompt a
+  one-time code or a push approval answers).
+  """
+  enum SshAuthMethod {
+    PUBLICKEY
+    PASSWORD
+    KEYBOARD_INTERACTIVE
+  }
+
+  """
+  KEY is a key file, SECURITY_KEY a key held by a FIDO2 security key or passkey (the sk- key types), CERTIFICATE a key with a
+  certificate signed by the certificate authority the server trusts.
+  """
+  enum SshKeyKind {
+    KEY
+    SECURITY_KEY
+    CERTIFICATE
+  }
+
+  """
+  The protocol of one port of a knock sequence.
+  """
+  enum KnockProtocol {
+    TCP
+    UDP
   }
 
   """

@@ -1,11 +1,14 @@
 import { randomBytes } from 'node:crypto'
 
+import type { Database } from '@thedoctorweb_agency/qpanel-common/db/schema'
 import type { MasterKeyRing } from '@thedoctorweb_agency/qpanel-common/encryption/masterKeyRing'
 import { encryptSecret, type SecretPurpose } from '@thedoctorweb_agency/qpanel-common/encryption/secretCipher'
 import { RATE_LIMITS } from '@thedoctorweb_agency/qpanel-common/session/rateLimit'
+import type { Kysely } from 'kysely'
 import { afterEach, describe, expect, it } from 'vitest'
 
 import { ERROR_DEFINITIONS } from '../../src/errors/codes.mts'
+import { updateWithSecrets } from '../../src/modules/secret/store.mts'
 import { startTestApp, type TestApp } from '../support/app.mts'
 import { KEYS, liveSession } from '../support/session.mts'
 
@@ -92,6 +95,23 @@ const reveal = (app: TestApp, id = SECRET) => app.post({ query: REVEAL, variable
 
 const errorCodes = (response: { json: () => unknown }) =>
   ((response.json() as { errors?: { extensions: { code: string } }[] }).errors ?? []).map((error) => error.extensions.code)
+
+describe('updateWithSecrets', () => {
+  it('writes the owner with the pointers that move, and names no other column', async () => {
+    const written: unknown[] = []
+    const ring = { current: 1, keys: new Map([[1, randomBytes(32)]]) }
+
+    // No value is given, so no statement is run: the transaction is never touched.
+    await updateWithSecrets(
+      {} as Kysely<Database>,
+      ring,
+      [{ column: 'idSecret', purpose: 'ssh_user.password', idSecret: null, value: undefined }],
+      async (pointers) => void written.push(pointers)
+    )
+
+    expect(written).toStrictEqual([{}])
+  })
+})
 
 describe('revealSecret', () => {
   it('answers the plaintext, after one read of the row and one audit row, and nothing else', async () => {

@@ -5,7 +5,7 @@ authenticated GraphQL endpoint, plus a health endpoint. Port **4143**. Koa 3 + A
 `@thedoctorweb_agency/qpanel-common`) and the Redis cluster. One tier, one admin, no roles (ADR-004, ADR-008).
 
 > **Status:** the wiring, the auth middleware, the error model, the health endpoint, the account operations (`session`, `me`, `changePassword`,
-> `requestEmailChange`) and the registrar, client, domain, subdomain, service, datacenter, server, database instance, management account, application database, secret and audit log modules (below) are in, `revealSecret` included. Statistics do not exist yet. The
+> `requestEmailChange`) and the registrar, client, domain, subdomain, service, datacenter, server, SSH access, database instance, management account, application database, secret and audit log modules (below) are in, `revealSecret` included. Statistics do not exist yet. The
 > authorization service (4142) mints the tokens; this service only reads them.
 
 | Endpoint | What |
@@ -36,7 +36,7 @@ src/
   input/                 what every module reads its arguments with: text (trim, blank is null, caps, no NUL), ids (a UUID or NOT_FOUND / BAD_USER_INPUT), IBAN,
                          DNS names (IDN, FQDN), calendar dates and the clock's dates, billing (price, payment terms)
   lists/                 what every list shares: paging (limit 1-100, offset), the escaped ILIKE pattern, the `sort` argument
-  modules/<domain>/      one folder per domain: typeDefs.mts, resolvers.mts, index.mts   (today: session, account, registrar, client, domain, subdomain, service, datacenter, server, dbInstance, dbAccount, appDatabase, secret, audit, stats)
+  modules/<domain>/      one folder per domain: typeDefs.mts, resolvers.mts, index.mts   (today: session, account, registrar, client, domain, subdomain, service, datacenter, server, ssh, dbInstance, dbAccount, appDatabase, secret, audit, stats)
 test/
   unit/                  the whole Koa + Apollo stack over small fakes of Redis and PostgreSQL, on an ephemeral port
   integration/           the real service against `qpanel_test` and the Redis cluster
@@ -305,7 +305,7 @@ name, the provider and the region; the sort fields ([Sorting](#sorting)) are `NA
 `deleteServer(id)`; every server answers `datacenterName`, joined in. `name` is 1 to 100 characters, unique **within its datacenter**, ignoring case (`CONFLICT`); `notes` as everywhere, and `name` cannot be cleared. The datacenter of a new
 server must exist (`NOT_FOUND`: it is the parent) and a server does not move to another one. `servers` is both a datacenter's list (`idDatacenter`) and the picker of a service (without it); an `idDatacenter` that names nothing
 answers an empty page. `search` matches the server's name and the datacenter's; the sort fields are `NAME`, `DATACENTER_NAME`, `CREATED_AT`, `UPDATED_AT`, and the default is `DATACENTER_NAME ASC`, `NAME ASC`. A server a
-service still runs on cannot be deleted: `CONFLICT`. The SDL: `src/modules/server/typeDefs.mts`.
+service still runs on cannot be deleted, nor one that another server is reached through: `CONFLICT`. Its SSH data goes with it ([SSH access](#ssh-access)). The SDL: `src/modules/server/typeDefs.mts`.
 
 **Database instances.** `dbInstances(search, sort, limit, offset, engine, environment, idDatacenter)`, `dbInstance(id)`, `createDbInstance(input)`, `updateDbInstance(id, input)`, `deleteDbInstance(id)`.
 An instance is the row (`engine`, `name` unique, `version`, `topology`, `replicaSetName`, `environments`, `tls`, `srvHost`, `params`, `notes`) and its **nodes**: `nodes: [{ idDatacenter, host, port, nodeRole }]`,
@@ -355,6 +355,40 @@ and a password that is **write-only**.
 - **Roles** are up to 100 entries of 1 to 500 characters, trimmed, kept in order, free entries allowed: `knownRoles` and `unknownRoles` split them by the instance engine's catalogue (qpanel-common `checkRoles`), so the SPA can
   warn about an entry the catalogue does not know without refusing it. `roles` takes no `null` (an empty list clears them); on a create, absent is an empty list.
 - `username` takes no `null` or blank text; `authDatabase`, `hostPattern` and `notes` clear with `null` or a blank text. There is no uniqueness rule on `username` (the table has none: the same user may exist for two hosts).
+
+## SSH access
+
+How a server is reached over SSH (parent ADR-039), in `src/modules/ssh/`. `Server.sshEndpoint` and `Server.sshUsers` are read when
+asked for (one statement for the endpoint, one for the users and one for all their keys); the SDL is `src/modules/ssh/typeDefs.mts`.
+
+| Operation | Does | Refusals |
+|---|---|---|
+| `setSshEndpoint(idServer, input)` | writes the endpoint whole, new or over the one there is | `NOT_FOUND` (the server), `BAD_USER_INPUT` |
+| `deleteSshEndpoint(idServer)` | deletes it; the users stay | `NOT_FOUND`, `CONFLICT` (a server is reached through this one) |
+| `sshJumpUsers(idServer)` | the users the server can be reached through | `NOT_FOUND` (no id) |
+| `createSshUser(input)` | a user with up to 16 keys and their secrets, in one transaction | `NOT_FOUND` (the server), `CONFLICT` (the name), `BAD_USER_INPUT` |
+| `updateSshUser(id, input)` | changes what the input names | `NOT_FOUND`, `CONFLICT`, `BAD_USER_INPUT` |
+| `deleteSshUser(id)` | the user, the keys, the secrets | `NOT_FOUND`, `CONFLICT` (a server is reached through them) |
+| `createSshKey(idSshUser, input)` | one key of a user | `NOT_FOUND` (the user), `CONFLICT` (the label), `BAD_USER_INPUT` |
+| `updateSshKey(id, input)` | changes what the input names; the kind does not change | `NOT_FOUND`, `CONFLICT`, `BAD_USER_INPUT` |
+| `deleteSshKey(id)` | the key and its secrets | `NOT_FOUND` |
+
+- **Endpoint.** `host` as a database node's (`readHost`), `port` 1 to 65535, default 22. `knockSequence` and `knockCloseSequence`
+  are up to 16 ordered `{ port, protocol }` (`TCP` by default); `knockDelayMs` 0 to 60000 and `knockOpenSeconds` 1 to 86400. A
+  closing sequence, a delay or an open time without a knock sequence is `BAD_USER_INPUT`.
+- **Routes.** `idJumpUser` is an SSH user of another server that has an endpoint, and whose own route does not pass this server
+  (`BAD_USER_INPUT`). A loop is something no constraint can see, so `setSshEndpoint` and `deleteSshEndpoint` run in a
+  transaction that first takes a PostgreSQL advisory lock (`SSH_ROUTE_LOCK_KEY`, 4143000001). `SshEndpoint.jumps` walks the
+  route and stops at a hop with no row or at a server it has passed.
+- **Users.** `username` is what qpanel-common's `isSshUsername` takes; `logins` what `checkSshLogins` takes. Unique per server,
+  case included.
+- **Keys.** `label` 1 to 100, unique per user. `publicKey` and `certificate` are one OpenSSH key line (a private key is not
+  one, so it never lands in a column answered in clear); `location` one line, no quote, not starting with `-`. Only a
+  `CERTIFICATE` key has a certificate, only a `SECURITY_KEY` a PIN. A private key is stored with LF line ends and a final one.
+- **Secrets.** `password`, `otp`, `privateKey`, `passphrase` and `pin` are write-only, stored by `src/modules/secret/` under the
+  purposes `ssh_user.password`, `ssh_user.otp`, `ssh_key.private_key`, `ssh_key.passphrase` and `ssh_key.pin`, and answered as
+  `has…` and a secret id. As for a database account's password: absent leaves it alone, `null` removes it, and
+  `revealSecret` is the only plaintext.
 
 ## Application databases, their users and the connection data
 
@@ -595,7 +629,7 @@ a test as `INTERNAL_SERVER_ERROR`, and a mutant that timed out has no reason. Th
 
 ## Secrets and `revealSecret`
 
-`revealSecret(id: ID!): String!` is a **mutation** (never cached; a query for it fails validation), and the one operation of the service that answers a plaintext. `id` is the `secretId` of an account. Everything that
+`revealSecret(id: ID!): String!` is a **mutation** (never cached; a query for it fails validation), and the one operation of the service that answers a plaintext. `id` is the `secretId` of an account, an application database user, an SSH user or an SSH key. Everything that
 encrypts or decrypts lives in `src/modules/secret/` (semgrep rule `qpanel-decrypt-only-in-secret-module`; `plaintext.mts` the password check, `store.mts` the writes, `resolvers.mts` the reveal). The order is the
 security content, and nothing is answered until the last step has succeeded:
 
@@ -620,7 +654,7 @@ lint, types, `yarn test:cov` (unit and integration) and `yarn test:mutation`. Qo
 - **Redis**: a throwaway three-master Redis 8.10.3 cluster in Docker (`--network host`, ports derived from the run id), with the `qpanel_dev` ACL user
   created as qpanel-db-setup's `redis/bootstrap-acl.sh` does, and checked with `ACL DRYRUN` (prefix allowed, another key refused, `SCAN` refused).
 - **PostgreSQL**: a 18.7 `services:` container pinned by digest. The real schema is built from the private package
-  `@thedoctorweb_agency/qpanel-db-setup` (a devDependency, `^0.4.0`; the runner host's read-only token of the scope resolves it, as it does `qpanel-common`): its
+  `@thedoctorweb_agency/qpanel-db-setup` (a devDependency, `^0.5.0`; the runner host's read-only token of the scope resolves it, as it does `qpanel-common`): its
   `sql/bootstrap.sql -v env=test` runs through `docker exec` as the container's superuser with throwaway passwords, then `yarn qpanel-db-setup migrate up --test`
   applies every migration as `qpanel_test_migrator`. The tests connect as `qpanel_test_app`. There is no hand copy of a table or a role here, and the tests that
   write the `admin` row and `audit_event` run in CI exactly as on the workstation. A new migration reaches this job after a release of the package and a range

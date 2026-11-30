@@ -36,7 +36,18 @@ export const GLOBAL_STATEMENTS: Record<string, readonly unknown[]> = {
   [`with ${BILLING_SQL} select t.id, t.legal_name, t.yearly_cents, t.one_off_cents from ( select c.id, c.legal_name, ${YEARLY_SQL} as yearly_cents, ${ONE_OFF_SQL} as one_off_cents from billing b join qpanel.client c on c.id = b.id_client group by c.id, c.legal_name ) t where t.yearly_cents > 0 order by t.yearly_cents desc, t.id asc limit $1`]:
     [10],
   'select p.purpose, count(s.id) as secrets from unnest($1::text[]) with ordinality as p(purpose, position) left join qpanel.secret s on s.purpose = p.purpose and s.value_changed_at < $2::timestamptz group by p.purpose, p.position order by p.position':
-    [['db_account.password', 'app_database_user.password'], '2025-11-27T12:00:00.000Z']
+    [
+      [
+        'db_account.password',
+        'app_database_user.password',
+        'ssh_user.password',
+        'ssh_user.otp',
+        'ssh_key.private_key',
+        'ssh_key.passphrase',
+        'ssh_key.pin'
+      ],
+      '2025-11-27T12:00:00.000Z'
+    ]
 }
 
 /** The ids the client and engine tests use. */
@@ -108,6 +119,22 @@ export function engineRows(figures: Record<string, [number, number]> = {}) {
 export function secretRows(dbAccounts = 0, appDatabaseUsers = 0) {
   return [
     { purpose: 'db_account.password', secrets: String(dbAccounts) },
-    { purpose: 'app_database_user.password', secrets: String(appDatabaseUsers) }
+    { purpose: 'app_database_user.password', secrets: String(appDatabaseUsers) },
+    ...['ssh_user.password', 'ssh_user.otp', 'ssh_key.private_key', 'ssh_key.passphrase', 'ssh_key.pin'].map((purpose) => ({
+      purpose,
+      secrets: '0'
+    }))
+  ]
+}
+
+/** The counts GraphQL answers for the old secrets: one for each purpose, 0 for the ones a test gives no number. */
+export function expectedByPurpose(dbAccounts = 0, appDatabaseUsers = 0) {
+  return [
+    { purpose: 'DB_ACCOUNT_PASSWORD', count: dbAccounts },
+    { purpose: 'APP_DATABASE_USER_PASSWORD', count: appDatabaseUsers },
+    ...['SSH_USER_PASSWORD', 'SSH_USER_OTP', 'SSH_KEY_PRIVATE_KEY', 'SSH_KEY_PASSPHRASE', 'SSH_KEY_PIN'].map((purpose) => ({
+      purpose,
+      count: 0
+    }))
   ]
 }
