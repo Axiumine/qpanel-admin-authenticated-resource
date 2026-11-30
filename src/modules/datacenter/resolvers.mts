@@ -1,27 +1,38 @@
 import type { Database } from '@thedoctorweb_agency/qpanel-common/db/schema'
-import { type Expression, type ExpressionBuilder, type Kysely, sql } from 'kysely'
+import { type Kysely, sql } from 'kysely'
 
 import type { RequestContext } from '../../context.mts'
 import { orNotFound, readId } from '../../input/id.mts'
-import { type Page, type PagingArgs, readPaging, readSearchPattern, type SortArg } from '../../lists/lists.mts'
+import {
+  orderBySort,
+  type Page,
+  type PagingArgs,
+  readPaging,
+  readSearchPattern,
+  readSort,
+  type SortArg,
+  type SortExpressions
+} from '../../lists/lists.mts'
 import { type DatacenterCreateInput, type DatacenterUpdateInput, readDatacenterCreate, readDatacenterUpdate } from './input.mts'
 import { type DatacenterView, toDatacenter } from './model.mts'
 
-export type DatacenterSortField = 'NAME' | 'CREATED_AT' | 'UPDATED_AT'
+export type DatacenterSortField = 'NAME' | 'PROVIDER' | 'REGION' | 'CREATED_AT' | 'UPDATED_AT'
 
 export interface DatacentersArgs extends PagingArgs {
   readonly search?: string | null
-  readonly sort?: SortArg<DatacenterSortField> | null
+  readonly sort?: readonly SortArg<DatacenterSortField>[] | null
 }
 
-/** What each sortable field orders by (a GraphQL enum mapped here: no column name ever comes from input). The name is ordered by its lower-case form. */
-const SORTS: Record<DatacenterSortField, (eb: ExpressionBuilder<Database, 'datacenter'>) => Expression<unknown>> = {
+/** What each sortable field orders by (`SortExpressions`). */
+const SORTS: SortExpressions<Database, 'datacenter', DatacenterSortField> = {
   NAME: (eb) => eb.fn('lower', ['name']),
+  PROVIDER: (eb) => eb.fn('lower', ['provider']),
+  REGION: (eb) => eb.fn('lower', ['region']),
   CREATED_AT: (eb) => eb.ref('createdAt'),
   UPDATED_AT: (eb) => eb.ref('updatedAt')
 }
 
-const DEFAULT_SORT: SortArg<DatacenterSortField> = { field: 'NAME', direction: 'ASC' }
+const DEFAULT_SORT: readonly SortArg<DatacenterSortField>[] = [{ field: 'NAME', direction: 'ASC' }]
 
 /** The datacenters the search matches (all of them without one), still to be counted or selected. */
 function matching(db: Kysely<Database>, pattern: string | undefined) {
@@ -42,11 +53,10 @@ export async function listDatacenters(
 ): Promise<Page<DatacenterView>> {
   const { limit, offset } = readPaging(args)
   const matches = matching(db, readSearchPattern(args.search))
-  const sort = args.sort ?? DEFAULT_SORT
-  const direction = sort.direction === 'ASC' ? 'asc' : 'desc'
+  const sort = readSort(args.sort, DEFAULT_SORT)
 
   const [rows, count] = await Promise.all([
-    matches.selectAll().orderBy(SORTS[sort.field], direction).orderBy('id', direction).limit(limit).offset(offset).execute(),
+    orderBySort(matches.selectAll(), sort, SORTS, 'id').limit(limit).offset(offset).execute(),
     matches.select((eb) => eb.fn.countAll<string>().as('total')).executeTakeFirstOrThrow()
   ])
 

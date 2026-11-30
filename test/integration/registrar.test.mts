@@ -55,7 +55,7 @@ const CREATE = `mutation ($input: RegistrarInput!) { createRegistrar(input: $inp
 const UPDATE = `mutation ($id: ID!, $input: RegistrarUpdateInput!) { updateRegistrar(id: $id, input: $input) { ${FIELDS} } }`
 const DELETE = 'mutation ($id: ID!) { deleteRegistrar(id: $id) }'
 const GET = `query ($id: ID!) { registrar(id: $id) { ${FIELDS} } }`
-const LIST = `query ($search: String, $sort: RegistrarSort, $limit: Int, $offset: Int) {
+const LIST = `query ($search: String, $sort: [RegistrarSort!], $limit: Int, $offset: Int) {
   registrars(search: $search, sort: $sort, limit: $limit, offset: $offset) { total items { id name websiteUrl } }
 }`
 
@@ -350,5 +350,61 @@ describe('registrars', () => {
 
   it('refuses a search over 200 characters with BAD_USER_INPUT', async () => {
     expect(codesOf(await gql(service, authorization, LIST, { search: 'x'.repeat(201) }))).toEqual(['BAD_USER_INPUT'])
+  })
+})
+
+describe('the sort of registrars', () => {
+  const by = async (sort: unknown) => (await names({ sort })).names
+  const key = (field: string, direction = 'ASC') => ({ field, direction })
+
+  /** Made in this order, so their ids ascend in it. */
+  async function websites() {
+    await seed([
+      { name: 'delta' },
+      { name: 'alfa', websiteUrl: 'https://B.example' },
+      { name: 'echo', websiteUrl: 'https://a.example' },
+      { name: 'bravo' },
+      { name: 'charlie', websiteUrl: 'https://b.example' }
+    ])
+  }
+
+  it('orders by the website ignoring case, a registrar with none last in both directions, ties by id in that direction', async () => {
+    await websites()
+
+    expect(await by([key('WEBSITE_URL')])).toEqual(['echo', 'alfa', 'charlie', 'delta', 'bravo'])
+    expect(await by([key('WEBSITE_URL', 'DESC')])).toEqual(['charlie', 'alfa', 'echo', 'bravo', 'delta'])
+  })
+
+  it('applies several keys in order, each in its own direction', async () => {
+    await websites()
+
+    expect(await by([key('WEBSITE_URL'), key('NAME', 'DESC')])).toEqual(['echo', 'charlie', 'alfa', 'delta', 'bravo'])
+    expect(await by([key('WEBSITE_URL', 'DESC'), key('NAME')])).toEqual(['alfa', 'charlie', 'echo', 'bravo', 'delta'])
+  })
+
+  it('pages through an order of several keys without repeating or skipping a row', async () => {
+    await websites()
+
+    const sort = [key('WEBSITE_URL'), key('NAME', 'DESC')]
+    const pages: string[] = []
+
+    for (const offset of [0, 2, 4]) pages.push(...(await names({ sort, limit: 2, offset })).names)
+
+    expect(pages).toEqual(await by(sort))
+  })
+
+  it.each([
+    ['null', null],
+    ['empty', []]
+  ])('orders by name with a %s sort', async (_label, sort) => {
+    await websites()
+
+    expect(await by(sort)).toEqual(['alfa', 'bravo', 'charlie', 'delta', 'echo'])
+  })
+
+  it('refuses a field named twice with BAD_USER_INPUT', async () => {
+    const answer = await gql(service, authorization, LIST, { sort: [key('NAME'), key('NAME', 'DESC')] })
+
+    expect(codesOf(answer)).toEqual(['BAD_USER_INPUT'])
   })
 })

@@ -74,10 +74,13 @@ export const typeDefs = /* GraphQL */ `
   }
 
   """
-  What domains can be sorted by. NAME is compared case-insensitively.
+  What domains can be sorted by. Text is compared case-insensitively. REGISTRAR_NAME and CLIENT_NAME are the row's registrarName
+  and clientName.
   """
   enum DomainSortField {
     NAME
+    REGISTRAR_NAME
+    CLIENT_NAME
     EXPIRES_ON
     PRICE_CENTS
     CREATED_AT
@@ -139,7 +142,7 @@ export const typeDefs = /* GraphQL */ `
     """
     domains(
       search: String
-      sort: DomainSort
+      sort: [DomainSort!]
       limit: Int = 25
       offset: Int = 0
       idClient: ID

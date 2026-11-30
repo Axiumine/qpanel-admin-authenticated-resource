@@ -42,7 +42,7 @@ const CREATE = `mutation ($input: DatacenterInput!) { createDatacenter(input: $i
 const UPDATE = `mutation ($id: ID!, $input: DatacenterUpdateInput!) { updateDatacenter(id: $id, input: $input) { ${FIELDS} } }`
 const DELETE = 'mutation ($id: ID!) { deleteDatacenter(id: $id) }'
 const GET = `query ($id: ID!) { datacenter(id: $id) { ${FIELDS} } }`
-const LIST = `query ($search: String, $sort: DatacenterSort, $limit: Int, $offset: Int) {
+const LIST = `query ($search: String, $sort: [DatacenterSort!], $limit: Int, $offset: Int) {
   datacenters(search: $search, sort: $sort, limit: $limit, offset: $offset) { total items { id name provider region } }
 }`
 
@@ -304,5 +304,57 @@ describe('datacenters', () => {
 
   it('refuses a search over 200 characters with BAD_USER_INPUT', async () => {
     expect(codesOf(await gql(service, authorization, LIST, { search: 'x'.repeat(201) }))).toEqual(['BAD_USER_INPUT'])
+  })
+})
+
+describe('the sort of datacenters', () => {
+  const by = async (sort: unknown) => (await names({ sort })).names
+  const key = (field: string, direction = 'ASC') => ({ field, direction })
+
+  /** Made in this order, so their ids ascend in it. */
+  async function placed() {
+    await seed([
+      { name: 'delta', region: 'eu' },
+      { name: 'alfa', provider: 'Ovh', region: 'North' },
+      { name: 'echo', provider: 'aruba', region: 'south' },
+      { name: 'bravo' },
+      { name: 'charlie', provider: 'ovh', region: 'east' }
+    ])
+  }
+
+  it('orders by the provider ignoring case, none last in both directions, ties by id in that direction', async () => {
+    await placed()
+
+    expect(await by([key('PROVIDER')])).toEqual(['echo', 'alfa', 'charlie', 'delta', 'bravo'])
+    expect(await by([key('PROVIDER', 'DESC')])).toEqual(['charlie', 'alfa', 'echo', 'bravo', 'delta'])
+  })
+
+  it('orders by the region ignoring case, none last in both directions', async () => {
+    await placed()
+
+    expect(await by([key('REGION')])).toEqual(['charlie', 'delta', 'alfa', 'echo', 'bravo'])
+    expect(await by([key('REGION', 'DESC')])).toEqual(['echo', 'alfa', 'delta', 'charlie', 'bravo'])
+  })
+
+  it('applies several keys in order, each in its own direction', async () => {
+    await placed()
+
+    expect(await by([key('PROVIDER'), key('REGION')])).toEqual(['echo', 'charlie', 'alfa', 'delta', 'bravo'])
+    expect(await by([key('PROVIDER', 'DESC'), key('NAME')])).toEqual(['alfa', 'charlie', 'echo', 'bravo', 'delta'])
+  })
+
+  it.each([
+    ['null', null],
+    ['empty', []]
+  ])('orders by name with a %s sort', async (_label, sort) => {
+    await placed()
+
+    expect(await by(sort)).toEqual(['alfa', 'bravo', 'charlie', 'delta', 'echo'])
+  })
+
+  it('refuses a field named twice with BAD_USER_INPUT', async () => {
+    const answer = await gql(service, authorization, LIST, { sort: [key('REGION'), key('REGION')] })
+
+    expect(codesOf(answer)).toEqual(['BAD_USER_INPUT'])
   })
 })

@@ -1,11 +1,20 @@
 import type { Database, DbEngine, Environment } from '@thedoctorweb_agency/qpanel-common/db/schema'
-import { type Expression, type ExpressionBuilder, type Kysely, sql } from 'kysely'
+import { type ExpressionBuilder, type Kysely, sql } from 'kysely'
 
 import type { RequestContext } from '../../context.mts'
 import { AppError } from '../../errors/appError.mts'
 import { orNotFound, readId, readReferenceId } from '../../input/id.mts'
 import { ifGiven } from '../../input/text.mts'
-import { type Page, type PagingArgs, readPaging, readSearchPattern, type SortArg } from '../../lists/lists.mts'
+import {
+  orderBySort,
+  type Page,
+  type PagingArgs,
+  readPaging,
+  readSearchPattern,
+  readSort,
+  type SortArg,
+  type SortExpressions
+} from '../../lists/lists.mts'
 import {
   assertCoherent,
   type DbInstanceCreateInput,
@@ -16,24 +25,65 @@ import {
 } from './input.mts'
 import { type DbInstanceView, type DbNodeRow, toDbInstance } from './model.mts'
 
-export type DbInstanceSortField = 'NAME' | 'CREATED_AT' | 'UPDATED_AT'
+export type DbInstanceSortField =
+  'NAME' | 'ENGINE' | 'TOPOLOGY' | 'DATACENTERS' | 'ENVIRONMENTS' | 'NODE_COUNT' | 'CREATED_AT' | 'UPDATED_AT'
 
 export interface DbInstancesArgs extends PagingArgs {
   readonly search?: string | null
-  readonly sort?: SortArg<DbInstanceSortField> | null
+  readonly sort?: readonly SortArg<DbInstanceSortField>[] | null
   readonly engine?: DbEngine | null
   readonly environment?: Environment | null
   readonly idDatacenter?: string | null
 }
 
-/** What each sortable field orders by (a GraphQL enum mapped here: no column name ever comes from input). The name is ordered by its lower-case form. */
-const SORTS: Record<DbInstanceSortField, (eb: ExpressionBuilder<Database, 'dbInstance'>) => Expression<unknown>> = {
+/**
+ * The datacenters an instance runs in, as a list shows them: the name of each one once (told apart by id), in the order of the first
+ * node that is in it, joined by ", ", in lower case. One correlated subquery of the list's own statement.
+ */
+function datacenterNames(eb: ExpressionBuilder<Database, 'dbInstance'>) {
+  return eb
+    .selectFrom((from) =>
+      from
+        .selectFrom('dbInstanceNode')
+        .innerJoin('datacenter', 'datacenter.id', 'dbInstanceNode.idDatacenter')
+        .distinctOn('dbInstanceNode.idDatacenter')
+        .select(['datacenter.name', 'dbInstanceNode.position', 'dbInstanceNode.id'])
+        .whereRef('dbInstanceNode.idDbInstance', '=', 'dbInstance.id')
+        .orderBy('dbInstanceNode.idDatacenter')
+        .orderBy('dbInstanceNode.position')
+        .orderBy('dbInstanceNode.id')
+        .as('hosted')
+    )
+    .select((hosted) =>
+      hosted.fn
+        .agg<string>('string_agg', [hosted.fn('lower', ['hosted.name']), sql.lit(', ')])
+        .orderBy('hosted.position')
+        .orderBy('hosted.id')
+        .as('names')
+    )
+}
+
+/**
+ * What each sortable field orders by (`SortExpressions`). `ENGINE` is alphabetical, so the enum is read as text, while `TOPOLOGY`
+ * keeps the order the database enum declares. `ENVIRONMENTS` compares the lists element by element in the order of the environment
+ * enum (the column is `text[]`, so it is cast).
+ */
+const SORTS: SortExpressions<Database, 'dbInstance', DbInstanceSortField> = {
   NAME: (eb) => eb.fn('lower', ['name']),
+  ENGINE: (eb) => eb.cast(eb.ref('engine'), 'text'),
+  TOPOLOGY: (eb) => eb.ref('topology'),
+  DATACENTERS: datacenterNames,
+  ENVIRONMENTS: (eb) => eb.cast(eb.ref('environments'), sql`qpanel.environment[]`),
+  NODE_COUNT: (eb) =>
+    eb
+      .selectFrom('dbInstanceNode')
+      .select((node) => node.fn.countAll().as('nodes'))
+      .whereRef('dbInstanceNode.idDbInstance', '=', 'dbInstance.id'),
   CREATED_AT: (eb) => eb.ref('createdAt'),
   UPDATED_AT: (eb) => eb.ref('updatedAt')
 }
 
-const DEFAULT_SORT: SortArg<DbInstanceSortField> = { field: 'NAME', direction: 'ASC' }
+const DEFAULT_SORT: readonly SortArg<DbInstanceSortField>[] = [{ field: 'NAME', direction: 'ASC' }]
 
 /** What a list narrows to: each one is `undefined` when the caller names none. */
 interface Filters {
@@ -129,11 +179,10 @@ export async function listDbInstances(
     environment: args.environment ?? undefined,
     idDatacenter: ifGiven(args.idDatacenter, readReferenceId)
   })
-  const sort = args.sort ?? DEFAULT_SORT
-  const direction = sort.direction === 'ASC' ? 'asc' : 'desc'
+  const sort = readSort(args.sort, DEFAULT_SORT)
 
   const [rows, count] = await Promise.all([
-    matches.selectAll().orderBy(SORTS[sort.field], direction).orderBy('id', direction).limit(limit).offset(offset).execute(),
+    orderBySort(matches.selectAll(), sort, SORTS, 'id').limit(limit).offset(offset).execute(),
     matches.select((eb) => eb.fn.countAll<string>().as('total')).executeTakeFirstOrThrow()
   ])
   const total = Number(count.total)

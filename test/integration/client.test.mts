@@ -59,7 +59,7 @@ const ARCHIVE = 'mutation ($id: ID!) { archiveClient(id: $id) { id archivedAt up
 const UNARCHIVE = 'mutation ($id: ID!) { unarchiveClient(id: $id) { id archivedAt } }'
 const DELETE = 'mutation ($id: ID!) { deleteClient(id: $id) }'
 const GET = `query ($id: ID!) { client(id: $id) { ${FIELDS} notes { id idClient body createdAt updatedAt } } }`
-const LIST = `query ($search: String, $sort: ClientSort, $limit: Int, $offset: Int, $includeArchived: Boolean) {
+const LIST = `query ($search: String, $sort: [ClientSort!], $limit: Int, $offset: Int, $includeArchived: Boolean) {
   clients(search: $search, sort: $sort, limit: $limit, offset: $offset, includeArchived: $includeArchived) {
     total items { id legalName archivedAt }
   }
@@ -539,5 +539,62 @@ describe('client notes', () => {
     ])
     expect((await gql(service, authorization, ADD_NOTE, { idClient: id, body: 'x'.repeat(10000) })).errors).toBeUndefined()
     expect((await gql(service, authorization, UPDATE_NOTE, { id: note.id, body: 'y'.repeat(10000) })).errors).toBeUndefined()
+  })
+})
+
+describe('the sort of clients', () => {
+  const by = async (sort: unknown, includeArchived = false) => (await names({ sort, includeArchived })).names
+  const key = (field: string, direction = 'ASC') => ({ field, direction })
+  const archivedAt = new Date('2026-01-01T00:00:00Z')
+
+  /** Made in this order, so their ids ascend in it. */
+  async function mixed() {
+    await seed([
+      { name: 'delta', archivedAt },
+      { name: 'alfa', email: 'B@x.example', city: 'Roma' },
+      { name: 'echo', email: 'a@x.example', city: 'asti', tradingName: 'two' },
+      { name: 'bravo', archivedAt },
+      { name: 'charlie', city: 'roma', tradingName: 'One' }
+    ])
+  }
+
+  it('orders by the email ignoring case, a client with none last in both directions, ties by id in that direction', async () => {
+    await mixed()
+
+    expect(await by([key('EMAIL')], true)).toEqual(['echo', 'alfa', 'delta', 'bravo', 'charlie'])
+    expect(await by([key('EMAIL', 'DESC')], true)).toEqual(['alfa', 'echo', 'charlie', 'bravo', 'delta'])
+  })
+
+  it('orders by the status: ascending the active before the archived, descending the other way round', async () => {
+    await mixed()
+
+    expect(await by([key('STATUS')], true)).toEqual(['alfa', 'echo', 'charlie', 'delta', 'bravo'])
+    expect(await by([key('STATUS', 'DESC')], true)).toEqual(['bravo', 'delta', 'charlie', 'echo', 'alfa'])
+    // with the archived ones left out every status is the same, and the ids decide
+    expect(await by([key('STATUS', 'DESC')])).toEqual(['charlie', 'echo', 'alfa'])
+  })
+
+  it('applies several keys in order, each in its own direction', async () => {
+    await mixed()
+
+    expect(await by([key('STATUS'), key('LEGAL_NAME', 'DESC')], true)).toEqual(['echo', 'charlie', 'alfa', 'delta', 'bravo'])
+    expect(await by([key('STATUS', 'DESC'), key('LEGAL_NAME')], true)).toEqual(['bravo', 'delta', 'alfa', 'charlie', 'echo'])
+    expect(await by([key('CITY'), key('TRADING_NAME', 'DESC')])).toEqual(['echo', 'charlie', 'alfa'])
+    expect(await by([key('CITY', 'DESC'), key('TRADING_NAME')])).toEqual(['charlie', 'alfa', 'echo'])
+  })
+
+  it.each([
+    ['null', null],
+    ['empty', []]
+  ])('orders by legal name with a %s sort', async (_label, sort) => {
+    await mixed()
+
+    expect(await by(sort, true)).toEqual(['alfa', 'bravo', 'charlie', 'delta', 'echo'])
+  })
+
+  it('refuses a field named twice with BAD_USER_INPUT', async () => {
+    const answer = await gql(service, authorization, LIST, { sort: [key('STATUS'), key('EMAIL'), key('STATUS', 'DESC')] })
+
+    expect(codesOf(answer)).toEqual(['BAD_USER_INPUT'])
   })
 })

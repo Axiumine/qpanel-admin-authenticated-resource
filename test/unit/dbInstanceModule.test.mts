@@ -219,7 +219,7 @@ describe('dbInstances over a fake PostgreSQL', () => {
     const items = app.fakeDb.queries.find((query) => query.sql.startsWith('select * from'))
 
     expect(items).toEqual({
-      sql: 'select * from "qpanel"."db_instance" order by lower("name") asc, "id" asc limit $1 offset $2',
+      sql: 'select * from "qpanel"."db_instance" order by lower("name") asc nulls last, "id" asc limit $1 offset $2',
       parameters: [10, 20]
     })
   })
@@ -244,7 +244,7 @@ describe('dbInstances over a fake PostgreSQL', () => {
       ' where ("qpanel"."db_instance"."name" ilike $1 or "qpanel"."db_instance"."version" ilike $2 or "qpanel"."db_instance"."replica_set_name" ilike $3 or "qpanel"."db_instance"."srv_host" ilike $4 or exists (select "qpanel"."db_instance_node"."id" from "qpanel"."db_instance_node" where "qpanel"."db_instance_node"."id_db_instance" = "qpanel"."db_instance"."id" and "qpanel"."db_instance_node"."host" ilike $5))'
 
     expect(items).toEqual({
-      sql: `select * from "qpanel"."db_instance"${where} order by lower("name") asc, "id" asc limit $6 offset $7`,
+      sql: `select * from "qpanel"."db_instance"${where} order by lower("name") asc nulls last, "id" asc limit $6 offset $7`,
       parameters: [pattern, pattern, pattern, pattern, pattern, 25, 0]
     })
     expect(count).toEqual({
@@ -265,7 +265,7 @@ describe('dbInstances over a fake PostgreSQL', () => {
       ' where "qpanel"."db_instance"."engine" = $1 and $2 = any("qpanel"."db_instance"."environments") and exists (select "qpanel"."db_instance_node"."id" from "qpanel"."db_instance_node" where "qpanel"."db_instance_node"."id_db_instance" = "qpanel"."db_instance"."id" and "qpanel"."db_instance_node"."id_datacenter" = $3)'
 
     expect(items).toEqual({
-      sql: `select * from "qpanel"."db_instance"${where} order by lower("name") asc, "id" asc limit $4 offset $5`,
+      sql: `select * from "qpanel"."db_instance"${where} order by lower("name") asc nulls last, "id" asc limit $4 offset $5`,
       parameters: ['redis', 'staging', DC, 25, 0]
     })
     expect(count).toEqual({
@@ -300,9 +300,9 @@ describe('dbInstances over a fake PostgreSQL', () => {
   })
 
   it.each([
-    ['NAME', 'order by lower("name") desc, "id" desc'],
-    ['CREATED_AT', 'order by "created_at" desc, "id" desc'],
-    ['UPDATED_AT', 'order by "updated_at" desc, "id" desc']
+    ['NAME', 'order by lower("name") desc nulls last, "id" desc'],
+    ['CREATED_AT', 'order by "created_at" desc nulls last, "id" desc'],
+    ['UPDATED_AT', 'order by "updated_at" desc nulls last, "id" desc']
   ])('orders by the column %s names, never by a name from the caller', async (field, expected) => {
     const app = await start({ db: { rows: (sql) => (sql.includes('count(') ? [{ total: '0' }] : []) } })
 

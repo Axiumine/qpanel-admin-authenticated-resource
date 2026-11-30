@@ -219,13 +219,13 @@ describe('the registrar and client schema', () => {
   it('gives every list the same arguments, with the defaults of the brief', () => {
     expect(argsOf('registrars')).toEqual({
       search: { type: 'String', default: undefined },
-      sort: { type: 'RegistrarSort', default: undefined },
+      sort: { type: '[RegistrarSort!]', default: undefined },
       limit: { type: 'Int', default: 25 },
       offset: { type: 'Int', default: 0 }
     })
     expect(argsOf('clients')).toEqual({
       search: { type: 'String', default: undefined },
-      sort: { type: 'ClientSort', default: undefined },
+      sort: { type: '[ClientSort!]', default: undefined },
       limit: { type: 'Int', default: 25 },
       offset: { type: 'Int', default: 0 },
       includeArchived: { type: 'Boolean', default: false }
@@ -241,8 +241,16 @@ describe('the registrar and client schema', () => {
       (schema.getType(name) as unknown as { getValues(): { name: string }[] }).getValues().map((value) => value.name)
 
     expect(values('SortDirection')).toEqual(['ASC', 'DESC'])
-    expect(values('RegistrarSortField')).toEqual(['NAME', 'CREATED_AT', 'UPDATED_AT'])
-    expect(values('ClientSortField')).toEqual(['LEGAL_NAME', 'TRADING_NAME', 'CITY', 'CREATED_AT', 'UPDATED_AT'])
+    expect(values('RegistrarSortField')).toEqual(['NAME', 'WEBSITE_URL', 'CREATED_AT', 'UPDATED_AT'])
+    expect(values('ClientSortField')).toEqual([
+      'LEGAL_NAME',
+      'TRADING_NAME',
+      'CITY',
+      'EMAIL',
+      'STATUS',
+      'CREATED_AT',
+      'UPDATED_AT'
+    ])
   })
 })
 
@@ -316,7 +324,7 @@ describe('the domain schema', () => {
 
     expect(args).toEqual({
       search: { type: 'String', default: undefined },
-      sort: { type: 'DomainSort', default: undefined },
+      sort: { type: '[DomainSort!]', default: undefined },
       limit: { type: 'Int', default: 25 },
       offset: { type: 'Int', default: 0 },
       idClient: { type: 'ID', default: undefined },
@@ -325,6 +333,8 @@ describe('the domain schema', () => {
     })
     expect(values('DomainSortField').map((value) => value.name)).toEqual([
       'NAME',
+      'REGISTRAR_NAME',
+      'CLIENT_NAME',
       'EXPIRES_ON',
       'PRICE_CENTS',
       'CREATED_AT',
@@ -466,7 +476,7 @@ describe('the datacenter schema', () => {
 
     expect(args).toEqual({
       search: { type: 'String', default: undefined },
-      sort: { type: 'DatacenterSort', default: undefined },
+      sort: { type: '[DatacenterSort!]', default: undefined },
       limit: { type: 'Int', default: 25 },
       offset: { type: 'Int', default: 0 }
     })
@@ -476,7 +486,7 @@ describe('the datacenter schema', () => {
       (schema.getType('DatacenterSortField') as unknown as { getValues(): { name: string }[] })
         .getValues()
         .map((value) => value.name)
-    ).toEqual(['NAME', 'CREATED_AT', 'UPDATED_AT'])
+    ).toEqual(['NAME', 'PROVIDER', 'REGION', 'CREATED_AT', 'UPDATED_AT'])
   })
 })
 
@@ -558,7 +568,7 @@ describe('the database instance schema', () => {
 
     expect(args).toEqual({
       search: { type: 'String', default: undefined },
-      sort: { type: 'DbInstanceSort', default: undefined },
+      sort: { type: '[DbInstanceSort!]', default: undefined },
       limit: { type: 'Int', default: 25 },
       offset: { type: 'Int', default: 0 },
       engine: { type: 'DbEngine', default: undefined },
@@ -571,7 +581,7 @@ describe('the database instance schema', () => {
       (schema.getType('DbInstanceSortField') as unknown as { getValues(): { name: string }[] })
         .getValues()
         .map((value) => value.name)
-    ).toEqual(['NAME', 'CREATED_AT', 'UPDATED_AT'])
+    ).toEqual(['NAME', 'ENGINE', 'TOPOLOGY', 'DATACENTERS', 'ENVIRONMENTS', 'NODE_COUNT', 'CREATED_AT', 'UPDATED_AT'])
   })
 
   it('passes a JSON object through as it comes, in a variable and in a literal, and answers it as it is stored', () => {
@@ -798,7 +808,24 @@ describe('the audit log schema', () => {
       queries['auditEvents']?.args.map(
         (argument) => `${argument.name}: ${argument.type.toString()} = ${String(argument.defaultValue)}`
       )
-    ).toEqual(['filter: AuditEventFilter = undefined', 'limit: Int = 50', 'offset: Int = 0'])
+    ).toEqual([
+      'filter: AuditEventFilter = undefined',
+      'sort: [AuditEventSort!] = undefined',
+      'limit: Int = 50',
+      'offset: Int = 0'
+    ])
+    expect(
+      Object.entries(
+        (
+          schema.getType('AuditEventSort') as unknown as { getFields(): Record<string, { type: { toString(): string } }> }
+        ).getFields()
+      ).map(([field, definition]) => `${field}: ${definition.type.toString()}`)
+    ).toEqual(['field: AuditEventSortField!', 'direction: SortDirection!'])
+    expect(
+      (schema.getType('AuditEventSortField') as unknown as { getValues(): { name: string }[] })
+        .getValues()
+        .map((value) => value.name)
+    ).toEqual(['OCCURRED_AT', 'ACTION', 'ENTITY', 'IP'])
     expect(queries['auditActions']?.type.toString()).toBe('[String!]!')
     expect(queries['auditActions']?.args).toEqual([])
     expect(Object.keys(schema.getMutationType()?.getFields() ?? {}).filter((name) => /audit/iu.test(name))).toEqual([])

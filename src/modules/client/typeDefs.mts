@@ -168,11 +168,14 @@ export const typeDefs = /* GraphQL */ `
 
   """
   What clients can be sorted by. Text is compared case-insensitively, and a client with no value comes last in either direction.
+  STATUS ascending is the active clients before the archived ones.
   """
   enum ClientSortField {
     LEGAL_NAME
     TRADING_NAME
     CITY
+    EMAIL
+    STATUS
     CREATED_AT
     UPDATED_AT
   }
@@ -361,7 +364,7 @@ export const typeDefs = /* GraphQL */ `
     anywhere in them, ignoring case (% and _ match themselves); sort defaults to LEGAL_NAME ASC; limit is 1 to 100; ties are
     broken by id, so pages are stable; archived clients are left out unless includeArchived. Errors: BAD_USER_INPUT.
     """
-    clients(search: String, sort: ClientSort, limit: Int = 25, offset: Int = 0, includeArchived: Boolean = false): ClientPage!
+    clients(search: String, sort: [ClientSort!], limit: Int = 25, offset: Int = 0, includeArchived: Boolean = false): ClientPage!
 
     """
     One client, archived or not, with its notes. Errors: NOT_FOUND.

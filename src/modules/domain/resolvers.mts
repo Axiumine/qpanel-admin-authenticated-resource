@@ -1,5 +1,5 @@
 import type { Database } from '@thedoctorweb_agency/qpanel-common/db/schema'
-import { type Expression, type ExpressionBuilder, type Kysely, sql } from 'kysely'
+import { type Kysely, sql } from 'kysely'
 
 import type { RequestContext } from '../../context.mts'
 import { AppError } from '../../errors/appError.mts'
@@ -7,18 +7,28 @@ import { utcDateAfter } from '../../input/date.mts'
 import { toAsciiSearch } from '../../input/dns.mts'
 import { orNotFound, readId, readReferenceId } from '../../input/id.mts'
 import { ifGiven } from '../../input/text.mts'
-import { type Page, type PagingArgs, readPaging, readSearchPattern, type SortArg } from '../../lists/lists.mts'
+import {
+  orderBySort,
+  type Page,
+  type PagingArgs,
+  readPaging,
+  readSearchPattern,
+  readSort,
+  type SortArg,
+  type SortExpressions
+} from '../../lists/lists.mts'
 import { type DomainCreateInput, type DomainUpdateInput, readDomainCreate, readDomainFields } from './input.mts'
 import { type DomainView, toDomain } from './model.mts'
 
 /** The tables a domain query reads. */
 type DomainTables = 'domain' | 'registrar' | 'client'
 
-export type DomainSortField = 'NAME' | 'EXPIRES_ON' | 'PRICE_CENTS' | 'CREATED_AT' | 'UPDATED_AT'
+export type DomainSortField =
+  'NAME' | 'REGISTRAR_NAME' | 'CLIENT_NAME' | 'EXPIRES_ON' | 'PRICE_CENTS' | 'CREATED_AT' | 'UPDATED_AT'
 
 export interface DomainsArgs extends PagingArgs {
   readonly search?: string | null
-  readonly sort?: SortArg<DomainSortField> | null
+  readonly sort?: readonly SortArg<DomainSortField>[] | null
   readonly idClient?: string | null
   readonly idRegistrar?: string | null
   readonly expiringWithinDays?: number | null
@@ -27,21 +37,20 @@ export interface DomainsArgs extends PagingArgs {
 /** The most days ahead the expiry filter looks: ten years. */
 export const EXPIRING_WITHIN_DAYS_MAX = 3650
 
-/**
- * What each sortable field orders by (a GraphQL enum mapped here: no column name ever comes from input). The name is ordered by its
- * lower-case form, so the order does not depend on the database's collation.
- */
-const SORTS: Record<DomainSortField, (eb: ExpressionBuilder<Database, DomainTables>) => Expression<unknown>> = {
+/** What each sortable field orders by (`SortExpressions`). The two names are the ones a row answers: `registrarName` and `clientName`. */
+const SORTS: SortExpressions<Database, DomainTables, DomainSortField> = {
   NAME: (eb) => eb.fn('lower', ['domain.name']),
+  REGISTRAR_NAME: (eb) => eb.fn('lower', ['registrar.name']),
+  CLIENT_NAME: (eb) => eb.fn('lower', ['client.legalName']),
   EXPIRES_ON: (eb) => eb.ref('domain.expiresOn'),
   PRICE_CENTS: (eb) => eb.ref('domain.priceCents'),
   CREATED_AT: (eb) => eb.ref('domain.createdAt'),
   UPDATED_AT: (eb) => eb.ref('domain.updatedAt')
 }
 
-const NAME_SORT: SortArg<DomainSortField> = { field: 'NAME', direction: 'ASC' }
+const NAME_SORT: readonly SortArg<DomainSortField>[] = [{ field: 'NAME', direction: 'ASC' }]
 /** What a list narrowed to the domains about to expire is ordered by when it names no sort: the soonest first. */
-const EXPIRY_SORT: SortArg<DomainSortField> = { field: 'EXPIRES_ON', direction: 'ASC' }
+const EXPIRY_SORT: readonly SortArg<DomainSortField>[] = [{ field: 'EXPIRES_ON', direction: 'ASC' }]
 
 /** Every domain with the registrar and the client it points at, still to be narrowed and to have its columns chosen. */
 function domainsWithNames(db: Kysely<Database>) {
@@ -90,11 +99,10 @@ export async function listDomains(_parent: unknown, args: DomainsArgs, { db, now
   if (idRegistrar !== undefined) matches = matches.where('domain.idRegistrar', '=', idRegistrar)
   if (within !== undefined) matches = matches.where('domain.expiresOn', '<=', utcDateAfter(instant, within))
 
-  const sort = args.sort ?? (within === undefined ? NAME_SORT : EXPIRY_SORT)
-  const direction = sort.direction === 'ASC' ? 'asc' : 'desc'
+  const sort = readSort(args.sort, within === undefined ? NAME_SORT : EXPIRY_SORT)
 
   const [rows, count] = await Promise.all([
-    rowsOf(matches).orderBy(SORTS[sort.field], direction).orderBy('domain.id', direction).limit(limit).offset(offset).execute(),
+    orderBySort(rowsOf(matches), sort, SORTS, 'domain.id').limit(limit).offset(offset).execute(),
     matches.select((eb) => eb.fn.countAll<string>().as('total')).executeTakeFirstOrThrow()
   ])
 
@@ -112,11 +120,8 @@ export async function listClientDomains(
   _args: unknown,
   { db, now }: RequestContext
 ): Promise<DomainView[]> {
-  const rows = await rowsOf(domainsWithNames(db))
-    .where('domain.idClient', '=', client.id)
-    .orderBy(SORTS.NAME)
-    .orderBy('domain.id')
-    .execute()
+  const held = rowsOf(domainsWithNames(db)).where('domain.idClient', '=', client.id)
+  const rows = await orderBySort(held, NAME_SORT, SORTS, 'domain.id').execute()
   const instant = now()
 
   return rows.map((row) => toDomain(row, instant))

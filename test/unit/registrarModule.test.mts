@@ -96,7 +96,7 @@ describe('registrar operations over a fake PostgreSQL', () => {
     expect(items?.parameters).toEqual([pattern, pattern, 10, 20])
     expect(count?.parameters).toEqual([pattern, pattern])
     expect(items?.sql).toContain('ilike')
-    expect(items?.sql).toContain('order by lower("name") asc, "id" asc')
+    expect(items?.sql).toContain('order by lower("name") asc nulls last, "id" asc')
   })
 
   it('orders by the column its enum names, never by a name from the caller', async () => {
@@ -104,7 +104,9 @@ describe('registrar operations over a fake PostgreSQL', () => {
 
     await app.post({ query: '{ registrars(sort: { field: UPDATED_AT, direction: DESC }) { total } }' })
 
-    expect(app.fakeDb.statements.find((sql) => sql.includes(' order by '))).toContain('order by "updated_at" desc, "id" desc')
+    expect(app.fakeDb.statements.find((sql) => sql.includes(' order by '))).toContain(
+      'order by "updated_at" desc nulls last, "id" desc'
+    )
 
     const refused = await app.post({
       query: '{ registrars(sort: { field: "name; drop table registrar", direction: ASC }) { total } }'

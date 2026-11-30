@@ -162,24 +162,34 @@ Mail is optional. `SOCKETLABS_SERVER_ID`, `SOCKETLABS_SERVER_APIKEY` and `EMAIL_
 three empty the service starts and `main` logs once that mail is not set up. The sender is `createSocketLabsSender` of `@axiumine/koa-utils` (a `fetch` to the
 SocketLabs Injection API, no environment read, never `SocketLabsLib`). Tests inject the send function (`startServer`'s `sendMail` option); none reaches SocketLabs.
 
+## Sorting
+
+Every paged list (`registrars`, `clients`, `domains`, `datacenters`, `dbInstances`, `auditEvents`) takes `sort: [XSort!]`, a list of `{ field, direction = ASC }` read in
+one place (`readSort` and `orderBySort`, `src/lists/lists.mts`):
+
+- The entries **apply in order**: the second decides between the rows the first calls equal, and so on. A field named twice is `BAD_USER_INPUT`, before any statement.
+  An absent, `null` or empty list is the list's default order. (GraphQL takes a single entry outside a list as a list of one; a variable must be declared `[XSort!]`.)
+- `field` is a GraphQL enum of the module, mapped to an SQL expression in code: **no column name ever comes from input**. Text sorts by its lower-case form, so the
+  order does not depend on the database collation.
+- A row with **no value comes last in either direction**, for every key.
+- **Ties after the last key are broken by `id`, in the direction of the last key**, so a page never repeats or skips a row (uuidv7 ids are time-ordered).
+- A new sortable column is a value of the module's enum, an entry of its `SORTS` and, in the SPA, the same value.
+
 ## Registrars and clients
 
 Every operation needs the session, like every operation of this service, and writes **no audit row** (the audit trail is for security events: login, secret
 reveal, password and email changes). The SDL is the contract: the SPA keeps a copy in `qpanel-admin/schema/` (`src/modules/registrar/typeDefs.mts`,
 `src/modules/client/typeDefs.mts`, `SortDirection` in `src/graphql/base.mts`).
 
-**Lists** (`registrars`, `clients`; the next domains copy the shape) take `search: String`, `sort: { field, direction }`, `limit: Int = 25` (1 to 100, else
+**Lists** (`registrars`, `clients`; the next domains copy the shape) take `search: String`, `sort: [{ field, direction }]`, `limit: Int = 25` (1 to 100, else
 `BAD_USER_INPUT`) and `offset: Int = 0`, and answer `{ items, total }`.
 
 - `search` is trimmed (at most 200 characters) and matched anywhere in the module's text columns with `ILIKE`, ignoring case. `%`, `_` and `\` in it are escaped
   (`src/lists/lists.mts`), so they match themselves. A blank search is no search. Registrars search `name` and `websiteUrl`; clients search `legalName`,
   `tradingName`, `vatNumber`, `taxCode`, `city`, `email`, `pec`, `contactName` and `contactEmail`.
-- `sort.field` is a GraphQL enum of the module (`RegistrarSortField`: `NAME`, `CREATED_AT`, `UPDATED_AT`; `ClientSortField`: `LEGAL_NAME`, `TRADING_NAME`, `CITY`,
-  `CREATED_AT`, `UPDATED_AT`), mapped to a column in code: **no column name ever comes from input**. Text sorts by its lower-case form, so the order does not depend on
-  the database collation. A client with no value (no trading name, no city) comes last in either direction. `direction` is `ASC` (the default) or `DESC`. Without
-  `sort`: `NAME ASC` and `LEGAL_NAME ASC`.
-- **Ties are broken by `id`, in the direction of the sort**, so a page never repeats or skips a row (uuidv7 ids are time-ordered). `total` counts every match, not the
-  page.
+- `sort` orders a list by any of its columns, several at once: see [Sorting](#sorting). `RegistrarSortField`: `NAME`, `WEBSITE_URL`, `CREATED_AT`, `UPDATED_AT`;
+  `ClientSortField`: `LEGAL_NAME`, `TRADING_NAME`, `CITY`, `EMAIL`, `STATUS` (ascending: the active clients before the archived ones), `CREATED_AT`, `UPDATED_AT`.
+  Without a sort: `NAME ASC` and `LEGAL_NAME ASC`. `total` counts every match, not the page.
 - `clients` leaves archived clients out unless `includeArchived: true`, in the page and in the total.
 
 **Updates are patches**: in `updateRegistrar` and `updateClient` a field the input does not name stays as it is, `null` or a blank text clears an optional field, and
@@ -237,7 +247,7 @@ qpanel-common's `ENVIRONMENTS` and `INVOICE_FREQUENCIES`, and the SDL in `base.m
 **Reading.** Every `Domain` carries `registrarName` and `clientName` (a join, so a list needs no second query) and `daysToExpiry`: whole days from today to `expiresOn`, negative once it has expired. ⚠️ **Today
 is the UTC date of the injected clock** (`ctx.now()`): no `current_date` in SQL and no global clock in a resolver (`src/input/date.mts`). `domains(...)` takes the arguments of every list and three filters:
 `idClient`, `idRegistrar` and `expiringWithinDays` (0 to 3650): `expires_on <= today + n`, **the domains that have already expired included**. A list with `expiringWithinDays` and no `sort` is ordered
-`EXPIRES_ON ASC` (the soonest first); otherwise the default is `NAME ASC`. Sort fields: `NAME`, `EXPIRES_ON`, `PRICE_CENTS`, `CREATED_AT`, `UPDATED_AT`. `search` matches the A-label name; a search text with a
+`EXPIRES_ON ASC` (the soonest first); otherwise the default is `NAME ASC`. Sort fields ([Sorting](#sorting)): `NAME`, `REGISTRAR_NAME`, `CLIENT_NAME` (the row's `registrarName` and `clientName`, the client's legal name), `EXPIRES_ON`, `PRICE_CENTS`, `CREATED_AT`, `UPDATED_AT`. `search` matches the A-label name; a search text with a
 non-ASCII character is converted first when it converts (`müller.de` finds `xn--mller-kva.de`; `müller` finds the label `xn--mller-kva`, which is as far as punycode lets a partial match go). `client(id)`
 gains `domains`: the holder's domains by name, a field resolver, read only when asked for.
 
@@ -269,7 +279,7 @@ The rules of [Registrars and clients](#registrars-and-clients) hold here too (se
 
 **Datacenters.** `datacenters(search, sort, limit, offset)`, `datacenter(id)`, `createDatacenter(input: { name, provider, region, notes })`, `updateDatacenter(id, input)`, `deleteDatacenter(id)`. `name` is 1 to 100
 characters and unique (`CONFLICT`); `provider` and `region` are up to 100 characters, `notes` up to 10000; a blank text or `null` clears an optional field, and `name` cannot be cleared. `search` matches the
-name, the provider and the region; the sort fields are `NAME`, `CREATED_AT`, `UPDATED_AT` (default `NAME ASC`). A datacenter that a database instance still has a node in cannot be deleted: `CONFLICT`
+name, the provider and the region; the sort fields ([Sorting](#sorting)) are `NAME`, `PROVIDER`, `REGION`, `CREATED_AT`, `UPDATED_AT` (default `NAME ASC`). A datacenter that a database instance still has a node in cannot be deleted: `CONFLICT`
 (`db_instance_node.id_datacenter` is `ON DELETE RESTRICT`).
 
 **Database instances.** `dbInstances(search, sort, limit, offset, engine, environment, idDatacenter)`, `dbInstance(id)`, `createDbInstance(input)`, `updateDbInstance(id, input)`, `deleteDbInstance(id)`.
@@ -292,8 +302,12 @@ answered with `datacenterName` joined in and in the order the admin wrote them (
   numbers or booleans, at most 4096 bytes as JSON text; a string with a NUL or a lone surrogate is refused (`jsonb` would). `params` is stored and answered as it is: never put a password or a key in it, those are the management accounts' and are encrypted. `null`, an array or a nested value is `BAD_USER_INPUT`. An update **replaces** the object (`{}` clears it).
   `tls` and `params` take no `null`; `version` (50), `replicaSetName` (100), `srvHost` (a host) and `notes` clear with `null` or a blank text.
 - **Lists** search the name, the version, the replica set name, the SRV host and the **host of any node**. `engine` keeps exactly that engine, `environment` every instance that **serves** that environment, alone or among
-  others, and `idDatacenter` the instances with a node in that datacenter; all of them narrow the page and the total. Sort fields `NAME`, `CREATED_AT`, `UPDATED_AT` (default `NAME ASC`). Each page reads its nodes
+  others, and `idDatacenter` the instances with a node in that datacenter; all of them narrow the page and the total. Each page reads its nodes
   with **one more statement** for all of its instances, so a list costs three statements however many instances it has.
+- **Sort fields** ([Sorting](#sorting); default `NAME ASC`): `NAME`; `ENGINE`, alphabetical by the engine's name; `TOPOLOGY`, in the order the database enum declares; `DATACENTERS`, the
+  list's own text (the datacenter names, each once, in the order of the first node in each, joined by `, `) in lower case; `ENVIRONMENTS`, the lists compared element by element in the
+  order of the environment enum (a shorter list before a longer one that starts with it); `NODE_COUNT`; `CREATED_AT`; `UPDATED_AT`. `DATACENTERS` and `NODE_COUNT` are correlated
+  subqueries of the list's one statement.
 - `deleteDbInstance` deletes the instance, its nodes and its management accounts, with their secrets (`ON DELETE CASCADE`), unless an application database still uses it: `CONFLICT` (`app_database.id_db_instance` is `ON DELETE RESTRICT`).
 
 **Management accounts.** `createDbAccount(input)`, `updateDbAccount(id, input)`, `deleteDbAccount(id)`, and `DbInstance.accounts` (the accounts of an instance, by username ignoring case, then by id; read only when
@@ -399,8 +413,9 @@ password, a hash or a token in `detail`.** A rate-limited request writes no row,
 
 **Reading it** (`src/modules/audit/`, reads only; `src/audit/writeAuditEvent.mts` stays the one writer here). Reading the log writes no row, and no operation changes it (the app role could not).
 
-- `auditEvents(filter, limit = 50, offset = 0): AuditEventPage!` answers `{ items, total }`, **newest first by `id`** (the identity column is insertion order and the primary key, so no index is needed and no two rows tie). `limit` is 1 to 100
+- `auditEvents(filter, sort, limit = 50, offset = 0): AuditEventPage!` answers `{ items, total }`, without a sort **newest first by `id`** (the identity column is insertion order and the primary key, so no index is needed and no two rows tie). `limit` is 1 to 100
   and `offset` at least 0, else `BAD_USER_INPUT`; an explicit `null` limit is 50. The count and the page are two statements.
+- `sort` ([Sorting](#sorting)): `OCCURRED_AT`, `ACTION`, `ENTITY` (the entity's type, then its id), `IP` (the order of the addresses, IPv4 before IPv6, not of their text); the `id` breaks the ties.
 - `AuditEventFilter { actions, entityType, entityId, from, to }`, every field optional and a blank text as absent as `null`. `actions` are names from `auditActions`, spelled exactly (`BAD_USER_INPUT` for any other; an empty list is every action;
   a repeated name counts once). `entityType` (up to 64 characters) and `entityId` (up to 128) match **exactly**, trimmed: no wildcard, no `ILIKE`. `from` and `to` are `YYYY-MM-DD` calendar dates in **UTC**, both days included:
   the rows from midnight UTC of `from` to before midnight UTC of the day after `to` (both sent as parameters of type `Date`, so a time zone cannot move them). `from` after `to` is `BAD_USER_INPUT`. Every condition is a parameter.

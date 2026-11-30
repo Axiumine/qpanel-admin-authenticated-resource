@@ -38,10 +38,12 @@ export const typeDefs = /* GraphQL */ `
   }
 
   """
-  What datacenters can be sorted by. NAME is compared case-insensitively.
+  What datacenters can be sorted by. Text is compared case-insensitively, and a datacenter with no provider or no region comes last.
   """
   enum DatacenterSortField {
     NAME
+    PROVIDER
+    REGION
     CREATED_AT
     UPDATED_AT
   }
@@ -86,9 +88,10 @@ export const typeDefs = /* GraphQL */ `
   extend type Query {
     """
     A page of datacenters. search matches the name, the provider and the region anywhere in them, ignoring case (% and _ match
-    themselves); sort defaults to NAME ASC; limit is 1 to 100; ties are broken by id, so pages are stable. Errors: BAD_USER_INPUT.
+    themselves); sort defaults to NAME ASC (see SortDirection); limit is 1 to 100; ties are broken by id, so pages are stable.
+    Errors: BAD_USER_INPUT.
     """
-    datacenters(search: String, sort: DatacenterSort, limit: Int = 25, offset: Int = 0): DatacenterPage!
+    datacenters(search: String, sort: [DatacenterSort!], limit: Int = 25, offset: Int = 0): DatacenterPage!
 
     """
     One datacenter. Errors: NOT_FOUND.

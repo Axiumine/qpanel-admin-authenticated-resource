@@ -91,10 +91,18 @@ export const typeDefs = /* GraphQL */ `
   }
 
   """
-  What database instances can be sorted by. NAME is compared case-insensitively.
+  What database instances can be sorted by. NAME is compared case-insensitively. ENGINE is alphabetical by the engine's name;
+  TOPOLOGY follows the order DbTopology declares. DATACENTERS is the list of the instance's datacenter names, each once, in the order
+  of its nodes, compared as one text in lower case. ENVIRONMENTS compares the lists element by element in the order Environment
+  declares, a shorter list before a longer one that starts with it. NODE_COUNT is how many nodes the instance has.
   """
   enum DbInstanceSortField {
     NAME
+    ENGINE
+    TOPOLOGY
+    DATACENTERS
+    ENVIRONMENTS
+    NODE_COUNT
     CREATED_AT
     UPDATED_AT
   }
@@ -188,7 +196,7 @@ export const typeDefs = /* GraphQL */ `
     """
     dbInstances(
       search: String
-      sort: DbInstanceSort
+      sort: [DbInstanceSort!]
       limit: Int = 25
       offset: Int = 0
       engine: DbEngine

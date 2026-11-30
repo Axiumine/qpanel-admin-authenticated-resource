@@ -10,7 +10,10 @@ export const BASE_TYPE_DEFS = /* GraphQL */ `
   type Mutation
 
   """
-  The direction of a list's \`sort\` argument. Every list names its own sortable fields (an enum of its own) and takes this one.
+  The direction of one entry of a list's \`sort\` argument. Every list names its own sortable fields (an enum of its own) and takes
+  this one. The entries apply in order, and naming a field twice is BAD_USER_INPUT; null or an empty list is the list's default order.
+  Text is compared case-insensitively, a row with no value comes last in either direction, and the rows still equal after the last
+  entry are ordered by id in its direction.
   """
   enum SortDirection {
     ASC

@@ -1,37 +1,45 @@
 import type { Database } from '@thedoctorweb_agency/qpanel-common/db/schema'
-import { type Expression, type ExpressionBuilder, type Kysely, sql } from 'kysely'
+import { type Kysely, sql } from 'kysely'
 
 import type { RequestContext } from '../../context.mts'
 import { orNotFound, readId } from '../../input/id.mts'
 import { readRequiredText } from '../../input/text.mts'
-import { type Page, type PagingArgs, readPaging, readSearchPattern, type SortArg } from '../../lists/lists.mts'
+import {
+  orderBySort,
+  type Page,
+  type PagingArgs,
+  readPaging,
+  readSearchPattern,
+  readSort,
+  type SortArg,
+  type SortExpressions
+} from '../../lists/lists.mts'
 import { type ClientCreateInput, type ClientUpdateInput, readClientCreate, readClientUpdate } from './input.mts'
 import { type ClientNoteView, type ClientView, toClient, toClientNote } from './model.mts'
 
-export type ClientSortField = 'LEGAL_NAME' | 'TRADING_NAME' | 'CITY' | 'CREATED_AT' | 'UPDATED_AT'
+export type ClientSortField = 'LEGAL_NAME' | 'TRADING_NAME' | 'CITY' | 'EMAIL' | 'STATUS' | 'CREATED_AT' | 'UPDATED_AT'
 
 export interface ClientsArgs extends PagingArgs {
   readonly search?: string | null
-  readonly sort?: SortArg<ClientSortField> | null
+  readonly sort?: readonly SortArg<ClientSortField>[] | null
   readonly includeArchived?: boolean | null
 }
 
 /** The most a note's body may hold, and the least. */
 export const NOTE_BODY_MAX = 10_000
 
-/**
- * What each sortable field orders by (a GraphQL enum mapped here: no column name ever comes from input). Text is ordered by its
- * lower-case form, so the order does not depend on the database's collation.
- */
-const SORTS: Record<ClientSortField, (eb: ExpressionBuilder<Database, 'client'>) => Expression<unknown>> = {
+/** What each sortable field orders by (`SortExpressions`). `STATUS` is "is archived", false first: ascending, the active clients come before the archived ones. */
+const SORTS: SortExpressions<Database, 'client', ClientSortField> = {
   LEGAL_NAME: (eb) => eb.fn('lower', ['legalName']),
   TRADING_NAME: (eb) => eb.fn('lower', ['tradingName']),
   CITY: (eb) => eb.fn('lower', ['city']),
+  EMAIL: (eb) => eb.fn('lower', ['email']),
+  STATUS: (eb) => eb('archivedAt', 'is not', null),
   CREATED_AT: (eb) => eb.ref('createdAt'),
   UPDATED_AT: (eb) => eb.ref('updatedAt')
 }
 
-const DEFAULT_SORT: SortArg<ClientSortField> = { field: 'LEGAL_NAME', direction: 'ASC' }
+const DEFAULT_SORT: readonly SortArg<ClientSortField>[] = [{ field: 'LEGAL_NAME', direction: 'ASC' }]
 
 /**
  * The clients the search matches, archived ones only when asked for, still to be counted or selected.
@@ -60,17 +68,10 @@ function matching(db: Kysely<Database>, pattern: string | undefined, includeArch
 export async function listClients(_parent: unknown, args: ClientsArgs, { db }: RequestContext): Promise<Page<ClientView>> {
   const { limit, offset } = readPaging(args)
   const matches = matching(db, readSearchPattern(args.search), args.includeArchived === true)
-  const sort = args.sort ?? DEFAULT_SORT
-  const direction = sort.direction === 'ASC' ? 'asc' : 'desc'
+  const sort = readSort(args.sort, DEFAULT_SORT)
 
   const [rows, count] = await Promise.all([
-    matches
-      .selectAll()
-      .orderBy(SORTS[sort.field], (order) => order[direction]().nullsLast())
-      .orderBy('id', direction)
-      .limit(limit)
-      .offset(offset)
-      .execute(),
+    orderBySort(matches.selectAll(), sort, SORTS, 'id').limit(limit).offset(offset).execute(),
     matches.select((eb) => eb.fn.countAll<string>().as('total')).executeTakeFirstOrThrow()
   ])
 

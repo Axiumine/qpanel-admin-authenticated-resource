@@ -1,6 +1,18 @@
+import type { Database } from '@thedoctorweb_agency/qpanel-common/db/schema'
 import { describe, expect, it } from 'vitest'
 
-import { DEFAULT_LIMIT, MAX_LIMIT, readPaging, readSearchPattern, SEARCH_MAX } from '../../src/lists/lists.mts'
+import {
+  DEFAULT_LIMIT,
+  MAX_LIMIT,
+  orderBySort,
+  readPaging,
+  readSearchPattern,
+  readSort,
+  SEARCH_MAX,
+  type SortArg,
+  type SortExpressions
+} from '../../src/lists/lists.mts'
+import { createFakeDb } from '../support/fakeDb.mts'
 
 const BAD_USER_INPUT = expect.objectContaining({ code: 'BAD_USER_INPUT' }) as unknown
 
@@ -74,5 +86,75 @@ describe('readSearchPattern', () => {
 
   it('refuses a NUL', () => {
     expect(() => readSearchPattern('a\u0000b')).toThrow(BAD_USER_INPUT)
+  })
+})
+
+type Field = 'NAME' | 'PLACE' | 'WHEN'
+
+const asc = (field: Field): SortArg<Field> => ({ field, direction: 'ASC' })
+const desc = (field: Field): SortArg<Field> => ({ field, direction: 'DESC' })
+
+describe('readSort', () => {
+  const defaults = [asc('NAME')]
+
+  it.each([
+    ['absent', undefined],
+    ['null', null],
+    ['empty', []]
+  ])('is the default when the sort is %s', (_label, raw) => {
+    expect(readSort<Field>(raw, defaults)).toBe(defaults)
+    expect(readSort<Field>(raw, [])).toEqual([])
+  })
+
+  it.each([
+    ['one key', [desc('PLACE')]],
+    ['two keys', [desc('PLACE'), asc('NAME')]],
+    ['every field', [asc('WHEN'), desc('PLACE'), asc('NAME')]]
+  ])('is the keys the caller names, in their order: %s', (_label, raw) => {
+    expect(readSort<Field>(raw, defaults)).toEqual(raw)
+  })
+
+  it.each([
+    ['next to each other', [asc('NAME'), asc('NAME')]],
+    ['in two directions', [asc('NAME'), desc('NAME')]],
+    ['apart', [asc('PLACE'), asc('NAME'), desc('PLACE')]]
+  ])('refuses a field named twice, %s', (_label, raw) => {
+    expect(() => readSort<Field>(raw, defaults)).toThrow(BAD_USER_INPUT)
+  })
+})
+
+describe('orderBySort', () => {
+  const { db } = createFakeDb()
+  const expressions: SortExpressions<Database, 'datacenter', Field> = {
+    NAME: (eb) => eb.fn('lower', ['name']),
+    PLACE: [(eb) => eb.ref('provider'), (eb) => eb.ref('region')],
+    WHEN: (eb) => eb.ref('createdAt')
+  }
+  const clause = (keys: readonly SortArg<Field>[]) =>
+    orderBySort(db.selectFrom('datacenter').selectAll(), keys, expressions, 'id').compile().sql
+
+  const FROM = 'select * from "qpanel"."datacenter" order by '
+
+  it('is the id alone, newest first, with no key', () => {
+    expect(clause([])).toBe(`${FROM}"id" desc`)
+  })
+
+  it('puts a row with no value last in either direction, and breaks the ties by id in that direction', () => {
+    expect(clause([asc('NAME')])).toBe(`${FROM}lower("name") asc nulls last, "id" asc`)
+    expect(clause([desc('NAME')])).toBe(`${FROM}lower("name") desc nulls last, "id" desc`)
+  })
+
+  it('applies every expression of a field, one after the other, in the direction of its key', () => {
+    expect(clause([asc('PLACE')])).toBe(`${FROM}"provider" asc nulls last, "region" asc nulls last, "id" asc`)
+    expect(clause([desc('PLACE')])).toBe(`${FROM}"provider" desc nulls last, "region" desc nulls last, "id" desc`)
+  })
+
+  it('applies the keys in their order, and gives the id the direction of the last one', () => {
+    expect(clause([asc('WHEN'), desc('NAME')])).toBe(
+      `${FROM}"created_at" asc nulls last, lower("name") desc nulls last, "id" desc`
+    )
+    expect(clause([desc('NAME'), desc('PLACE'), asc('WHEN')])).toBe(
+      `${FROM}lower("name") desc nulls last, "provider" desc nulls last, "region" desc nulls last, "created_at" asc nulls last, "id" asc`
+    )
   })
 })

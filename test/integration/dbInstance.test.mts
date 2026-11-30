@@ -61,7 +61,7 @@ const CREATE = `mutation ($input: DbInstanceInput!) { createDbInstance(input: $i
 const UPDATE = `mutation ($id: ID!, $input: DbInstanceUpdateInput!) { updateDbInstance(id: $id, input: $input) { ${FIELDS} } }`
 const DELETE = 'mutation ($id: ID!) { deleteDbInstance(id: $id) }'
 const GET = `query ($id: ID!) { dbInstance(id: $id) { ${FIELDS} } }`
-const LIST = `query ($search: String, $sort: DbInstanceSort, $limit: Int, $offset: Int, $engine: DbEngine, $environment: Environment, $idDatacenter: ID) {
+const LIST = `query ($search: String, $sort: [DbInstanceSort!], $limit: Int, $offset: Int, $engine: DbEngine, $environment: Environment, $idDatacenter: ID) {
   dbInstances(search: $search, sort: $sort, limit: $limit, offset: $offset, engine: $engine, environment: $environment, idDatacenter: $idDatacenter) {
     total items { id name engine nodes { host } }
   }
@@ -95,7 +95,7 @@ async function seed(
   rows: {
     name: string
     engine?: 'mongodb' | 'redis' | 'postgres' | 'mysql'
-    topology?: 'standalone' | 'cluster'
+    topology?: 'standalone' | 'replica_set' | 'sharded' | 'cluster' | 'sentinel'
     environments?: ('development' | 'testing' | 'staging' | 'production')[]
     version?: string
     srvHost?: string
@@ -115,18 +115,16 @@ async function seed(
       .returning('id')
       .executeTakeFirstOrThrow()
 
-    await db
-      .insertInto('dbInstanceNode')
-      .values(
-        (hosts ?? [`${row.name}.example.test`]).map((host, position) => ({
-          idDbInstance: inserted.id,
-          idDatacenter: datacenter ?? datacenters.home,
-          host,
-          port: 5432,
-          position
-        }))
-      )
-      .execute()
+    // `hosts: []` leaves the instance with no node: an insert of no row is not SQL
+    const nodes = (hosts ?? [`${row.name}.example.test`]).map((host, position) => ({
+      idDbInstance: inserted.id,
+      idDatacenter: datacenter ?? datacenters.home,
+      host,
+      port: 5432,
+      position
+    }))
+
+    if (nodes.length > 0) await db.insertInto('dbInstanceNode').values(nodes).execute()
     ids.set(row.name, inserted.id)
   }
 
@@ -903,5 +901,150 @@ describe('dbInstances', () => {
 
   it('refuses a search over 200 characters with BAD_USER_INPUT', async () => {
     expect(codesOf(await gql(service, authorization, LIST, { search: 'x'.repeat(201) }))).toEqual(['BAD_USER_INPUT'])
+  })
+})
+
+describe('the sort of database instances', () => {
+  const by = async (sort: unknown) => (await names({ sort })).names
+  const key = (field: string, direction = 'ASC') => ({ field, direction })
+
+  it("orders by the engine's name, not by the order the database declares the engines in", async () => {
+    await seed([
+      { name: 'a-redis', engine: 'redis' },
+      { name: 'b-postgres', engine: 'postgres' },
+      { name: 'c-mysql', engine: 'mysql' },
+      { name: 'd-mongodb', engine: 'mongodb' }
+    ])
+
+    expect(await by([key('ENGINE')])).toEqual(['d-mongodb', 'c-mysql', 'b-postgres', 'a-redis'])
+    expect(await by([key('ENGINE', 'DESC')])).toEqual(['a-redis', 'b-postgres', 'c-mysql', 'd-mongodb'])
+  })
+
+  it('orders by the topology in the order the database declares it in', async () => {
+    await seed([
+      { name: 'cluster', topology: 'cluster' },
+      { name: 'sentinel', topology: 'sentinel' },
+      { name: 'standalone', topology: 'standalone' },
+      { name: 'sharded', topology: 'sharded' },
+      { name: 'replica_set', topology: 'replica_set' }
+    ])
+    const declared = ['standalone', 'replica_set', 'sharded', 'cluster', 'sentinel']
+
+    expect(await by([key('TOPOLOGY')])).toEqual(declared)
+    expect(await by([key('TOPOLOGY', 'DESC')])).toEqual([...declared].reverse())
+  })
+
+  it('orders by the datacenter names, each once, in node order, ignoring case, an instance with no node last', async () => {
+    const places = await db
+      .insertInto('datacenter')
+      .values([{ name: `${PREFIX}alfa` }, { name: `${PREFIX}Mike` }, { name: `${PREFIX}zulu` }])
+      .returning(['id', 'name'])
+      .execute()
+    const place = (name: string) => places.find((row) => row.name === `${PREFIX}${name}`)?.id as string
+    const ids = await seed(['none', 'mike-alfa', 'alfa-zulu', 'alfa-mike', 'alfa', 'zulu'].map((name) => ({ name, hosts: [] })))
+    /** The nodes of an instance, written in the order of `nodes` but placed at the positions it gives. */
+    const placeNodes = async (name: string, nodes: readonly (readonly [string, number])[]) => {
+      await db
+        .insertInto('dbInstanceNode')
+        .values(
+          nodes.map(([datacenter, position]) => ({
+            idDbInstance: ids.get(name) as string,
+            idDatacenter: place(datacenter),
+            host: `${datacenter}-${position}.example.test`,
+            port: 5432,
+            position
+          }))
+        )
+        .execute()
+    }
+
+    // written alfa first, placed after Mike: the position decides
+    await placeNodes('mike-alfa', [
+      ['alfa', 1],
+      ['Mike', 0]
+    ])
+    // alfa twice before zulu: counted once, it comes after "alfa, mike"; counted twice, it would come before
+    await placeNodes('alfa-zulu', [
+      ['alfa', 0],
+      ['alfa', 1],
+      ['zulu', 2]
+    ])
+    // alfa again after Mike: the first node of a datacenter places it
+    await placeNodes('alfa-mike', [
+      ['alfa', 0],
+      ['Mike', 1],
+      ['alfa', 2]
+    ])
+    await placeNodes('alfa', [['alfa', 0]])
+    await placeNodes('zulu', [['zulu', 0]])
+
+    const ascending = ['alfa', 'alfa-mike', 'alfa-zulu', 'mike-alfa', 'zulu']
+
+    expect(await by([key('DATACENTERS')])).toEqual([...ascending, 'none'])
+    expect(await by([key('DATACENTERS', 'DESC')])).toEqual([...[...ascending].reverse(), 'none'])
+  })
+
+  it('orders by the environments, compared one by one in the order the environment enum declares', async () => {
+    await seed([
+      { name: 'prod', environments: ['production'] },
+      { name: 'dev-prod', environments: ['development', 'production'] },
+      { name: 'dev', environments: ['development'] },
+      { name: 'testing', environments: ['testing'] },
+      { name: 'staging', environments: ['staging'] },
+      { name: 'dev-testing', environments: ['development', 'testing'] }
+    ])
+    const ascending = ['dev', 'dev-testing', 'dev-prod', 'testing', 'staging', 'prod']
+
+    expect(await by([key('ENVIRONMENTS')])).toEqual(ascending)
+    expect(await by([key('ENVIRONMENTS', 'DESC')])).toEqual([...ascending].reverse())
+  })
+
+  it('orders by the number of nodes, as a number', async () => {
+    const hosts = (count: number) => Array.from({ length: count }, (_value, index) => `n${count}-${index}.example.test`)
+
+    await seed([
+      { name: 'two', hosts: hosts(2) },
+      { name: 'ten', hosts: hosts(10) },
+      { name: 'none', hosts: [] },
+      { name: 'one', hosts: hosts(1) }
+    ])
+
+    expect(await by([key('NODE_COUNT')])).toEqual(['none', 'one', 'two', 'ten'])
+    expect(await by([key('NODE_COUNT', 'DESC')])).toEqual(['ten', 'two', 'one', 'none'])
+  })
+
+  it('applies several keys in order, each in its own direction, ties left broken by id in the direction of the last', async () => {
+    await seed([
+      { name: 'b', engine: 'postgres' },
+      { name: 'd', engine: 'mysql' },
+      { name: 'a', engine: 'postgres' },
+      { name: 'c', engine: 'mysql' }
+    ])
+
+    expect(await by([key('ENGINE'), key('NAME', 'DESC')])).toEqual(['d', 'c', 'b', 'a'])
+    expect(await by([key('ENGINE', 'DESC'), key('NAME')])).toEqual(['a', 'b', 'c', 'd'])
+    expect(await by([key('ENGINE'), key('NODE_COUNT')])).toEqual(['d', 'c', 'b', 'a'])
+    expect(await by([key('ENGINE'), key('NODE_COUNT', 'DESC')])).toEqual(['c', 'd', 'a', 'b'])
+    expect(await by([key('ENGINE', 'DESC'), key('NODE_COUNT'), key('ENVIRONMENTS', 'DESC')])).toEqual(['a', 'b', 'c', 'd'])
+
+    const sort = [key('ENGINE'), key('NAME')]
+
+    expect((await names({ sort, limit: 3 })).names).toEqual(['c', 'd', 'a'])
+    expect((await names({ sort, limit: 3, offset: 3 })).names).toEqual(['b'])
+  })
+
+  it.each([
+    ['null', null],
+    ['empty', []]
+  ])('orders by name with a %s sort', async (_label, sort) => {
+    await seed([{ name: 'bravo' }, { name: 'Alpha' }, { name: 'charlie' }])
+
+    expect(await by(sort)).toEqual(['Alpha', 'bravo', 'charlie'])
+  })
+
+  it('refuses a field named twice with BAD_USER_INPUT', async () => {
+    const answer = await gql(service, authorization, LIST, { sort: [key('ENGINE'), key('ENGINE')] })
+
+    expect(codesOf(answer)).toEqual(['BAD_USER_INPUT'])
   })
 })

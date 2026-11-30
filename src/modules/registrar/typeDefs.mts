@@ -36,10 +36,11 @@ export const typeDefs = /* GraphQL */ `
   }
 
   """
-  What registrars can be sorted by. Text is compared case-insensitively.
+  What registrars can be sorted by. Text is compared case-insensitively, and a registrar with no website comes last.
   """
   enum RegistrarSortField {
     NAME
+    WEBSITE_URL
     CREATED_AT
     UPDATED_AT
   }
@@ -88,9 +89,10 @@ export const typeDefs = /* GraphQL */ `
   extend type Query {
     """
     A page of registrars. search matches the name and the website anywhere in them, ignoring case (% and _ match themselves);
-    sort defaults to NAME ASC; limit is 1 to 100; ties are broken by id, so pages are stable. Errors: BAD_USER_INPUT.
+    sort defaults to NAME ASC (see SortDirection); limit is 1 to 100; ties are broken by id, so pages are stable. Errors:
+    BAD_USER_INPUT.
     """
-    registrars(search: String, sort: RegistrarSort, limit: Int = 25, offset: Int = 0): RegistrarPage!
+    registrars(search: String, sort: [RegistrarSort!], limit: Int = 25, offset: Int = 0): RegistrarPage!
 
     """
     One registrar. Errors: NOT_FOUND.

@@ -58,11 +58,28 @@ export const typeDefs = /* GraphQL */ `
     to: String
   }
 
+  """
+  What the audit log can be sorted by. ENTITY is the entity's type and then its id, both compared case-insensitively; IP is the order
+  of the addresses. A row with no value comes last in either direction.
+  """
+  enum AuditEventSortField {
+    OCCURRED_AT
+    ACTION
+    ENTITY
+    IP
+  }
+
+  input AuditEventSort {
+    field: AuditEventSortField!
+    direction: SortDirection! = ASC
+  }
+
   extend type Query {
     """
-    A page of the audit log, newest first. limit is 1 to 100 (50 by default), offset at least 0.
+    A page of the audit log, newest first when sort is null or empty (see SortDirection). limit is 1 to 100 (50 by default), offset at
+    least 0. Errors: BAD_USER_INPUT.
     """
-    auditEvents(filter: AuditEventFilter, limit: Int = 50, offset: Int = 0): AuditEventPage!
+    auditEvents(filter: AuditEventFilter, sort: [AuditEventSort!], limit: Int = 50, offset: Int = 0): AuditEventPage!
 
     """
     Every action the log can be filtered by, sorted.

@@ -90,7 +90,7 @@ describe('datacenter operations over a fake PostgreSQL', () => {
     expect(items?.parameters).toEqual([pattern, pattern, pattern, 10, 20])
     expect(count?.parameters).toEqual([pattern, pattern, pattern])
     expect(items?.sql).toContain('"name" ilike $1 or "provider" ilike $2 or "region" ilike $3')
-    expect(items?.sql).toContain('order by lower("name") asc, "id" asc')
+    expect(items?.sql).toContain('order by lower("name") asc nulls last, "id" asc')
     expect(items?.sql).toMatch(/^select \* from "qpanel"."datacenter" where /u)
   })
 
@@ -101,15 +101,17 @@ describe('datacenter operations over a fake PostgreSQL', () => {
 
     const [items, count] = [...app.fakeDb.queries].sort((a) => (a.sql.includes('count(') ? 1 : -1))
 
-    expect(items?.sql).toBe('select * from "qpanel"."datacenter" order by lower("name") asc, "id" asc limit $1 offset $2')
+    expect(items?.sql).toBe(
+      'select * from "qpanel"."datacenter" order by lower("name") asc nulls last, "id" asc limit $1 offset $2'
+    )
     expect(items?.parameters).toEqual([25, 0])
     expect(count?.sql).toBe('select count(*) as "total" from "qpanel"."datacenter"')
   })
 
   it.each([
-    ['NAME', 'order by lower("name") desc, "id" desc'],
-    ['CREATED_AT', 'order by "created_at" desc, "id" desc'],
-    ['UPDATED_AT', 'order by "updated_at" desc, "id" desc']
+    ['NAME', 'order by lower("name") desc nulls last, "id" desc'],
+    ['CREATED_AT', 'order by "created_at" desc nulls last, "id" desc'],
+    ['UPDATED_AT', 'order by "updated_at" desc nulls last, "id" desc']
   ])('orders by the column %s names, never by a name from the caller', async (field, expected) => {
     const app = await start({ db: { rows: (sql) => (sql.includes('count(') ? [{ total: '0' }] : []) } })
 

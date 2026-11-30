@@ -42,8 +42,8 @@ afterAll(async () => {
 })
 
 const EVENT_FIELDS = 'id occurredAt action entityType entityId ip userAgent detail'
-const EVENTS = `query ($filter: AuditEventFilter, $limit: Int, $offset: Int) {
-  auditEvents(filter: $filter, limit: $limit, offset: $offset) { total items { ${EVENT_FIELDS} } } }`
+const EVENTS = `query ($filter: AuditEventFilter, $sort: [AuditEventSort!], $limit: Int, $offset: Int) {
+  auditEvents(filter: $filter, sort: $sort, limit: $limit, offset: $offset) { total items { ${EVENT_FIELDS} } } }`
 
 interface Event {
   id: string
@@ -327,5 +327,124 @@ describe('auditActions', () => {
     const answer = await gql(service, authorization, '{ auditActions }')
 
     expect(answer.data).toStrictEqual({ auditActions: [...AUDIT_ACTIONS] })
+  })
+})
+
+describe('the sort of auditEvents', () => {
+  const key = (field: string, direction = 'ASC') => ({ field, direction })
+
+  /** This test's rows in the order `sort` gives, by their ids. */
+  async function sorted(sort: unknown, limit?: number, offset?: number): Promise<string[]> {
+    const answer = await gql(service, authorization, EVENTS, { filter: { entityType: type }, sort, limit, offset })
+
+    expect(answer.errors).toBeUndefined()
+
+    return (answer.data?.['auditEvents'] as Page).items.map((event) => event.id)
+  }
+
+  const at = (day: number) => new Date(Date.UTC(2026, 0, day))
+
+  it('orders by the time the event happened, either direction, whatever the order of the ids', async () => {
+    const second = await insert({ occurredAt: at(2) })
+    const third = await insert({ occurredAt: at(3) })
+    const first = await insert({ occurredAt: at(1) })
+
+    expect(await sorted([key('OCCURRED_AT')])).toStrictEqual([first, second, third])
+    expect(await sorted([key('OCCURRED_AT', 'DESC')])).toStrictEqual([third, second, first])
+  })
+
+  it('orders by the action, ties by id in the direction of the sort', async () => {
+    const secretOne = await insert({ action: 'secret_revealed' })
+    const admin = await insert({ action: 'admin_setup' })
+    const login = await insert({ action: 'login_failed' })
+    const secretTwo = await insert({ action: 'secret_revealed' })
+
+    expect(await sorted([key('ACTION')])).toStrictEqual([admin, login, secretOne, secretTwo])
+    expect(await sorted([key('ACTION', 'DESC')])).toStrictEqual([secretTwo, secretOne, login, admin])
+  })
+
+  it('orders by the address as an address, IPv4 before IPv6, none last in both directions', async () => {
+    const none = await insert()
+    const ten = await insert({ ip: '10.0.0.10' })
+    const six = await insert({ ip: '2001:db8::1' })
+    const nine = await insert({ ip: '10.0.0.9' })
+    const high = await insert({ ip: '192.168.0.1' })
+
+    expect(await sorted([key('IP')])).toStrictEqual([nine, ten, high, six, none])
+    expect(await sorted([key('IP', 'DESC')])).toStrictEqual([six, high, ten, nine, none])
+  })
+
+  it('orders by the entity type and then the entity id, ignoring case, no value last in both directions', async () => {
+    // rows of several types, so the test's own filter is a day nobody else writes in, and the page is cut to its own ids
+    const day = new Date(Date.UTC(1100, 0, 1) + (randomBytes(4).readUInt32BE() % 290_000) * 86_400_000)
+    const row = async (entityType: string | null, entityId: string | null) =>
+      (
+        await db
+          .insertInto('auditEvent')
+          .values({ action: 'login_failed', entityType, entityId, occurredAt: day, detail: '{}' })
+          .returning('id')
+          .executeTakeFirstOrThrow()
+      ).id
+    const bx = await row(`${type}-B`, 'x')
+    const az = await row(`${type}-a`, 'z')
+    const aB = await row(`${type}-a`, 'B')
+    const nothing = await row(null, 'm')
+    const aNone = await row(`${type}-a`, null)
+    const aa = await row(`${type}-a`, 'a')
+    const own = [bx, az, aB, nothing, aNone, aa]
+    const date = day.toISOString().slice(0, 10)
+    const order = async (direction: string) => {
+      const answer = await gql(service, authorization, EVENTS, {
+        filter: { from: date, to: date },
+        sort: [key('ENTITY', direction)],
+        limit: 100
+      })
+
+      return (answer.data?.['auditEvents'] as Page).items.map((event) => event.id).filter((id) => own.includes(id))
+    }
+
+    expect(await order('ASC')).toStrictEqual([aa, aB, az, aNone, bx, nothing])
+    expect(await order('DESC')).toStrictEqual([bx, az, aB, aa, aNone, nothing])
+  })
+
+  it('applies several keys in order, each in its own direction, and pages through them', async () => {
+    const loginEarly = await insert({ action: 'login_failed', occurredAt: at(1) })
+    const adminLate = await insert({ action: 'admin_setup', occurredAt: at(5) })
+    const loginLate = await insert({ action: 'login_failed', occurredAt: at(4) })
+    const adminEarly = await insert({ action: 'admin_setup', occurredAt: at(2) })
+    const sort = [key('ACTION'), key('OCCURRED_AT', 'DESC')]
+
+    expect(await sorted(sort)).toStrictEqual([adminLate, adminEarly, loginLate, loginEarly])
+    expect(await sorted([key('ACTION', 'DESC'), key('OCCURRED_AT')])).toStrictEqual([
+      loginEarly,
+      loginLate,
+      adminEarly,
+      adminLate
+    ])
+    expect([...(await sorted(sort, 3)), ...(await sorted(sort, 3, 3))]).toStrictEqual(await sorted(sort))
+  })
+
+  it('breaks the ties left by every key by id, in the direction of the last key', async () => {
+    const one = await insert({ occurredAt: at(1) })
+    const two = await insert({ occurredAt: at(1) })
+
+    expect(await sorted([key('ACTION', 'DESC'), key('OCCURRED_AT')])).toStrictEqual([one, two])
+    expect(await sorted([key('ACTION'), key('OCCURRED_AT', 'DESC')])).toStrictEqual([two, one])
+  })
+
+  it.each([
+    ['null', null],
+    ['empty', []]
+  ])('is newest first by id with a %s sort', async (_label, sort) => {
+    const older = await insert({ occurredAt: at(9) })
+    const newer = await insert({ occurredAt: at(1) })
+
+    expect(await sorted(sort)).toStrictEqual([newer, older])
+  })
+
+  it('refuses a field named twice with BAD_USER_INPUT', async () => {
+    const answer = await gql(service, authorization, EVENTS, { sort: [key('IP'), key('IP', 'DESC')] })
+
+    expect(codesOf(answer)).toStrictEqual(['BAD_USER_INPUT'])
   })
 })

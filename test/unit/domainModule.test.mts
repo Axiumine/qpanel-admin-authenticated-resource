@@ -156,7 +156,9 @@ describe('Query.domains over a fake PostgreSQL', () => {
 
     const [items, count] = [...app.fakeDb.queries].sort((a) => (a.sql.includes('count(') ? 1 : -1))
 
-    expect(items?.sql).toContain(' order by lower("qpanel"."domain"."name") asc, "qpanel"."domain"."id" asc limit $1 offset $2')
+    expect(items?.sql).toContain(
+      ' order by lower("qpanel"."domain"."name") asc nulls last, "qpanel"."domain"."id" asc limit $1 offset $2'
+    )
     expect(items?.sql).not.toContain(' where ')
     expect(items?.sql).toContain(
       'select "qpanel"."domain".*, "qpanel"."registrar"."name" as "registrar_name", "qpanel"."client"."legal_name" as "client_name" from "qpanel"."domain" inner join "qpanel"."registrar" on "qpanel"."registrar"."id" = "qpanel"."domain"."id_registrar" inner join "qpanel"."client" on "qpanel"."client"."id" = "qpanel"."domain"."id_client" order by'
@@ -202,7 +204,9 @@ describe('Query.domains over a fake PostgreSQL', () => {
     const where =
       ' where "qpanel"."domain"."id_client" = $1 and "qpanel"."domain"."id_registrar" = $2 and "qpanel"."domain"."expires_on" <= $3'
 
-    expect(items?.sql).toContain(`${where} order by "qpanel"."domain"."expires_on" asc, "qpanel"."domain"."id" asc limit $4`)
+    expect(items?.sql).toContain(
+      `${where} order by "qpanel"."domain"."expires_on" asc nulls last, "qpanel"."domain"."id" asc limit $4`
+    )
     expect(items?.parameters).toEqual([CLIENT_ID, REGISTRAR_ID, '2026-12-27', 25, 0])
     expect(count?.sql).toContain(where)
     expect(count?.parameters).toEqual([CLIENT_ID, REGISTRAR_ID, '2026-12-27'])
@@ -236,7 +240,7 @@ describe('Query.domains over a fake PostgreSQL', () => {
     await app.post({ query: '{ domains(expiringWithinDays: 30, sort: { field: NAME, direction: DESC }) { total } }' })
 
     expect(app.fakeDb.statements.find((sql) => sql.includes(' order by '))).toContain(
-      ' order by lower("qpanel"."domain"."name") desc, "qpanel"."domain"."id" desc limit '
+      ' order by lower("qpanel"."domain"."name") desc nulls last, "qpanel"."domain"."id" desc limit '
     )
   })
 
@@ -254,16 +258,16 @@ describe('Query.domains over a fake PostgreSQL', () => {
     const TABLE = '"qpanel"."domain"'
 
     expect(ordered).toEqual([
-      `order by lower(${TABLE}."name") asc, ${TABLE}."id" asc limit`,
-      `order by lower(${TABLE}."name") desc, ${TABLE}."id" desc limit`,
-      `order by ${TABLE}."expires_on" asc, ${TABLE}."id" asc limit`,
-      `order by ${TABLE}."expires_on" desc, ${TABLE}."id" desc limit`,
-      `order by ${TABLE}."price_cents" asc, ${TABLE}."id" asc limit`,
-      `order by ${TABLE}."price_cents" desc, ${TABLE}."id" desc limit`,
-      `order by ${TABLE}."created_at" asc, ${TABLE}."id" asc limit`,
-      `order by ${TABLE}."created_at" desc, ${TABLE}."id" desc limit`,
-      `order by ${TABLE}."updated_at" asc, ${TABLE}."id" asc limit`,
-      `order by ${TABLE}."updated_at" desc, ${TABLE}."id" desc limit`
+      `order by lower(${TABLE}."name") asc nulls last, ${TABLE}."id" asc limit`,
+      `order by lower(${TABLE}."name") desc nulls last, ${TABLE}."id" desc limit`,
+      `order by ${TABLE}."expires_on" asc nulls last, ${TABLE}."id" asc limit`,
+      `order by ${TABLE}."expires_on" desc nulls last, ${TABLE}."id" desc limit`,
+      `order by ${TABLE}."price_cents" asc nulls last, ${TABLE}."id" asc limit`,
+      `order by ${TABLE}."price_cents" desc nulls last, ${TABLE}."id" desc limit`,
+      `order by ${TABLE}."created_at" asc nulls last, ${TABLE}."id" asc limit`,
+      `order by ${TABLE}."created_at" desc nulls last, ${TABLE}."id" desc limit`,
+      `order by ${TABLE}."updated_at" asc nulls last, ${TABLE}."id" asc limit`,
+      `order by ${TABLE}."updated_at" desc nulls last, ${TABLE}."id" desc limit`
     ])
 
     const refused = await app.post({
@@ -341,7 +345,7 @@ describe('Query.domain and Client.domains over a fake PostgreSQL', () => {
     const domains = app.fakeDb.queries.find((query) => JOINED.test(query.sql))
 
     expect(domains?.sql).toContain(
-      ' where "qpanel"."domain"."id_client" = $1 order by lower("qpanel"."domain"."name"), "qpanel"."domain"."id"'
+      ' where "qpanel"."domain"."id_client" = $1 order by lower("qpanel"."domain"."name") asc nulls last, "qpanel"."domain"."id" asc'
     )
     expect(domains?.parameters).toEqual([CLIENT_ID])
   })

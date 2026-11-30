@@ -72,7 +72,7 @@ const CREATE = `mutation ($input: DomainInput!) { createDomain(input: $input) { 
 const UPDATE = `mutation ($id: ID!, $input: DomainUpdateInput!) { updateDomain(id: $id, input: $input) { ${FIELDS} } }`
 const DELETE = 'mutation ($id: ID!) { deleteDomain(id: $id) }'
 const GET = `query ($id: ID!) { domain(id: $id) { ${FIELDS} } }`
-const LIST = `query ($search: String, $sort: DomainSort, $limit: Int, $offset: Int, $idClient: ID, $idRegistrar: ID, $expiringWithinDays: Int) {
+const LIST = `query ($search: String, $sort: [DomainSort!], $limit: Int, $offset: Int, $idClient: ID, $idRegistrar: ID, $expiringWithinDays: Int) {
   domains(search: $search, sort: $sort, limit: $limit, offset: $offset, idClient: $idClient, idRegistrar: $idRegistrar,
     expiringWithinDays: $expiringWithinDays) {
     total items { id name daysToExpiry expiresOn priceCents }
@@ -552,5 +552,78 @@ describe('domains', () => {
     const none = await gql(service, authorization, CLIENT_DOMAINS, { id: empty })
 
     expect(none.data?.['client']).toEqual({ id: empty, domains: [] })
+  })
+})
+
+describe('the sort of domains', () => {
+  const by = async (sort: unknown, variables: Record<string, unknown> = {}) => (await listed({ ...variables, sort })).labels
+  const key = (field: string, direction = 'ASC') => ({ field, direction })
+
+  /** A client whose trading name would order it the other way round: the list orders by the legal name, which the row shows. */
+  async function newHolder(legalName: string, tradingName: string): Promise<string> {
+    const row = await db
+      .insertInto('client')
+      .values({ legalName: `${PREFIX}${legalName}`, tradingName })
+      .returning('id')
+      .executeTakeFirstOrThrow()
+
+    return row.id
+  }
+
+  /** Made in this order, so their ids ascend in it. */
+  async function held() {
+    const zulu = await newRegistrar('zulu')
+    const alfa = await newRegistrar('Alfa')
+    const bravo = await newHolder('Bravo', 'a')
+    const adam = await newHolder('adam', 'z')
+
+    await newDomain(zulu, adam, 'n1', { priceCents: 100, expiresOn: '2031-03-01' })
+    await newDomain(alfa, bravo, 'n2', { priceCents: 200, expiresOn: '2031-02-01' })
+    await newDomain(zulu, bravo, 'n3', { priceCents: 300, expiresOn: '2031-01-01' })
+    await newDomain(alfa, adam, 'n4', { priceCents: 200, expiresOn: '2031-04-01' })
+  }
+
+  it("orders by the registrar's name ignoring case, either direction, ties by id in that direction", async () => {
+    await held()
+
+    expect(await by([key('REGISTRAR_NAME')])).toEqual(['n2', 'n4', 'n1', 'n3'])
+    expect(await by([key('REGISTRAR_NAME', 'DESC')])).toEqual(['n3', 'n1', 'n4', 'n2'])
+  })
+
+  it("orders by the client's legal name ignoring case, either direction", async () => {
+    await held()
+
+    expect(await by([key('CLIENT_NAME')])).toEqual(['n1', 'n4', 'n2', 'n3'])
+    expect(await by([key('CLIENT_NAME', 'DESC')])).toEqual(['n3', 'n2', 'n4', 'n1'])
+  })
+
+  it('applies several keys in order, each in its own direction, and pages through them', async () => {
+    await held()
+
+    expect(await by([key('REGISTRAR_NAME'), key('CLIENT_NAME', 'DESC')])).toEqual(['n2', 'n4', 'n3', 'n1'])
+    expect(await by([key('CLIENT_NAME', 'DESC'), key('PRICE_CENTS')])).toEqual(['n2', 'n3', 'n1', 'n4'])
+    expect(await by([key('PRICE_CENTS', 'DESC'), key('EXPIRES_ON')])).toEqual(['n3', 'n2', 'n4', 'n1'])
+    expect(await by([key('PRICE_CENTS'), key('EXPIRES_ON', 'DESC')])).toEqual(['n1', 'n4', 'n2', 'n3'])
+
+    const sort = [key('CLIENT_NAME'), key('REGISTRAR_NAME'), key('NAME', 'DESC')]
+
+    expect(await by(sort, { limit: 3 })).toEqual(['n4', 'n1', 'n2'])
+    expect(await by(sort, { limit: 3, offset: 3 })).toEqual(['n3'])
+  })
+
+  it.each([
+    ['null', null],
+    ['empty', []]
+  ])('keeps its two default orders with a %s sort: by name, and soonest first under the expiry filter', async (_label, sort) => {
+    await held()
+
+    expect(await by(sort)).toEqual(['n1', 'n2', 'n3', 'n4'])
+    expect(await by(sort, { expiringWithinDays: 3650 })).toEqual(['n3', 'n2', 'n1', 'n4'])
+  })
+
+  it('refuses a field named twice with BAD_USER_INPUT', async () => {
+    const answer = await gql(service, authorization, LIST, { sort: [key('NAME'), key('NAME', 'DESC')] })
+
+    expect(codesOf(answer)).toEqual(['BAD_USER_INPUT'])
   })
 })
