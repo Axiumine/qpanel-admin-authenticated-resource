@@ -108,7 +108,7 @@ Authentication runs before the body is read. A Redis failure is a 500 `INTERNAL_
 | `servers`, `server`, `createServer`, `updateServer`, `deleteServer` | `server` | [Datacenters, database instances and accounts](#datacenters-database-instances-and-accounts) |
 | `dbInstances`, `dbInstance`, `createDbInstance`, `updateDbInstance`, `deleteDbInstance`, `DbInstance.accounts`, `DbInstance.appDatabases` | `dbInstance` | [Datacenters, database instances and accounts](#datacenters-database-instances-and-accounts) |
 | `dbAccount`, `createDbAccount`, `updateDbAccount`, `deleteDbAccount`, `DbAccount.instance` | `dbAccount` | [Datacenters, database instances and accounts](#datacenters-database-instances-and-accounts) |
-| `appDatabaseUser`, `createAppDatabase`, `updateAppDatabase`, `deleteAppDatabase`, `createAppDatabaseUser`, `updateAppDatabaseUser`, `deleteAppDatabaseUser`, `linkSubdomainDatabaseUser`, `unlinkSubdomainDatabaseUser`, `AppDatabase.users`, `AppDatabase.instance`, `AppDatabaseUser.appDatabase`, `AppDatabaseUser.subdomains`, `Subdomain.databaseUsers` | `appDatabase` | [Application databases, their users and the connection data](#application-databases-their-users-and-the-connection-data) |
+| `appDatabaseUser`, `createAppDatabase`, `updateAppDatabase`, `deleteAppDatabase`, `createAppDatabaseUser`, `updateAppDatabaseUser`, `deleteAppDatabaseUser`, `linkSubdomainDatabaseUser`, `unlinkSubdomainDatabaseUser`, `AppDatabase.users`, `AppDatabase.instance`, `AppDatabase.subdomains`, `AppDatabaseUser.appDatabase`, `AppDatabaseUser.subdomains`, `Subdomain.databaseUsers` | `appDatabase` | [Application databases, their users and the connection data](#application-databases-their-users-and-the-connection-data) |
 | `revealSecret(id)` | `secret` | [Secrets and `revealSecret`](#secrets-and-revealsecret) |
 | `auditEvents`, `auditActions` | `audit` | [Audit trail](#audit-trail) |
 | `globalStats`, `clientStats(id)`, `engineStats(engine)` | `stats` | [Statistics](#statistics) |
@@ -358,16 +358,17 @@ and a password that is **write-only**.
 
 ## SSH access
 
-How a server is reached over SSH (parent ADR-039), in `src/modules/ssh/`. `Server.sshEndpoint` and `Server.sshUsers` are read when
-asked for (one statement for the endpoint, one for the users and one for all their keys); the SDL is `src/modules/ssh/typeDefs.mts`.
+How a server is reached over SSH (parent ADR-039 and ADR-043), in `src/modules/ssh/`. `Server.sshEndpoint` and `Server.sshUsers`
+are read when asked for (one statement for the endpoint, one for the users, one for all their ways to log in and one for all their
+keys); the SDL is `src/modules/ssh/typeDefs.mts`.
 
 | Operation | Does | Refusals |
 |---|---|---|
 | `setSshEndpoint(idServer, input)` | writes the endpoint whole, new or over the one there is | `NOT_FOUND` (the server), `BAD_USER_INPUT` |
 | `deleteSshEndpoint(idServer)` | deletes it; the users stay | `NOT_FOUND`, `CONFLICT` (a server is reached through this one) |
 | `sshJumpUsers(idServer)` | the users the server can be reached through | `NOT_FOUND` (no id) |
-| `createSshUser(input)` | a user with up to 16 keys and their secrets, in one transaction | `NOT_FOUND` (the server), `CONFLICT` (the name), `BAD_USER_INPUT` |
-| `updateSshUser(id, input)` | changes what the input names | `NOT_FOUND`, `CONFLICT`, `BAD_USER_INPUT` |
+| `createSshUser(input)` | a user with their ways to log in, up to 16 keys and the secrets of both, in one transaction | `NOT_FOUND` (the server), `CONFLICT` (the name), `BAD_USER_INPUT` |
+| `updateSshUser(id, input)` | changes what the input names; `logins` is the whole list of the ways | `NOT_FOUND`, `CONFLICT`, `BAD_USER_INPUT` |
 | `deleteSshUser(id)` | the user, the keys, the secrets | `NOT_FOUND`, `CONFLICT` (a server is reached through them) |
 | `createSshKey(idSshUser, input)` | one key of a user | `NOT_FOUND` (the user), `CONFLICT` (the label), `BAD_USER_INPUT` |
 | `updateSshKey(id, input)` | changes what the input names; the kind does not change | `NOT_FOUND`, `CONFLICT`, `BAD_USER_INPUT` |
@@ -380,12 +381,16 @@ asked for (one statement for the endpoint, one for the users and one for all the
   (`BAD_USER_INPUT`). A loop is something no constraint can see, so `setSshEndpoint` and `deleteSshEndpoint` run in a
   transaction that first takes a PostgreSQL advisory lock (`SSH_ROUTE_LOCK_KEY`, 4143000001). `SshEndpoint.jumps` walks the
   route and stops at a hop with no row or at a server it has passed.
-- **Users.** `username` is what qpanel-common's `isSshUsername` takes; `logins` what `checkSshLogins` takes. Unique per server,
-  case included.
+- **Users.** `username` is what qpanel-common's `isSshUsername` takes, unique per server, case included.
+- **Ways to log in.** `logins` is what `checkSshLogins` takes: 1 to 8 ordered ways, no two with the same steps. Each way
+  (`SshLogin`, a row of `ssh_login`) has `methods`, and its own `password`, `otp` and `notes`. In an update `logins` is the whole
+  list: an entry with the `id` of a way of the user rewrites it (a secret or `notes` left out stays), one without an `id` is a new
+  way, and a way no entry names is deleted with its secrets. An id that is not a way of the user, or is named twice, is
+  `BAD_USER_INPUT`. The update holds the user's row (`FOR UPDATE`), so two updates of one user take turns.
 - **Keys.** `label` 1 to 100, unique per user. `publicKey` and `certificate` are one OpenSSH key line (a private key is not
   one, so it never lands in a column answered in clear); `location` one line, no quote, not starting with `-`. Only a
   `CERTIFICATE` key has a certificate, only a `SECURITY_KEY` a PIN. A private key is stored with LF line ends and a final one.
-- **Secrets.** `password`, `otp`, `privateKey`, `passphrase` and `pin` are write-only, stored by `src/modules/secret/` under the
+- **Secrets.** `password` and `otp` of a way, and `privateKey`, `passphrase` and `pin` of a key, are write-only, stored by `src/modules/secret/` under the
   purposes `ssh_user.password`, `ssh_user.otp`, `ssh_key.private_key`, `ssh_key.passphrase` and `ssh_key.pin`, and answered as
   `has…` and a secret id. As for a database account's password: absent leaves it alone, `null` removes it, and
   `revealSecret` is the only plaintext.
@@ -407,8 +412,8 @@ instance. Everything is in `src/modules/appDatabase/`; the password of a user go
 - **Links.** `linkSubdomainDatabaseUser(idSubdomain, idAppDatabaseUser)` is idempotent (`INSERT ... ON CONFLICT DO NOTHING`; both ids must exist, else `NOT_FOUND`) and answers `true`;
   `unlinkSubdomainDatabaseUser(...)` answers `true` for a link it removed and `false` for none (a malformed id is `NOT_FOUND`). `Subdomain.databaseUsers` lists the linked users with their joined names, ordered by instance, database and
   username, in one statement however many there are; `AppDatabaseUser.subdomains` lists the subdomains (with `fqdn`) by domain and label. A link goes with its subdomain, its user or its database.
-- **Instance detail.** `DbInstance.appDatabases { users }`: the databases of the instance by name, each with its users by username (ignoring case), in **two statements** for the whole list. `AppDatabase.users` reads its own only for a
-  database that was not read with its instance (the one a mutation answers).
+- **Instance detail.** `DbInstance.appDatabases { users subdomains }`: the databases of the instance by name, each with its users by username (ignoring case) and the subdomains that use any of them (each once, by domain and
+  label), in **three statements** for the whole list. `AppDatabase.users` and `AppDatabase.subdomains` read their own only for a database that was not read with its instance (the one a mutation answers).
 - **Connection data.** The SPA builds every connection string itself with qpanel-common's browser-safe `buildConnectionOutputs` (ADR-010); this service answers what its `ConnectionInput` reads, in fields that map one to one. From
   `appDatabaseUser(id)` and from `dbAccount(id)`: `instance { engine topology replicaSetName tls srvHost params nodes { host port position } }` (the nodes in `position` order; the GraphQL enums `DbEngine` and `DbTopology` are upper
   case and the SPA lower-cases them), `appDatabase { name }` or `authDatabase` for the database, and `username`, `hostPattern`, `roles` for the user. The password is not among them: the SPA calls `revealSecret(secretId)` and

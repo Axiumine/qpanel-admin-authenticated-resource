@@ -867,8 +867,27 @@ describe('the lists', () => {
     updated_at: UPDATED
   }
   const SECOND_DATABASE = '0190aaaa-bbbb-7ccc-8ddd-eeeeffff0012'
+  const DATABASE_SUBDOMAINS =
+    'select distinct "qpanel"."subdomain".*, "qpanel"."domain"."name" as "domain_name", "qpanel"."app_database_user"."id_app_database" from "qpanel"."subdomain_app_database" inner join "qpanel"."app_database_user" on "qpanel"."app_database_user"."id" = "qpanel"."subdomain_app_database"."id_app_database_user" inner join "qpanel"."app_database" on "qpanel"."app_database"."id" = "qpanel"."app_database_user"."id_app_database" inner join "qpanel"."subdomain" on "qpanel"."subdomain"."id" = "qpanel"."subdomain_app_database"."id_subdomain" inner join "qpanel"."domain" on "qpanel"."domain"."id" = "qpanel"."subdomain"."id_domain"'
+  const BY_NAME = 'order by "qpanel"."domain"."name", "qpanel"."subdomain"."label", "qpanel"."subdomain"."id"'
 
-  it('lists the databases of an instance with their users in TWO statements (after the instance and its nodes), and groups the users by database', async () => {
+  /** A subdomain that uses a database, as the joined select answers it. */
+  function linkRow(extra: Record<string, unknown>): Record<string, unknown> {
+    return {
+      id: SUBDOMAIN,
+      id_domain: INSTANCE,
+      label: 'api',
+      environment: null,
+      notes: null,
+      created_at: CREATED,
+      updated_at: UPDATED,
+      domain_name: 'example.com',
+      id_app_database: DATABASE,
+      ...extra
+    }
+  }
+
+  it('lists the databases of an instance with their users and subdomains in THREE statements (after the instance and its nodes), and groups both by database', async () => {
     running = await startTestApp({
       db: {
         rows: (sql) => {
@@ -881,6 +900,12 @@ describe('the lists', () => {
               userRow({ id: '0190aaaa-bbbb-7ccc-8ddd-eeeeffff0022', id_app_database: SECOND_DATABASE, username: 'two' }),
               userRow({ id: '0190aaaa-bbbb-7ccc-8ddd-eeeeffff0023', username: 'three' })
             ]
+          if (/"subdomain_app_database"/u.test(sql))
+            return [
+              linkRow({ label: 'api' }),
+              linkRow({ label: 'web', id_app_database: SECOND_DATABASE }),
+              linkRow({ label: 'www' })
+            ]
 
           return []
         }
@@ -888,7 +913,7 @@ describe('the lists', () => {
     })
 
     const response = await running.post({
-      query: `{ dbInstance(id: "${INSTANCE}") { appDatabases { id name users { id username databaseName } } } }`
+      query: `{ dbInstance(id: "${INSTANCE}") { appDatabases { id name users { id username databaseName } subdomains { fqdn } } } }`
     })
 
     expect(response.json()).toStrictEqual({
@@ -901,12 +926,14 @@ describe('the lists', () => {
               users: [
                 { id: '0190aaaa-bbbb-7ccc-8ddd-eeeeffff0021', username: 'one', databaseName: 'app' },
                 { id: '0190aaaa-bbbb-7ccc-8ddd-eeeeffff0023', username: 'three', databaseName: 'app' }
-              ]
+              ],
+              subdomains: [{ fqdn: 'api.example.com' }, { fqdn: 'www.example.com' }]
             },
             {
               id: SECOND_DATABASE,
               name: 'b',
-              users: [{ id: '0190aaaa-bbbb-7ccc-8ddd-eeeeffff0022', username: 'two', databaseName: 'app' }]
+              users: [{ id: '0190aaaa-bbbb-7ccc-8ddd-eeeeffff0022', username: 'two', databaseName: 'app' }],
+              subdomains: [{ fqdn: 'web.example.com' }]
             }
           ]
         }
@@ -916,10 +943,11 @@ describe('the lists', () => {
       'select db_instance',
       'select db_instance_node',
       'select app_database',
-      'select app_database_user'
+      'select app_database_user',
+      'select subdomain_app_database'
     ])
 
-    const [, , databases, users] = running.fakeDb.queries
+    const [, , databases, users, links] = running.fakeDb.queries
 
     expect(databases).toStrictEqual({
       sql: 'select * from "qpanel"."app_database" where "id_db_instance" = $1 order by "name", "id"',
@@ -929,6 +957,36 @@ describe('the lists', () => {
       / where "qpanel"."app_database"."id_db_instance" = \$1 order by lower\("qpanel"."app_database_user"."username"\), "qpanel"."app_database_user"."id"$/u
     )
     expect(users?.parameters).toStrictEqual([INSTANCE])
+    expect(links).toStrictEqual({
+      sql: `${DATABASE_SUBDOMAINS} where "qpanel"."app_database"."id_db_instance" = $1 ${BY_NAME}`,
+      parameters: [INSTANCE]
+    })
+  })
+
+  it('reads the subdomains of a database that did not come with its instance in one statement of its own', async () => {
+    running = await startTestApp({
+      db: {
+        rows: (sql) => {
+          if (UPDATE_DATABASE.test(sql)) return [databaseRow()]
+          if (DATABASE_ENGINE.test(sql)) return [{ engine: 'mongodb', topology: 'standalone' }]
+          if (/"subdomain_app_database"/u.test(sql)) return [linkRow({ label: 'api' })]
+
+          return []
+        }
+      }
+    })
+
+    const response = await running.post({
+      query: `mutation { updateAppDatabase(id: "${DATABASE}", input: { name: "app" }) { subdomains { fqdn } } }`
+    })
+
+    expect(response.json()).toStrictEqual({ data: { updateAppDatabase: { subdomains: [{ fqdn: 'api.example.com' }] } } })
+    expect(running.fakeDb.queries.filter((query) => query.sql.includes('"subdomain_app_database"'))).toStrictEqual([
+      {
+        sql: `${DATABASE_SUBDOMAINS} where "qpanel"."app_database_user"."id_app_database" = $1 ${BY_NAME}`,
+        parameters: [DATABASE]
+      }
+    ])
   })
 
   it('answers an empty list for an instance with no database', async () => {
@@ -951,7 +1009,7 @@ describe('the lists', () => {
     expect(running.fakeDb.statements.some((sql) => sql.includes('"app_database"'))).toBe(false)
   })
 
-  it("does not read a database's users again when the database came with them", async () => {
+  it("does not read a database's users or subdomains again when the database came with them", async () => {
     running = await startTestApp({
       db: {
         rows: (sql) => {
@@ -963,9 +1021,10 @@ describe('the lists', () => {
       }
     })
 
-    await running.post({ query: `{ dbInstance(id: "${INSTANCE}") { appDatabases { users { id } } } }` })
+    await running.post({ query: `{ dbInstance(id: "${INSTANCE}") { appDatabases { users { id } subdomains { id } } } }` })
 
-    expect(running.fakeDb.statements.filter((sql) => sql.includes('"app_database_user"'))).toHaveLength(1)
+    expect(running.fakeDb.statements.filter((sql) => sql.startsWith('select "qpanel"."app_database_user".*'))).toHaveLength(1)
+    expect(running.fakeDb.statements.filter((sql) => sql.includes('"subdomain_app_database"'))).toHaveLength(1)
   })
 
   describe('Subdomain.databaseUsers and AppDatabaseUser.subdomains', () => {

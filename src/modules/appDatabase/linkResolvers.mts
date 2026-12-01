@@ -2,7 +2,7 @@ import type { RequestContext } from '../../context.mts'
 import { orNotFound, readId } from '../../input/id.mts'
 import { type SubdomainView, toSubdomain } from '../subdomain/model.mts'
 import { type AppDatabaseUserView, toAppDatabaseUser } from './model.mts'
-import { userRows } from './query.mts'
+import { databaseSubdomainRows, userRows } from './query.mts'
 
 /**
  * `Subdomain.databaseUsers`: the application database users linked to the subdomain, with their database and instance names joined in
@@ -23,6 +23,19 @@ export async function databaseUsersOfSubdomain(
     .execute()
 
   return rows.map(toAppDatabaseUser)
+}
+
+/** `AppDatabase.subdomains`: a database read as part of an instance carries them; any other reads its own (one statement). */
+export async function subdomainsOfDatabase(
+  database: { id: string; subdomains?: readonly SubdomainView[] },
+  _args: unknown,
+  { db }: RequestContext
+): Promise<readonly SubdomainView[]> {
+  if (database.subdomains !== undefined) return database.subdomains
+
+  const rows = await databaseSubdomainRows(db).where('appDatabaseUser.idAppDatabase', '=', database.id).execute()
+
+  return rows.map((row) => toSubdomain(row, row.domainName))
 }
 
 /** `AppDatabaseUser.subdomains`: the subdomains the user is linked to, by domain and label, each with its `fqdn` (one statement). */

@@ -2062,39 +2062,28 @@ __metadata:
   languageName: node
   linkType: hard
 
-"@thedoctorweb_agency/qpanel-common@npm:^0.8.0":
-  version: 0.8.0
-  resolution: "@thedoctorweb_agency/qpanel-common@npm:0.8.0"
+"@thedoctorweb_agency/qpanel-common@npm:^0.10.0":
+  version: 0.10.0
+  resolution: "@thedoctorweb_agency/qpanel-common@npm:0.10.0"
   dependencies:
     "@types/pg": "npm:^8.23.1"
     kysely: "npm:^0.29.9"
     pg: "npm:^8.23.1"
-  checksum: 10c0/35c8feaf716545e141621dfe09de554dfb493675459aca0d387b302044feca40133a1ebb20accad8f65515241ad5ac7764cfb4270be8f43d0a9a22c66969ad7c
+  checksum: 10c0/fdf5bae047c2ec9eddcb953838be8840e4cb538ed4ab536aef804c6b8eaff29f6d9aab1472e795a31b514e0effb1f0af2628afe6f06d9445247eab845665b7e5
   languageName: node
   linkType: hard
 
-"@thedoctorweb_agency/qpanel-common@npm:^0.9.0":
-  version: 0.9.0
-  resolution: "@thedoctorweb_agency/qpanel-common@npm:0.9.0"
+"@thedoctorweb_agency/qpanel-db-setup@npm:^0.7.0":
+  version: 0.7.0
+  resolution: "@thedoctorweb_agency/qpanel-db-setup@npm:0.7.0"
   dependencies:
-    "@types/pg": "npm:^8.23.1"
-    kysely: "npm:^0.29.9"
-    pg: "npm:^8.23.1"
-  checksum: 10c0/2337d52aa5c6dbc278bbf74c6583cf1e9361106daea2e169afcc1b88511942bb8ed76d781d07cb7559e9d9b4d4a419ad5df1d8ec55dd04fa9b8ebeedc50c9ce4
-  languageName: node
-  linkType: hard
-
-"@thedoctorweb_agency/qpanel-db-setup@npm:^0.5.0":
-  version: 0.5.0
-  resolution: "@thedoctorweb_agency/qpanel-db-setup@npm:0.5.0"
-  dependencies:
-    "@thedoctorweb_agency/qpanel-common": "npm:^0.8.0"
+    "@thedoctorweb_agency/qpanel-common": "npm:^0.10.0"
     kysely: "npm:^0.29.9"
     pg: "npm:^8.23.1"
     redis: "npm:^6"
   bin:
     qpanel-db-setup: dist/src/bin.mjs
-  checksum: 10c0/bd148013f65e93b32987a5798314a00491513372851abbbb3c3b123847297f37d0564d7eb0de573f783a1bfb7f3b40ef9898a0ddf8007d3bf96f9554c5ba1867
+  checksum: 10c0/be16d0b4330bcb2a83c68bb6c84da7275a80c806cedb20f22317db23086ebcbac4d9a50a06f60c49402b4e219421b2c99b3b06db4a0908feee1e1f8639a2bc5c
   languageName: node
   linkType: hard
 
@@ -5194,8 +5183,8 @@ __metadata:
     "@sentry/node": "npm:10.78.0"
     "@stryker-mutator/core": "npm:^10.1.1"
     "@stryker-mutator/vitest-runner": "npm:^10.1.1"
-    "@thedoctorweb_agency/qpanel-common": "npm:^0.9.0"
-    "@thedoctorweb_agency/qpanel-db-setup": "npm:^0.5.0"
+    "@thedoctorweb_agency/qpanel-common": "npm:^0.10.0"
+    "@thedoctorweb_agency/qpanel-db-setup": "npm:^0.7.0"
     "@types/graphql-depth-limit": "npm:^1.1.6"
     "@types/koa": "npm:^3.0.3"
     "@types/koa-bodyparser": "npm:^4.3.13"

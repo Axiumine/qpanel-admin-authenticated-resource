@@ -17,6 +17,11 @@ export const typeDefs = /* GraphQL */ `
     The instance, with its nodes in order: what a connection string needs.
     """
     instance: DbInstance!
+
+    """
+    The subdomains that use any of its users, each once, by domain and label.
+    """
+    subdomains: [Subdomain!]!
     createdAt: String!
     updatedAt: String!
   }
@@ -76,7 +81,7 @@ export const typeDefs = /* GraphQL */ `
 
   extend type DbInstance {
     """
-    The application databases of the instance by name, each with its users (two statements, however many there are).
+    The application databases of the instance by name, each with its users and subdomains (three statements, however many).
     """
     appDatabases: [AppDatabase!]!
   }

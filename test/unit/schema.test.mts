@@ -606,14 +606,18 @@ describe('the SSH schema', () => {
       id: 'ID!',
       idServer: 'ID!',
       username: 'String!',
-      logins: '[[SshAuthMethod!]!]!',
+      logins: '[SshLogin!]!',
+      keys: '[SshKey!]!',
+      ...timestamps
+    })
+    expect(typesOf('SshLogin')).toEqual({
+      id: 'ID!',
+      methods: '[SshAuthMethod!]!',
       hasPassword: 'Boolean!',
       passwordSecretId: 'ID',
       hasOtp: 'Boolean!',
       otpSecretId: 'ID',
-      keys: '[SshKey!]!',
-      notes: 'String',
-      ...timestamps
+      notes: 'String'
     })
     expect(typesOf('SshKey')).toEqual({
       id: 'ID!',
@@ -652,19 +656,17 @@ describe('the SSH schema', () => {
     expect(typesOf('SshUserInput')).toEqual({
       idServer: 'ID!',
       username: 'String!',
-      logins: '[[SshAuthMethod!]!]!',
-      password: 'String',
-      otp: 'String',
-      notes: 'String',
+      logins: '[SshLoginInput!]!',
       keys: '[SshKeyInput!]'
     })
     expect(typesOf('SshUserUpdateInput')).toEqual({
       username: 'String',
-      logins: '[[SshAuthMethod!]!]',
-      password: 'String',
-      otp: 'String',
-      notes: 'String'
+      logins: '[SshLoginUpdateInput!]'
     })
+    const way = { methods: '[SshAuthMethod!]!', password: 'String', otp: 'String', notes: 'String' }
+
+    expect(typesOf('SshLoginInput')).toEqual(way)
+    expect(typesOf('SshLoginUpdateInput')).toEqual({ id: 'ID', ...way })
   })
 
   it('maps the methods, the kinds and the protocols to what the database stores', () => {
@@ -902,8 +904,8 @@ describe('the management account schema', () => {
       .filter((type) => type instanceof GraphQLObjectType && !type.name.startsWith('__'))
       .flatMap((type) => Object.keys((type as InstanceType<typeof GraphQLObjectType>).getFields()))
 
-    // `hasPassword` of a management account, of an application database user and of an SSH user; the rest of the SSH ids are
-    // those of an SSH user and of an SSH key.
+    // `hasPassword` of a management account, of an application database user and of an SSH way to log in; the rest of the SSH ids
+    // are those of a way to log in and of an SSH key.
     expect(names.filter((name) => /password|plaintext|cipher|secret|dek|authTag|iv$/iu.test(name)).sort()).toEqual([
       'changePassword',
       'hasPassword',
@@ -937,6 +939,7 @@ describe('the application database schema', () => {
       name: 'String!',
       users: '[AppDatabaseUser!]!',
       instance: 'DbInstance!',
+      subdomains: '[Subdomain!]!',
       createdAt: 'String!',
       updatedAt: 'String!'
     })

@@ -59,7 +59,19 @@ const user = (id: string, username: string) => ({
   id,
   id_server: ID,
   username,
-  logins: ['password'],
+  created_at: WHEN,
+  updated_at: WHEN
+})
+
+const LOGIN_ID = '0190aaaa-bbbb-7ccc-8ddd-eeeeffff0003'
+const DROPPED_ID = '0190aaaa-bbbb-7ccc-8ddd-eeeeffff0004'
+
+/** A way to log in as the database answers it. */
+const way = (id: string, idSshUser: string, position: number, methods = 'password') => ({
+  id,
+  id_ssh_user: idSshUser,
+  position,
+  methods,
   id_password_secret: null,
   id_otp_secret: null,
   notes: null,
@@ -84,7 +96,10 @@ const OPERATIONS: [string, string][] = [
   ['sshJumpUsers', `{ sshJumpUsers(idServer: "${ID}") { idUser } }`],
   ['setSshEndpoint', `mutation { setSshEndpoint(idServer: "${ID}", input: { host: "x" }) { host } }`],
   ['deleteSshEndpoint', `mutation { deleteSshEndpoint(idServer: "${ID}") }`],
-  ['createSshUser', `mutation { createSshUser(input: { idServer: "${ID}", username: "a", logins: [[PASSWORD]] }) { id } }`],
+  [
+    'createSshUser',
+    `mutation { createSshUser(input: { idServer: "${ID}", username: "a", logins: [{ methods: [PASSWORD] }] }) { id } }`
+  ],
   ['updateSshUser', `mutation { updateSshUser(id: "${ID}", input: {}) { id } }`],
   ['deleteSshUser', `mutation { deleteSshUser(id: "${ID}") }`],
   ['createSshKey', `mutation { createSshKey(idSshUser: "${ID}", input: { kind: KEY, label: "a" }) { id } }`],
@@ -171,8 +186,8 @@ describe('createSshUser', () => {
       return sql.startsWith('select "id"') ? [{ id: ID }] : []
     }, /^insert into "qpanel"."ssh_key"/u)
     const response = await app.post({
-      query: `mutation { createSshUser(input: { idServer: "${ID}", username: "a", logins: [[PASSWORD]], password: "made-up",
-        keys: [{ kind: KEY, label: "a" }] }) { id } }`
+      query: `mutation { createSshUser(input: { idServer: "${ID}", username: "a",
+        logins: [{ methods: [PASSWORD], password: "made-up" }], keys: [{ kind: KEY, label: "a" }] }) { id } }`
     })
 
     expect(errorCodes(response)).toStrictEqual(['INTERNAL_SERVER_ERROR'])
@@ -182,12 +197,91 @@ describe('createSshUser', () => {
   })
 })
 
-describe('Server.sshUsers', () => {
-  const QUERY = `{ server(id: "${ID}") { sshUsers { username keys { label } } } }`
+describe('updateSshUser', () => {
+  /** A user with the ways `LOGIN_ID` and `DROPPED_ID`. */
+  const answering = (sql: string) => {
+    if (sql.includes('"qpanel"."ssh_login"')) {
+      if (sql.startsWith('select "id", "id_password_secret"')) {
+        return [way(LOGIN_ID, USER_ID, 0), way(DROPPED_ID, USER_ID, 1, 'publickey')]
+      }
 
-  it('reads the users and then all their keys, one statement each, whatever their number', async () => {
+      return [{ id: LOGIN_ID }]
+    }
+
+    return [user(USER_ID, 'a')]
+  }
+  const update = (input: string) => `mutation { updateSshUser(id: "${USER_ID}", input: ${input}) { id } }`
+  /** The verb and the table of every statement, and whether it holds the row. */
+  const steps = (app: TestApp) =>
+    app.fakeDb.statements.map((sql) => {
+      const verb = sql.split(' ')[0]
+      const table = /(?:from|into|update) "qpanel"\."(\w+)"/u.exec(sql)?.[1]
+
+      return `${verb} ${table}${sql.endsWith(' for update') ? ' for update' : ''}`
+    })
+
+  it('holds the user, deletes the ways no entry names, then writes the ways of the input and the user, in one transaction', async () => {
+    const app = await start(answering)
+    const response = await app.post({
+      query: update(`{ logins: [{ id: "${LOGIN_ID}", methods: [PASSWORD] }, { methods: [PUBLICKEY] }] }`)
+    })
+
+    expect(errorCodes(response)).toStrictEqual([])
+    expect(steps(app)).toStrictEqual([
+      'select ssh_user for update',
+      'select ssh_login',
+      'delete ssh_login',
+      'update ssh_login',
+      'insert ssh_login',
+      'update ssh_user'
+    ])
+    expect(app.fakeDb.queries[2]?.parameters).toStrictEqual([DROPPED_ID])
+    expect(app.fakeDb.transactions).toStrictEqual(['begin', 'commit'])
+  })
+
+  it('deletes nothing when every way stays', async () => {
+    const app = await start(answering)
+
+    await app.post({
+      query: update(`{ logins: [{ id: "${DROPPED_ID}", methods: [PUBLICKEY] }, { id: "${LOGIN_ID}", methods: [PASSWORD] }] }`)
+    })
+
+    expect(steps(app)).toStrictEqual([
+      'select ssh_user for update',
+      'select ssh_login',
+      'update ssh_login',
+      'update ssh_login',
+      'update ssh_user'
+    ])
+  })
+
+  it('leaves the ways alone for an input that names none', async () => {
+    const app = await start(answering)
+
+    await app.post({ query: update('{}') })
+
+    expect(steps(app)).toStrictEqual(['select ssh_user for update', 'update ssh_user'])
+  })
+
+  it('refuses a way the user does not have after the two reads, and writes nothing', async () => {
+    const app = await start(answering)
+    const response = await app.post({ query: update(`{ logins: [{ id: "${OTHER_ID}", methods: [PASSWORD] }] }`) })
+
+    expect(errorCodes(response)).toStrictEqual(['BAD_USER_INPUT'])
+    expect(steps(app)).toStrictEqual(['select ssh_user for update', 'select ssh_login'])
+    expect(app.fakeDb.transactions).toStrictEqual(['begin', 'rollback'])
+  })
+})
+
+describe('Server.sshUsers', () => {
+  const QUERY = `{ server(id: "${ID}") { sshUsers { username logins { methods } keys { label } } } }`
+
+  it('reads the users, then all their ways and all their keys, one statement each, whatever their number', async () => {
     const app = await start((sql) => {
       if (sql.includes('"qpanel"."ssh_user"')) return [user(USER_ID, 'a'), user(OTHER_ID, 'b')]
+      if (sql.includes('"qpanel"."ssh_login"')) {
+        return [way(LOGIN_ID, OTHER_ID, 0, 'publickey'), way(DROPPED_ID, USER_ID, 0), way(ID, OTHER_ID, 1)]
+      }
 
       return sql.includes('"qpanel"."ssh_key"') ? [] : [SERVER]
     })
@@ -196,8 +290,8 @@ describe('Server.sshUsers', () => {
       data: {
         server: {
           sshUsers: [
-            { username: 'a', keys: [] },
-            { username: 'b', keys: [] }
+            { username: 'a', logins: [{ methods: ['PASSWORD'] }], keys: [] },
+            { username: 'b', logins: [{ methods: ['PUBLICKEY'] }, { methods: ['PASSWORD'] }], keys: [] }
           ]
         }
       }
@@ -208,13 +302,17 @@ describe('Server.sshUsers', () => {
         parameters: [ID]
       },
       {
+        sql: 'select * from "qpanel"."ssh_login" where "id_ssh_user" in ($1, $2) order by "position"',
+        parameters: [USER_ID, OTHER_ID]
+      },
+      {
         sql: 'select * from "qpanel"."ssh_key" where "id_ssh_user" in ($1, $2) order by lower("label"), "id"',
         parameters: [USER_ID, OTHER_ID]
       }
     ])
   })
 
-  it('asks for no key when there is no user', async () => {
+  it('asks for no way and no key when there is no user', async () => {
     const app = await start((sql) => (sql.includes('"qpanel"."ssh_user"') ? [] : [SERVER]))
 
     await app.post({ query: QUERY })

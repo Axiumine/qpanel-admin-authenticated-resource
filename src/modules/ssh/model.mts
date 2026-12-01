@@ -4,7 +4,13 @@ import {
   parseSshLogin,
   type SshAuthMethod
 } from '@thedoctorweb_agency/qpanel-common/catalogues/ssh'
-import type { SshAccessTable, SshKeyKind, SshKeyTable, SshUserTable } from '@thedoctorweb_agency/qpanel-common/db/schema'
+import type {
+  SshAccessTable,
+  SshKeyKind,
+  SshKeyTable,
+  SshLoginTable,
+  SshUserTable
+} from '@thedoctorweb_agency/qpanel-common/db/schema'
 import type { Selectable } from 'kysely'
 
 /** The endpoint as GraphQL answers it; `jumps` is read by its own resolver. */
@@ -54,18 +60,25 @@ export interface SshKeyView {
   readonly updatedAt: string
 }
 
-/** A user as GraphQL answers it. ⚠️ **No password, one-time secret or ciphertext.** `keys` is set when they were read with it. */
-export interface SshUserView {
+/** A way to log in as GraphQL answers it. ⚠️ **No password, one-time secret or ciphertext.** `idSshUser` is whose it is. */
+export interface SshLoginView {
   readonly id: string
-  readonly idServer: string
-  readonly username: string
-  readonly logins: readonly (readonly SshAuthMethod[])[]
+  readonly idSshUser: string
+  readonly methods: readonly SshAuthMethod[]
   readonly hasPassword: boolean
   readonly passwordSecretId: string | null
   readonly hasOtp: boolean
   readonly otpSecretId: string | null
-  readonly keys: readonly SshKeyView[] | undefined
   readonly notes: string | null
+}
+
+/** A user as GraphQL answers it. `logins` and `keys` are set when they were read with it. */
+export interface SshUserView {
+  readonly id: string
+  readonly idServer: string
+  readonly username: string
+  readonly logins: readonly SshLoginView[] | undefined
+  readonly keys: readonly SshKeyView[] | undefined
   readonly createdAt: string
   readonly updatedAt: string
 }
@@ -110,20 +123,32 @@ export function toSshKey(row: Selectable<SshKeyTable>): SshKeyView {
   }
 }
 
-export function toSshUser(row: Selectable<SshUserTable>, keys?: readonly SshKeyView[]): SshUserView {
+export function toSshLogin(row: Selectable<SshLoginTable>): SshLoginView {
   return {
     id: row.id,
-    idServer: row.idServer,
-    username: row.username,
+    idSshUser: row.idSshUser,
     // The column's check constraint lets in only methods `parseSshLogin` reads.
-    logins: row.logins.map((login) => parseSshLogin(login) as SshAuthMethod[]),
+    methods: parseSshLogin(row.methods) as SshAuthMethod[],
     hasPassword: row.idPasswordSecret !== null,
     passwordSecretId: row.idPasswordSecret,
     hasOtp: row.idOtpSecret !== null,
     otpSecretId: row.idOtpSecret,
-    // `SshUser.keys` reads them when the row does not carry them.
+    notes: row.notes
+  }
+}
+
+export function toSshUser(
+  row: Selectable<SshUserTable>,
+  logins?: readonly SshLoginView[],
+  keys?: readonly SshKeyView[]
+): SshUserView {
+  return {
+    id: row.id,
+    idServer: row.idServer,
+    username: row.username,
+    // `SshUser.logins` and `SshUser.keys` read them when the row does not carry them.
+    logins,
     keys,
-    notes: row.notes,
     createdAt: row.createdAt.toISOString(),
     updatedAt: row.updatedAt.toISOString()
   }

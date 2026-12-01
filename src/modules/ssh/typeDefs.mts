@@ -137,17 +137,16 @@ export const typeDefs = /* GraphQL */ `
   }
 
   """
-  An account of a server's SSH daemon. No operation answers its password or its one-time-code secret.
+  One way to log in: its steps in order, with what that way alone uses. No operation answers its password or its one-time-code
+  secret.
   """
-  type SshUser {
+  type SshLogin {
     id: ID!
-    idServer: ID!
-    username: String!
 
     """
-    The ways to log in: each entry is its steps in order, and any one entry is enough.
+    The steps, in the order the server asks them.
     """
-    logins: [[SshAuthMethod!]!]!
+    methods: [SshAuthMethod!]!
     hasPassword: Boolean!
     passwordSecretId: ID
 
@@ -156,12 +155,26 @@ export const typeDefs = /* GraphQL */ `
     """
     hasOtp: Boolean!
     otpSecretId: ID
+    notes: String
+  }
+
+  """
+  An account of a server's SSH daemon.
+  """
+  type SshUser {
+    id: ID!
+    idServer: ID!
+    username: String!
+
+    """
+    The ways to log in, in order: any one of them is enough.
+    """
+    logins: [SshLogin!]!
 
     """
     By label, ignoring case.
     """
     keys: [SshKey!]!
-    notes: String
 
     """
     ISO 8601, UTC.
@@ -238,29 +251,47 @@ export const typeDefs = /* GraphQL */ `
   }
 
   """
+  A way to log in of a new user. methods is 1 to 4 steps, PASSWORD and KEYBOARD_INTERACTIVE at most once. password and otp are
+  written, never read, and stored encrypted (1 byte to 64 KB, kept exactly as typed). notes is up to 10000 characters.
+  """
+  input SshLoginInput {
+    methods: [SshAuthMethod!]!
+    password: String
+    otp: String
+    notes: String
+  }
+
+  """
+  A way to log in as the user is to have it, with the rules of SshLoginInput. id names a way the user has, which keeps what it
+  stores: password, otp or notes left out is unchanged, and null removes it. A way without an id is a new one.
+  """
+  input SshLoginUpdateInput {
+    id: ID
+    methods: [SshAuthMethod!]!
+    password: String
+    otp: String
+    notes: String
+  }
+
+  """
   A new SSH user. username is 1 to 128 letters, digits and _ . @ \\ $ -, starting with a letter, a digit or _. logins is 1 to 8
-  ways, each 1 to 4 steps, no way twice, PASSWORD and KEYBOARD_INTERACTIVE at most once in a way. password and otp are written,
-  never read, and stored encrypted. notes is up to 10000 characters. keys is up to 16 keys made with the user: all or nothing.
+  ways, no way twice. keys is up to 16 keys made with the user: all or nothing.
   """
   input SshUserInput {
     idServer: ID!
     username: String!
-    logins: [[SshAuthMethod!]!]!
-    password: String
-    otp: String
-    notes: String
+    logins: [SshLoginInput!]!
     keys: [SshKeyInput!]
   }
 
   """
-  A patch: a field left out is unchanged; null clears password, otp or notes (username and logins take none).
+  A patch: a field left out is unchanged; username and logins take no null. logins is the whole list, in order, with the rules of
+  SshUserInput: a way of the user it does not name is deleted, secrets included. An id that is not a way of this user, or that
+  is named twice, is BAD_USER_INPUT.
   """
   input SshUserUpdateInput {
     username: String
-    logins: [[SshAuthMethod!]!]
-    password: String
-    otp: String
-    notes: String
+    logins: [SshLoginUpdateInput!]
   }
 
   extend type Query {

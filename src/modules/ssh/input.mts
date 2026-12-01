@@ -57,12 +57,19 @@ export interface SshEndpointValues {
   readonly idJumpUser: string | null
 }
 
-export interface SshUserFieldsInput {
-  readonly username?: string | null
-  readonly logins?: readonly (readonly SshAuthMethod[])[] | null
+export interface SshLoginInput {
+  readonly methods: readonly SshAuthMethod[]
   readonly password?: string | null
   readonly otp?: string | null
   readonly notes?: string | null
+}
+
+/** A way of an update: with the `id` of the way it is, or without one for a new way. */
+export type SshLoginUpdateInput = SshLoginInput & { readonly id?: string | null }
+
+export interface SshUserFieldsInput {
+  readonly username?: string | null
+  readonly logins?: readonly SshLoginUpdateInput[] | null
 }
 
 export interface SshKeyFieldsInput {
@@ -77,16 +84,19 @@ export interface SshKeyFieldsInput {
 
 export type SshKeyCreateInput = SshKeyFieldsInput & { readonly kind: SshKeyKind; readonly label: string }
 
-export type SshUserCreateInput = SshUserFieldsInput & {
+export interface SshUserCreateInput {
   readonly idServer: string
   readonly username: string
-  readonly logins: readonly (readonly SshAuthMethod[])[]
+  readonly logins: readonly SshLoginInput[]
   readonly keys?: readonly SshKeyCreateInput[] | null
 }
 
 export interface SshUserValues {
   username?: string
-  logins?: string[]
+}
+
+export interface SshLoginValues {
+  methods: string
   notes?: string | null
 }
 
@@ -103,7 +113,7 @@ export interface SshKeyValues {
  */
 type SecretPatch = string | null | undefined
 
-export interface SshUserSecrets<Value = SecretPatch> {
+export interface SshLoginSecrets<Value = SecretPatch> {
   readonly password: Value
   readonly otp: Value
 }
@@ -119,10 +129,25 @@ export interface SshKeyCreate {
   readonly secrets: SshKeySecrets<string | undefined>
 }
 
+/** A way to log in to write. */
+export interface SshLoginWrite {
+  readonly values: SshLoginValues
+  readonly secrets: SshLoginSecrets
+}
+
+/** A way of an update: `id` is the user's way it rewrites, in lower case as the database answers it, or `undefined` for a new one. */
+export type SshLoginUpdate = SshLoginWrite & { readonly id: string | undefined }
+
 export interface SshUserCreate {
-  readonly values: SshUserValues & { readonly username: string; readonly logins: string[] }
-  readonly secrets: SshUserSecrets<string | undefined>
+  readonly values: SshUserValues & { readonly username: string }
+  readonly logins: readonly SshLoginWrite[]
   readonly keys: readonly SshKeyCreate[]
+}
+
+export interface SshUserUpdate {
+  readonly values: SshUserValues
+  /** The user's ways as they are to be, in order, or `undefined` to leave them alone. */
+  readonly logins: readonly SshLoginUpdate[] | undefined
 }
 
 /** `raw` when it is a number from `lowest` to `highest`, else `BAD_USER_INPUT`; `null` when none is given. */
@@ -176,22 +201,11 @@ function readSshUsername(raw: string | null): string {
   return username
 }
 
-/** The ways to log in as they are stored, in order: what `checkSshLogins` takes. */
-function readLogins(raw: readonly (readonly SshAuthMethod[])[] | null): string[] {
-  const logins = orInvalid(raw)
-
-  if (checkSshLogins(logins) !== null) throw new AppError('BAD_USER_INPUT')
-
-  return logins.map(formatSshLogin)
-}
-
 /** The columns of a user the input names, each validated. */
 function readSshUserValues(input: SshUserFieldsInput): SshUserValues {
   const values: SshUserValues = {}
 
   if (input.username !== undefined) values.username = readSshUsername(input.username)
-  if (input.logins !== undefined) values.logins = readLogins(input.logins)
-  if (input.notes !== undefined) values.notes = readNotes(input.notes)
 
   return values
 }
@@ -206,6 +220,39 @@ function readLine(raw: string | null, max: number, pattern: RegExp): string | nu
   const text = raw === null ? null : readOptionalText(raw, max)
 
   return text === null ? null : orInvalid(pattern.test(text) ? text : null)
+}
+
+/** The ways to log in, in order: what `checkSshLogins` takes, so one to eight of them, no two alike. */
+function readLogins<Way extends SshLoginInput>(raw: readonly Way[] | null): readonly Way[] {
+  const ways = orInvalid(raw)
+
+  if (checkSshLogins(ways.map((way) => way.methods)) !== null) throw new AppError('BAD_USER_INPUT')
+
+  return ways
+}
+
+/** A way to log in: its methods as they are stored, and what it says of its secrets and notes. */
+function readSshLogin(input: SshLoginInput): SshLoginWrite {
+  const values: SshLoginValues = { methods: formatSshLogin(input.methods) }
+
+  if (input.notes !== undefined) values.notes = readNotes(input.notes)
+
+  return { values, secrets: { password: readSecretPatch(input.password), otp: readSecretPatch(input.otp) } }
+}
+
+/** A way of an update, with the id of the way it rewrites when it names one. */
+function readSshLoginUpdate(input: SshLoginUpdateInput): SshLoginUpdate {
+  return { id: ifGiven(input.id, (id) => readReferenceId(id).toLowerCase()), ...readSshLogin(input) }
+}
+
+/** The ways of an update, none of them naming the way another one names. */
+function readLoginUpdates(raw: readonly SshLoginUpdateInput[] | null): SshLoginUpdate[] {
+  const ways = readLogins(raw).map(readSshLoginUpdate)
+  const ids = ways.flatMap((way) => way.id ?? [])
+
+  if (new Set(ids).size !== ids.length) throw new AppError('BAD_USER_INPUT')
+
+  return ways
 }
 
 function readCertificate(raw: string | null): string | null {
@@ -278,18 +325,15 @@ export function readSshUserCreate(input: SshUserCreateInput): SshUserCreate {
   if (keys.length > SSH_KEYS_PER_USER_CREATE_MAX) throw new AppError('BAD_USER_INPUT')
 
   return {
-    values: { ...readSshUserValues(input), username: readSshUsername(input.username), logins: readLogins(input.logins) },
-    secrets: { password: ifGiven(input.password, readPassword), otp: ifGiven(input.otp, readPassword) },
+    values: { username: readSshUsername(input.username) },
+    logins: readLogins(input.logins).map(readSshLogin),
     keys: keys.map(readSshKeyCreate)
   }
 }
 
-export function readSshUserUpdate(input: SshUserFieldsInput): {
-  readonly values: SshUserValues
-  readonly secrets: SshUserSecrets
-} {
+export function readSshUserUpdate(input: SshUserFieldsInput): SshUserUpdate {
   return {
     values: readSshUserValues(input),
-    secrets: { password: readSecretPatch(input.password), otp: readSecretPatch(input.otp) }
+    logins: input.logins === undefined ? undefined : readLoginUpdates(input.logins)
   }
 }

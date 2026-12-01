@@ -8,6 +8,7 @@ import {
 import {
   databaseUsersOfSubdomain,
   linkSubdomainDatabaseUser,
+  subdomainsOfDatabase,
   subdomainsOfUser,
   unlinkSubdomainDatabaseUser
 } from './linkResolvers.mts'
@@ -33,7 +34,7 @@ export const resolvers = {
     unlinkSubdomainDatabaseUser
   },
   DbInstance: { appDatabases: listAppDatabases },
-  AppDatabase: { users: usersOfDatabase, instance: instanceOfDatabase },
+  AppDatabase: { users: usersOfDatabase, instance: instanceOfDatabase, subdomains: subdomainsOfDatabase },
   AppDatabaseUser: { appDatabase: databaseOfUser, subdomains: subdomainsOfUser },
   Subdomain: { databaseUsers: databaseUsersOfSubdomain }
 }

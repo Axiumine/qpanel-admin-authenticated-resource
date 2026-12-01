@@ -2,6 +2,8 @@ import { checkRoles } from '@thedoctorweb_agency/qpanel-common/catalogues/roles'
 import type { AppDatabaseTable, AppDatabaseUserTable, DbEngine } from '@thedoctorweb_agency/qpanel-common/db/schema'
 import type { Selectable } from 'kysely'
 
+import type { SubdomainView } from '../subdomain/model.mts'
+
 /**
  * An application database user as GraphQL answers it. ⚠️ **No password, no ciphertext, no hash**: `hasPassword` says whether one is stored
  * and `secretId` is what `revealSecret` takes. The names of its database and instance are joined in, so a list needs no second query.
@@ -28,8 +30,8 @@ export interface AppDatabaseUserView {
 }
 
 /**
- * An application database as GraphQL answers it. `users` is there when the database was read as part of an instance (one statement for
- * the users of all its databases) and absent otherwise, when `AppDatabase.users` reads its own.
+ * An application database as GraphQL answers it. `users` and `subdomains` are there when the database was read as part of an instance
+ * (one statement each for all its databases) and absent otherwise, when `AppDatabase.users` and `AppDatabase.subdomains` read their own.
  */
 export interface AppDatabaseView {
   readonly id: string
@@ -38,6 +40,7 @@ export interface AppDatabaseView {
   readonly createdAt: string
   readonly updatedAt: string
   readonly users?: readonly AppDatabaseUserView[]
+  readonly subdomains?: readonly SubdomainView[]
 }
 
 /** What a user's row is joined with: its database and that database's instance. */

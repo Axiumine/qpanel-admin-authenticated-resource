@@ -5,9 +5,10 @@ import type { RequestContext } from '../../context.mts'
 import { orNotFound, readId } from '../../input/id.mts'
 import type { DbInstanceShape } from '../dbInstance/input.mts'
 import { loadDbInstance } from '../dbInstance/resolvers.mts'
+import { toSubdomain } from '../subdomain/model.mts'
 import { readAppDatabaseName } from './input.mts'
 import { type AppDatabaseView, toAppDatabase, toAppDatabaseUser } from './model.mts'
-import { userRows } from './query.mts'
+import { databaseSubdomainRows, userRows } from './query.mts'
 
 /**
  * Inserts a database on an instance, whose engine and topology decide what a name is (`BAD_USER_INPUT`): the one write of a new
@@ -30,8 +31,9 @@ export async function loadAppDatabase(db: Kysely<Database>, id: string): Promise
 }
 
 /**
- * `DbInstance.appDatabases`: the databases of the instance by name, each with its users. **Two statements for the whole list**, however
- * many databases the instance has: the databases, then the users of all of them at once.
+ * `DbInstance.appDatabases`: the databases of the instance by name, each with its users and the subdomains that use it. **Three
+ * statements for the whole list**, however many databases the instance has: the databases, then the users of all of them at once,
+ * then their subdomains.
  */
 export async function listAppDatabases(
   instance: { id: string },
@@ -52,8 +54,13 @@ export async function listAppDatabases(
       .orderBy('appDatabaseUser.id')
       .execute()
   ).map(toAppDatabaseUser)
+  const links = await databaseSubdomainRows(db).where('appDatabase.idDbInstance', '=', instance.id).execute()
 
-  return rows.map((row) => ({ ...toAppDatabase(row), users: users.filter((user) => user.idAppDatabase === row.id) }))
+  return rows.map((row) => ({
+    ...toAppDatabase(row),
+    users: users.filter((user) => user.idAppDatabase === row.id),
+    subdomains: links.filter((link) => link.idAppDatabase === row.id).map((link) => toSubdomain(link, link.domainName))
+  }))
 }
 
 /** `AppDatabase.instance`: the instance with its nodes, read only when the query asks for it. */

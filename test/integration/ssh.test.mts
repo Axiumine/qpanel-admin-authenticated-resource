@@ -17,6 +17,8 @@ const MISSING = '0190aaaa-bbbb-7ccc-8ddd-eeeeffff0000'
 
 const PASSWORD = 'an-obviously-made-up-ssh-password'
 const OTP = 'an-obviously-made-up-one-time-seed'
+const SECOND_PASSWORD = 'a-second-obviously-made-up-ssh-password'
+const SECOND_OTP = 'a-second-obviously-made-up-one-time-seed'
 const PASSPHRASE = 'an-obviously-made-up-passphrase'
 const PIN = 'made-up-pin-0000'
 const PRIVATE_KEY = '-----BEGIN MADE UP-----\r\nnot a key at all\r\n-----END MADE UP-----'
@@ -67,7 +69,8 @@ const ENDPOINT = `idServer host port knockSequence { port protocol } knockCloseS
     knockCloseSequence { port protocol } knockDelayMs }`
 const KEY = `id idSshUser kind label publicKey certificate location hasPrivateKey privateKeySecretId hasPassphrase
   passphraseSecretId hasPin pinSecretId createdAt updatedAt`
-const USER = `id idServer username logins hasPassword passwordSecretId hasOtp otpSecretId keys { ${KEY} } notes createdAt updatedAt`
+const LOGIN = 'id methods hasPassword passwordSecretId hasOtp otpSecretId notes'
+const USER = `id idServer username logins { ${LOGIN} } keys { ${KEY} } createdAt updatedAt`
 
 const SET_ENDPOINT = `mutation ($idServer: ID!, $input: SshEndpointInput!) { setSshEndpoint(idServer: $idServer, input: $input) { ${ENDPOINT} } }`
 const DELETE_ENDPOINT = 'mutation ($idServer: ID!) { deleteSshEndpoint(idServer: $idServer) }'
@@ -92,12 +95,19 @@ interface Key {
   updatedAt: string
 }
 
+interface Login {
+  id: string
+  methods: string[]
+  passwordSecretId: string | null
+  otpSecretId: string | null
+  notes: string | null
+}
+
 interface User {
   id: string
   idServer: string
   username: string
-  passwordSecretId: string | null
-  otpSecretId: string | null
+  logins: Login[]
   keys: Key[]
   createdAt: string
   updatedAt: string
@@ -136,7 +146,7 @@ async function server(name: string): Promise<string> {
 }
 
 const createUser = (idServer: string, input: Record<string, unknown> = {}) =>
-  ok<User>(CREATE_USER, { input: { idServer, username: 'deploy', logins: [['PUBLICKEY']], ...input } })
+  ok<User>(CREATE_USER, { input: { idServer, username: 'deploy', logins: [{ methods: ['PUBLICKEY'] }], ...input } })
 
 const setEndpoint = (idServer: string, input: Record<string, unknown> = {}) =>
   ok<Record<string, unknown>>(SET_ENDPOINT, { idServer, input: { host: 'web1.lan', ...input } })
@@ -150,27 +160,19 @@ async function secretRow(id: string) {
 /** What `revealSecret` answers for the secret. */
 const reveal = (id: string) => ok<string>('mutation ($id: ID!) { revealSecret(id: $id) }', { id })
 
-/** The rows of SSH users and keys of a server, and the secrets they name. */
+/** The rows of SSH users, their ways to log in and their keys of a server, and the secrets they name. */
 async function stored(idServer: string) {
-  const users = await db.selectFrom('sshUser').selectAll().where('idServer', '=', idServer).execute()
-  const keys =
-    users.length === 0
-      ? []
-      : await db
-          .selectFrom('sshKey')
-          .selectAll()
-          .where(
-            'idSshUser',
-            'in',
-            users.map((user) => user.id)
-          )
-          .execute()
+  const users = await db.selectFrom('sshUser').selectAll().where('idServer', '=', idServer).orderBy('id').execute()
+  const ids = users.map((user) => user.id)
+  const logins =
+    ids.length === 0 ? [] : await db.selectFrom('sshLogin').selectAll().where('idSshUser', 'in', ids).orderBy('id').execute()
+  const keys = ids.length === 0 ? [] : await db.selectFrom('sshKey').selectAll().where('idSshUser', 'in', ids).execute()
   const secrets = [
-    ...users.flatMap((user) => [user.idPasswordSecret, user.idOtpSecret]),
+    ...logins.flatMap((login) => [login.idPasswordSecret, login.idOtpSecret]),
     ...keys.flatMap((key) => [key.idPrivateKeySecret, key.idPassphraseSecret, key.idPinSecret])
   ].filter((id) => id !== null)
 
-  return { users, keys, secrets }
+  return { users, logins, keys, secrets }
 }
 
 async function secretsLeft(ids: readonly string[]): Promise<number> {
@@ -287,10 +289,10 @@ describe('the SSH users of a server', () => {
       input: {
         idServer,
         username: '  CORP\\ada$ ',
-        logins: [['PUBLICKEY', 'PASSWORD'], ['KEYBOARD_INTERACTIVE']],
-        password: PASSWORD,
-        otp: OTP,
-        notes: ' break glass ',
+        logins: [
+          { methods: ['PUBLICKEY', 'PASSWORD'], password: PASSWORD, otp: OTP, notes: ' break glass ' },
+          { methods: ['KEYBOARD_INTERACTIVE'], password: SECOND_PASSWORD, otp: SECOND_OTP }
+        ],
         keys: [
           { kind: 'SECURITY_KEY', label: 'yubikey', publicKey: SK_PUBLIC_KEY, pin: PIN },
           {
@@ -309,17 +311,19 @@ describe('the SSH users of a server', () => {
     const made = answer.data?.['createSshUser'] as User
     const [agent, issued, yubikey] = made.keys as [Key, Key, Key]
 
+    const [first, second] = made.logins as [Login, Login]
+
     expect(answer.errors).toBeUndefined()
-    for (const secret of [PASSWORD, OTP, PASSPHRASE, PIN, 'not a key at all']) {
+    for (const secret of [PASSWORD, OTP, SECOND_PASSWORD, SECOND_OTP, PASSPHRASE, PIN, 'not a key at all']) {
       expect(JSON.stringify(answer)).not.toContain(secret)
     }
     expect(made).toMatchObject({
       idServer,
       username: 'CORP\\ada$',
-      logins: [['PUBLICKEY', 'PASSWORD'], ['KEYBOARD_INTERACTIVE']],
-      hasPassword: true,
-      hasOtp: true,
-      notes: 'break glass'
+      logins: [
+        { methods: ['PUBLICKEY', 'PASSWORD'], hasPassword: true, hasOtp: true, notes: 'break glass' },
+        { methods: ['KEYBOARD_INTERACTIVE'], hasPassword: true, hasOtp: true, notes: null }
+      ]
     })
     expect(made.keys).toMatchObject([
       {
@@ -351,8 +355,10 @@ describe('the SSH users of a server', () => {
     expect(agent.createdAt).toBe(agent.updatedAt)
 
     const secrets: [string | null, string, string][] = [
-      [made.passwordSecretId, 'ssh_user.password', PASSWORD],
-      [made.otpSecretId, 'ssh_user.otp', OTP],
+      [first.passwordSecretId, 'ssh_user.password', PASSWORD],
+      [first.otpSecretId, 'ssh_user.otp', OTP],
+      [second.passwordSecretId, 'ssh_user.password', SECOND_PASSWORD],
+      [second.otpSecretId, 'ssh_user.otp', SECOND_OTP],
       [issued.privateKeySecretId, 'ssh_key.private_key', STORED_PRIVATE_KEY],
       [issued.passphraseSecretId, 'ssh_key.passphrase', PASSPHRASE],
       [yubikey.pinSecretId, 'ssh_key.pin', PIN]
@@ -386,21 +392,23 @@ describe('the SSH users of a server', () => {
       ['bob', ['B1', 'b2']],
       ['Carl', []]
     ])
-    expect(users[0]).toMatchObject({ hasPassword: false, passwordSecretId: null, hasOtp: false, otpSecretId: null, notes: null })
+    expect(users[0]?.logins).toMatchObject([
+      { methods: ['PUBLICKEY'], hasPassword: false, passwordSecretId: null, hasOtp: false, otpSecretId: null, notes: null }
+    ])
   })
 
   it('needs a server that exists', async () => {
     for (const idServer of [MISSING, 'nope']) {
-      expect(await refused(CREATE_USER, { input: { idServer, username: 'a', logins: [['PASSWORD']] } })).toStrictEqual([
-        'NOT_FOUND'
-      ])
+      expect(
+        await refused(CREATE_USER, { input: { idServer, username: 'a', logins: [{ methods: ['PASSWORD'] }] } })
+      ).toStrictEqual(['NOT_FOUND'])
     }
   })
 
   it('has a name that is unique on its server, case included, and writes nothing of a refused one', async () => {
     const idServer = await server('web1')
     await createUser(idServer)
-    const input = { idServer, username: 'deploy', logins: [['PASSWORD']], password: PASSWORD }
+    const input = { idServer, username: 'deploy', logins: [{ methods: ['PASSWORD'], password: PASSWORD }] }
     const before = await stored(idServer)
 
     expect(await refused(CREATE_USER, { input })).toStrictEqual(['CONFLICT'])
@@ -416,8 +424,7 @@ describe('the SSH users of a server', () => {
         input: {
           idServer,
           username: 'a',
-          logins: [['PASSWORD']],
-          password: PASSWORD,
+          logins: [{ methods: ['PASSWORD'], password: PASSWORD }],
           keys: [
             { kind: 'KEY', label: 'same', privateKey: PRIVATE_KEY },
             { kind: 'KEY', label: 'same' }
@@ -425,70 +432,135 @@ describe('the SSH users of a server', () => {
         }
       })
     ).toStrictEqual(['CONFLICT'])
-    expect(await stored(idServer)).toStrictEqual({ users: [], keys: [], secrets: [] })
+    expect(await stored(idServer)).toStrictEqual({ users: [], logins: [], keys: [], secrets: [] })
   })
 
   it.each([
     ['a name that reads as an option', { username: '-oops' }],
     ['no way to log in', { logins: [] }],
-    ['an empty way', { logins: [[]] }],
-    ['a password asked twice', { logins: [['PASSWORD', 'PASSWORD']] }],
-    ['the same way twice', { logins: [['PASSWORD'], ['PASSWORD']] }],
-    ['an empty password', { password: '' }],
-    ['an empty one-time secret', { otp: '' }],
+    ['an empty way', { logins: [{ methods: [] }] }],
+    ['a password asked twice', { logins: [{ methods: ['PASSWORD', 'PASSWORD'] }] }],
+    ['the same way twice', { logins: [{ methods: ['PASSWORD'] }, { methods: ['PASSWORD'], notes: 'x' }] }],
+    ['an empty password', { logins: [{ methods: ['PASSWORD'], password: '' }] }],
+    ['an empty one-time secret', { logins: [{ methods: ['PASSWORD'], otp: '' }] }],
     ['a refused key', { keys: [{ kind: 'KEY', label: 'a', pin: PIN }] }]
   ])('refuses %s, and writes nothing', async (_label, input) => {
     const idServer = await server('web1')
 
-    expect(await refused(CREATE_USER, { input: { idServer, username: 'a', logins: [['PASSWORD']], ...input } })).toStrictEqual([
-      'BAD_USER_INPUT'
-    ])
+    const whole = { idServer, username: 'a', logins: [{ methods: ['PASSWORD'] }], ...input }
+
+    expect(await refused(CREATE_USER, { input: whole })).toStrictEqual(['BAD_USER_INPUT'])
     expect((await stored(idServer)).users).toStrictEqual([])
   })
 
-  it('changes what an update names and nothing else: a secret is added, replaced in place, or removed', async () => {
+  it('changes what an update names and nothing else: a secret of a way is added, replaced in place, or removed', async () => {
     const idServer = await server('web1')
-    const made = await createUser(idServer, { password: PASSWORD, notes: 'n' })
-    const first = await secretRow(made.passwordSecretId as string)
+    const made = await createUser(idServer, { logins: [{ methods: ['PASSWORD'], password: PASSWORD, notes: 'n' }] })
+    const [way] = made.logins as [Login]
+    const first = await secretRow(way.passwordSecretId as string)
+    const change = async (input: Record<string, unknown>) =>
+      await ok<User>(UPDATE_USER, { id: made.id, input: { logins: [{ id: way.id, methods: ['PASSWORD'], ...input }] } })
 
-    const added = await ok<User>(UPDATE_USER, { id: made.id, input: { otp: OTP, username: 'ops', logins: [['PASSWORD']] } })
+    const renamed = await ok<User>(UPDATE_USER, { id: made.id, input: { username: 'ops' } })
 
-    expect(added).toMatchObject({
-      username: 'ops',
-      logins: [['PASSWORD']],
-      passwordSecretId: made.passwordSecretId,
-      hasOtp: true,
-      notes: 'n',
-      createdAt: made.createdAt
-    })
-    expect(Date.parse(added.updatedAt)).toBeGreaterThan(Date.parse(made.updatedAt))
-    expect(await secretRow(made.passwordSecretId as string)).toStrictEqual(first)
-    expect(await reveal(added.otpSecretId as string)).toBe(OTP)
+    expect(renamed).toMatchObject({ username: 'ops', logins: made.logins, createdAt: made.createdAt })
+    expect(Date.parse(renamed.updatedAt)).toBeGreaterThan(Date.parse(made.updatedAt))
 
-    const replaced = await ok<User>(UPDATE_USER, { id: made.id, input: { password: 'another-made-up-one' } })
+    const added = await change({ otp: OTP })
+    const otpSecretId = added.logins[0]?.otpSecretId as string
 
-    expect(replaced.passwordSecretId).toBe(made.passwordSecretId)
-    expect(replaced.otpSecretId).toBe(added.otpSecretId)
-    expect(await reveal(made.passwordSecretId as string)).toBe('another-made-up-one')
+    expect(added.username).toBe('ops')
+    expect(added.logins).toStrictEqual([{ ...way, hasOtp: true, otpSecretId }])
+    expect(await secretRow(way.passwordSecretId as string)).toStrictEqual(first)
+    expect(await reveal(otpSecretId)).toBe(OTP)
 
-    const removed = await ok<User>(UPDATE_USER, { id: made.id, input: { password: null, otp: null, notes: null } })
+    const replaced = await change({ methods: ['PASSWORD', 'PUBLICKEY'], password: SECOND_PASSWORD, notes: ' m ' })
 
-    expect(removed).toMatchObject({ hasPassword: false, passwordSecretId: null, hasOtp: false, otpSecretId: null, notes: null })
-    expect(await secretsLeft([made.passwordSecretId as string, added.otpSecretId as string])).toBe(0)
+    expect(replaced.logins).toStrictEqual([
+      { ...way, methods: ['PASSWORD', 'PUBLICKEY'], hasOtp: true, otpSecretId, notes: 'm' }
+    ])
+    expect(await reveal(way.passwordSecretId as string)).toBe(SECOND_PASSWORD)
+
+    const removed = await change({ password: null, otp: null, notes: null })
+
+    expect(removed.logins).toMatchObject([
+      { id: way.id, hasPassword: false, passwordSecretId: null, hasOtp: false, otpSecretId: null, notes: null }
+    ])
+    expect(await secretsLeft([way.passwordSecretId as string, otpSecretId])).toBe(0)
   })
 
-  it('answers the keys of a user an update touched', async () => {
-    const made = await createUser(await server('web1'), { keys: [{ kind: 'KEY', label: 'a' }] })
+  it('adds, reorders and drops ways: a way named by its id keeps what it stores, a way left out loses its secrets', async () => {
+    const idServer = await server('web1')
+    const made = await createUser(idServer, {
+      logins: [
+        { methods: ['PASSWORD'], password: PASSWORD, otp: OTP, notes: 'first' },
+        { methods: ['PUBLICKEY'], password: SECOND_PASSWORD, notes: 'second' }
+      ]
+    })
+    const [first, second] = made.logins as [Login, Login]
 
-    expect((await ok<User>(UPDATE_USER, { id: made.id, input: {} })).keys).toStrictEqual(made.keys)
+    const swapped = await ok<User>(UPDATE_USER, {
+      id: made.id,
+      input: {
+        logins: [
+          { id: second.id.toUpperCase(), methods: ['PUBLICKEY'] },
+          { methods: ['KEYBOARD_INTERACTIVE'], otp: SECOND_OTP },
+          { id: first.id, methods: ['PASSWORD'] }
+        ]
+      }
+    })
+    const added = swapped.logins[1] as Login
+
+    expect(swapped.logins).toStrictEqual([second, added, first])
+    expect(added).toMatchObject({ methods: ['KEYBOARD_INTERACTIVE'], hasPassword: false, hasOtp: true, notes: null })
+    expect(await reveal(added.otpSecretId as string)).toBe(SECOND_OTP)
+    expect(await reveal(second.passwordSecretId as string)).toBe(SECOND_PASSWORD)
+    expect((await read(idServer)).sshUsers[0]?.logins).toStrictEqual([second, added, first])
+
+    const dropped = await ok<User>(UPDATE_USER, {
+      id: made.id,
+      input: { logins: [{ id: first.id, methods: ['PASSWORD'] }] }
+    })
+
+    expect(dropped.logins).toStrictEqual([first])
+    expect(await secretsLeft([second.passwordSecretId as string, added.otpSecretId as string])).toBe(0)
+    expect(await secretsLeft([first.passwordSecretId as string, first.otpSecretId as string])).toBe(2)
+    expect((await stored(idServer)).logins.map((login) => login.id)).toStrictEqual([first.id])
+  })
+
+  it('refuses a way that is not one of the user, and changes nothing', async () => {
+    const idServer = await server('web1')
+    const made = await createUser(idServer, { logins: [{ methods: ['PASSWORD'], password: PASSWORD }] })
+    const other = await createUser(idServer, { username: 'other' })
+    const before = await stored(idServer)
+
+    for (const id of [other.logins[0]?.id, MISSING, 'nope']) {
+      const input = { username: 'renamed', logins: [{ id, methods: ['PUBLICKEY'], password: SECOND_PASSWORD }] }
+
+      expect(await refused(UPDATE_USER, { id: made.id, input })).toStrictEqual(['BAD_USER_INPUT'])
+    }
+
+    expect(await stored(idServer)).toStrictEqual(before)
+    expect((await read(idServer)).sshUsers).toStrictEqual([made, other])
+  })
+
+  it('answers the ways and the keys of a user an update touched', async () => {
+    const made = await createUser(await server('web1'), { keys: [{ kind: 'KEY', label: 'a' }] })
+    const touched = await ok<User>(UPDATE_USER, { id: made.id, input: {} })
+
+    expect(touched.keys).toStrictEqual(made.keys)
+    expect(touched.logins).toStrictEqual(made.logins)
   })
 
   it('refuses an update to a taken name, to a blank one, and of a user that does not exist', async () => {
     const idServer = await server('web1')
     await createUser(idServer)
     const other = await createUser(idServer, { username: 'other' })
+    const before = await stored(idServer)
+    const taken = { username: 'deploy', logins: [{ methods: ['PASSWORD'], password: PASSWORD }] }
 
-    expect(await refused(UPDATE_USER, { id: other.id, input: { username: 'deploy' } })).toStrictEqual(['CONFLICT'])
+    expect(await refused(UPDATE_USER, { id: other.id, input: taken })).toStrictEqual(['CONFLICT'])
+    expect(await stored(idServer)).toStrictEqual(before)
     expect(await refused(UPDATE_USER, { id: other.id, input: { username: null } })).toStrictEqual(['BAD_USER_INPUT'])
     expect(await refused(UPDATE_USER, { id: other.id, input: { logins: null } })).toStrictEqual(['BAD_USER_INPUT'])
     for (const id of [MISSING, 'nope']) {
@@ -500,14 +572,14 @@ describe('the SSH users of a server', () => {
   it('deletes a user with their keys and every secret', async () => {
     const idServer = await server('web1')
     const made = await createUser(idServer, {
-      password: PASSWORD,
+      logins: [{ methods: ['PASSWORD'], password: PASSWORD }],
       keys: [{ kind: 'SECURITY_KEY', label: 'a', privateKey: PRIVATE_KEY, passphrase: PASSPHRASE, pin: PIN }]
     })
     const { secrets } = await stored(idServer)
 
     expect(secrets).toHaveLength(4)
     expect(await ok(DELETE_USER, { id: made.id })).toBe(true)
-    expect(await stored(idServer)).toStrictEqual({ users: [], keys: [], secrets: [] })
+    expect(await stored(idServer)).toStrictEqual({ users: [], logins: [], keys: [], secrets: [] })
     expect(await secretsLeft(secrets)).toBe(0)
     expect(await refused(DELETE_USER, { id: made.id })).toStrictEqual(['NOT_FOUND'])
   })
@@ -746,13 +818,13 @@ describe('the routes through other servers', () => {
   it('goes with its server: endpoint, users, keys and secrets', async () => {
     const bastion = await hop('bastion')
     const target = await hop('target', bastion.idUser)
-    await ok(UPDATE_USER, { id: target.idUser, input: { password: PASSWORD } })
+    await ok(UPDATE_USER, { id: target.idUser, input: { logins: [{ methods: ['PASSWORD'], password: PASSWORD }] } })
     await ok(CREATE_KEY, { idSshUser: target.idUser, input: { kind: 'KEY', label: 'a', privateKey: PRIVATE_KEY } })
     const { secrets } = await stored(target.idServer)
 
     expect(secrets).toHaveLength(2)
     expect(await ok(DELETE_SERVER, { id: target.idServer })).toBe(true)
-    expect(await stored(target.idServer)).toStrictEqual({ users: [], keys: [], secrets: [] })
+    expect(await stored(target.idServer)).toStrictEqual({ users: [], logins: [], keys: [], secrets: [] })
     expect(await secretsLeft(secrets)).toBe(0)
     expect(await db.selectFrom('sshAccess').select('idServer').where('idServer', '=', target.idServer).execute()).toStrictEqual(
       []

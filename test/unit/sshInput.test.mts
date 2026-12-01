@@ -113,35 +113,43 @@ describe('readSshEndpoint', () => {
 })
 
 const user = (input: Record<string, unknown> = {}) =>
-  readSshUserCreate({ idServer: ID, username: 'ada', logins: [['password']], ...input })
+  readSshUserCreate({ idServer: ID, username: 'ada', logins: [{ methods: ['password'] }], ...input })
+
+const NOTHING = { password: undefined, otp: undefined }
 
 describe('readSshUserCreate', () => {
   it('reads the least a user is', () => {
     expect(user()).toStrictEqual({
-      values: { username: 'ada', logins: ['password'] },
-      secrets: { password: undefined, otp: undefined },
+      values: { username: 'ada' },
+      logins: [{ values: { methods: 'password' }, secrets: NOTHING }],
       keys: []
     })
   })
 
-  it('reads every field, the ways to log in as text, and takes a null as none', () => {
+  it('reads every field, each way with the secrets and notes of its own, its methods as text', () => {
     expect(
       user({
         username: ' ada@corp ',
-        logins: [['publickey', 'keyboard-interactive'], ['password']],
-        password: ` ${FAKE} `,
-        otp: FAKE,
-        notes: ' n ',
+        logins: [
+          { methods: ['publickey', 'keyboard-interactive'], otp: FAKE, notes: ' n ' },
+          { methods: ['password'], password: ` ${FAKE} ` }
+        ],
         keys: [{ kind: 'key', label: ' a ' }]
       })
     ).toStrictEqual({
-      values: { username: 'ada@corp', logins: ['publickey,keyboard-interactive', 'password'], notes: 'n' },
-      secrets: { password: ` ${FAKE} `, otp: FAKE },
+      values: { username: 'ada@corp' },
+      logins: [
+        { values: { methods: 'publickey,keyboard-interactive', notes: 'n' }, secrets: { password: undefined, otp: FAKE } },
+        { values: { methods: 'password' }, secrets: { password: ` ${FAKE} `, otp: undefined } }
+      ],
       keys: [{ values: { label: 'a', kind: 'key' }, secrets: { privateKey: undefined, passphrase: undefined, pin: undefined } }]
     })
-    expect(user({ password: null, otp: null, notes: null, keys: null })).toMatchObject({
-      values: { notes: null },
-      secrets: { password: undefined, otp: undefined },
+  })
+
+  it('takes a null as none', () => {
+    expect(user({ logins: [{ methods: ['password'], password: null, otp: null, notes: null }], keys: null })).toStrictEqual({
+      values: { username: 'ada' },
+      logins: [{ values: { methods: 'password', notes: null }, secrets: { password: null, otp: null } }],
       keys: []
     })
   })
@@ -157,10 +165,11 @@ describe('readSshUserCreate', () => {
     ['a blank name', { username: '  ' }],
     ['a name with a space', { username: 'a b' }],
     ['no way to log in', { logins: [] }],
-    ['an unknown order of nothing', { logins: [[]] }],
-    ['five steps', { logins: [['publickey', 'publickey', 'publickey', 'publickey', 'publickey']] }],
-    ['an empty password', { password: '' }],
-    ['an empty one-time secret', { otp: '' }],
+    ['an unknown order of nothing', { logins: [{ methods: [] }] }],
+    ['five steps', { logins: [{ methods: ['publickey', 'publickey', 'publickey', 'publickey', 'publickey'] }] }],
+    ['the same way twice', { logins: [{ methods: ['password'] }, { methods: ['password'], notes: 'other' }] }],
+    ['an empty password', { logins: [{ methods: ['password'], password: '' }] }],
+    ['an empty one-time secret', { logins: [{ methods: ['password'], otp: '' }] }],
     ['a blank key label', { keys: [{ kind: 'key', label: ' ' }] }]
   ])('refuses %s', (_label, input) => {
     expect(codeOf(() => user(input))).toBe('BAD_USER_INPUT')
@@ -169,23 +178,54 @@ describe('readSshUserCreate', () => {
 
 describe('readSshUserUpdate', () => {
   it('writes nothing for an empty patch', () => {
-    expect(readSshUserUpdate({})).toStrictEqual({ values: {}, secrets: { password: undefined, otp: undefined } })
+    expect(readSshUserUpdate({})).toStrictEqual({ values: {}, logins: undefined })
   })
 
-  it('reads what it names, and a null secret as a removal', () => {
-    expect(readSshUserUpdate({ username: 'b', logins: [['publickey']], notes: 'x', password: FAKE, otp: null })).toStrictEqual({
-      values: { username: 'b', logins: ['publickey'], notes: 'x' },
-      secrets: { password: FAKE, otp: null }
+  it('reads what it names: the ways in order, each with the id, in lower case, of the way it rewrites', () => {
+    expect(
+      readSshUserUpdate({
+        username: ' b ',
+        logins: [
+          { methods: ['publickey'] },
+          { id: ID.toUpperCase(), methods: ['password'], password: FAKE, otp: null, notes: 'x' }
+        ]
+      })
+    ).toStrictEqual({
+      values: { username: 'b' },
+      logins: [
+        { id: undefined, values: { methods: 'publickey' }, secrets: NOTHING },
+        { id: ID, values: { methods: 'password', notes: 'x' }, secrets: { password: FAKE, otp: null } }
+      ]
     })
-    expect(readSshUserUpdate({ password: null, otp: FAKE }).secrets).toStrictEqual({ password: null, otp: FAKE })
+    expect(readSshUserUpdate({ logins: [{ id: null, methods: ['password'], password: null, otp: FAKE }] }).logins).toStrictEqual(
+      [{ id: undefined, values: { methods: 'password' }, secrets: { password: null, otp: FAKE } }]
+    )
+  })
+
+  it('takes more than one new way: a way without an id names none', () => {
+    expect(readSshUserUpdate({ logins: [{ methods: ['publickey'] }, { methods: ['password'] }] }).logins).toStrictEqual([
+      { id: undefined, values: { methods: 'publickey' }, secrets: NOTHING },
+      { id: undefined, values: { methods: 'password' }, secrets: NOTHING }
+    ])
   })
 
   it.each<[string, SshUserFieldsInput]>([
     ['a null name', { username: null }],
     ['null ways', { logins: null }],
     ['no way', { logins: [] }],
-    ['an empty password', { password: '' }],
-    ['an empty one-time secret', { otp: '' }]
+    ['the same way twice', { logins: [{ methods: ['password'] }, { id: ID, methods: ['password'] }] }],
+    ['a way id that is no id', { logins: [{ id: 'x', methods: ['password'] }] }],
+    [
+      'one way named twice',
+      {
+        logins: [
+          { id: ID, methods: ['password'] },
+          { id: ID.toUpperCase(), methods: ['publickey'] }
+        ]
+      }
+    ],
+    ['an empty password', { logins: [{ methods: ['password'], password: '' }] }],
+    ['an empty one-time secret', { logins: [{ methods: ['password'], otp: '' }] }]
   ])('refuses %s', (_label, input) => {
     expect(codeOf(() => readSshUserUpdate(input))).toBe('BAD_USER_INPUT')
   })

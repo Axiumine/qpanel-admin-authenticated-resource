@@ -795,6 +795,65 @@ describe('the links', () => {
       ]
     })
   })
+
+  it('lists the subdomains of a database, each once however many of its users it is linked to, by domain and label, with its instance and on its own', async () => {
+    const instanceId = await instance('used')
+    const shop = await createDatabase(instanceId, 'shop')
+    const blog = await createDatabase(instanceId, 'blog')
+    await createDatabase(instanceId, 'unused')
+    const owner = await createUser(shop.id, { username: 'owner' })
+    const reader = await createUser(shop.id, { username: 'reader' })
+    const writer = await createUser(blog.id, { username: 'writer' })
+    // The domains sort in the order they are made, so `www` of the first comes before `api` of the second.
+    const first = await subdomain('www')
+    const second = await subdomain('api')
+    const { idDomain } = await db.selectFrom('subdomain').select('idDomain').where('id', '=', first.id).executeTakeFirstOrThrow()
+    const sibling = await db
+      .insertInto('subdomain')
+      .values({ idDomain, label: 'admin' })
+      .returning('id')
+      .executeTakeFirstOrThrow()
+
+    for (const [s, u] of [
+      [second.id, owner.id],
+      [first.id, owner.id],
+      [first.id, reader.id],
+      [sibling.id, reader.id],
+      [second.id, writer.id]
+    ]) {
+      expect((await gql(service, authorization, LINK, { s, u })).errors).toBeUndefined()
+    }
+
+    const used = [
+      { id: sibling.id, fqdn: first.fqdn.replace('www.', 'admin.') },
+      { id: first.id, fqdn: first.fqdn },
+      { id: second.id, fqdn: second.fqdn }
+    ]
+    const listed = await gql(
+      service,
+      authorization,
+      'query ($id: ID!) { dbInstance(id: $id) { appDatabases { name subdomains { id fqdn } } } }',
+      { id: instanceId }
+    )
+
+    expect(listed.data?.['dbInstance']).toStrictEqual({
+      appDatabases: [
+        { name: 'blog', subdomains: [{ id: second.id, fqdn: second.fqdn }] },
+        { name: 'shop', subdomains: used },
+        { name: 'unused', subdomains: [] }
+      ]
+    })
+
+    // On its own, as a mutation answers it.
+    const renamed = await gql(
+      service,
+      authorization,
+      'mutation ($id: ID!) { updateAppDatabase(id: $id, input: { name: "store" }) { subdomains { id fqdn } } }',
+      { id: shop.id }
+    )
+
+    expect(renamed.data?.['updateAppDatabase']).toStrictEqual({ subdomains: used })
+  })
 })
 
 describe('appDatabaseUser, DbInstance.appDatabases and the connection data', () => {
