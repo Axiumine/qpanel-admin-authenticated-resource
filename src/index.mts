@@ -1,9 +1,11 @@
 // The process entry: wiring only, and exempt from coverage and mutation (coverage-exempt.txt). Everything it calls is tested.
 import * as Sentry from '@sentry/node'
 
+import { describeBootFailure } from './boot.mts'
 import { openDatastores } from './datastores.mts'
 import { loadEnvFiles } from './env.mts'
 import { exitAfterFlush, type ExitDeps, FLUSH_TIMEOUT_MS, startSentry, watchUncaught } from './errors/sentry.mts'
+import { loadFromInfisical } from './infisical.mts'
 import { main } from './main.mts'
 
 const processExit: ExitDeps = { flush: Sentry.flush, exit: (code) => process.exit(code) }
@@ -11,7 +13,14 @@ const processExit: ExitDeps = { flush: Sentry.flush, exit: (code) => process.exi
 // Before anything that can fail: what nothing catches ends the process the same way, with Sentry on or off.
 watchUncaught(process, processExit)
 loadEnvFiles()
-// Right after the env files, where `DSN` may come from, and before anything that can fail on its own.
+// Then Infisical, when its settings are there: it fills what is still unset. A load that fails ends the process here.
+await loadFromInfisical(process.env, fetch, (line) => {
+  console.info(line)
+}).catch((error: unknown) => {
+  console.error(describeBootFailure(error))
+  return exitAfterFlush(1, processExit)
+})
+// Right after both, where `DSN` may come from, and before anything that can fail on its own.
 startSentry(process.env, Sentry)
 
 const running = await main(process.env, openDatastores, console)

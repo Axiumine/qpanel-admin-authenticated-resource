@@ -1,3 +1,4 @@
+import { InfisicalError } from '@thedoctorweb_agency/qpanel-common/config/infisical'
 import { DatabaseConfigError } from '@thedoctorweb_agency/qpanel-common/db/createDatabase'
 import { KeygripError, SessionInputError } from '@thedoctorweb_agency/qpanel-common/session/errors'
 import { describe, expect, it } from 'vitest'
@@ -23,7 +24,8 @@ describe('describeBootFailure', () => {
     ['a ConfigError', new ConfigError('Missing environment variables: DATABASE_URL')],
     ['a SessionInputError', new SessionInputError('REDIS_KEY must be qpanel_<dev|staging|prod>:')],
     ['a KeygripError', new KeygripError('KEYGRIP_RECORD_MISSING')],
-    ['a DatabaseConfigError', new DatabaseConfigError('DATABASE_URL is not a PostgreSQL connection string')]
+    ['a DatabaseConfigError', new DatabaseConfigError('DATABASE_URL is not a PostgreSQL connection string')],
+    ['an InfisicalError', new InfisicalError('Infisical refused the login: HTTP 401')]
   ])('prints the fixed message of %s as it is', (_label, error) => {
     expect(describeBootFailure(error)).toBe(error.message)
   })

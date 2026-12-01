@@ -529,6 +529,7 @@ changed password shows here.
 
 `yarn start` checks, in this order, and stops at the first failure with one fixed line and exit code 1:
 
+0. Infisical, when its settings are there (`### Infisical` under Environment);
 1. the environment (`ConfigError`: variable names, never values);
 2. **the master key ring**, read from `QPANEL_MASTER_KEY_PATH` with qpanel-common's `readMasterKeyRing` (a regular file, not a link, mode 0600).
    Failure: *The master key file cannot be read: check QPANEL_MASTER_KEY_PATH, that the file is a regular file (not a link), and that its mode is 0600.*
@@ -562,6 +563,15 @@ A failure after step 3 closes the datastores first. SIGINT and SIGTERM stop the 
 The service reads its environment from the process (direnv, systemd, CI). `src/index.mts` also loads `.env.shared` and `.env` by walking up from
 the working directory, never overriding a value that is already set, so a plain `yarn start` works in a workspace shell. The names of what it set are
 never printed with a value. Templates: `env.example` here, `env.shared.example` at the workspace root.
+
+### Infisical
+
+With the `INFISICAL_*` settings of the workspace's `env.shared.example`, `src/index.mts` then fills every variable of the
+service that is still unset, `NODE_ENV`, `DATABASE_URL_TEST` and `QODANA_TOKEN` excepted, from the folders `/shared` and
+`/qpanel-admin-authenticated-resource` of the Infisical project (`INFISICAL_SECRET_PATHS` names others). What is already set
+wins, nothing else those folders hold reaches the process, and a load that fails stops the boot with one line
+(`src/infisical.mts`, parent ADR-040). ⚠️ The master key stays a file: Infisical may give its path, never the key. The tests
+never reach an Infisical.
 
 ## Development
 

@@ -1,3 +1,4 @@
+import { InfisicalError } from '@thedoctorweb_agency/qpanel-common/config/infisical'
 import { DatabaseConfigError } from '@thedoctorweb_agency/qpanel-common/db/createDatabase'
 import { KeygripError, SessionInputError } from '@thedoctorweb_agency/qpanel-common/session/errors'
 
@@ -24,7 +25,7 @@ export class BootError extends Error {
 }
 
 /** The classes whose message is fixed and value-free, so it is safe to print as it is. */
-const DESCRIBED_AS_THEY_ARE = [BootError, ConfigError, SessionInputError, KeygripError, DatabaseConfigError]
+const DESCRIBED_AS_THEY_ARE = [BootError, ConfigError, SessionInputError, KeygripError, DatabaseConfigError, InfisicalError]
 
 /**
  * The one line a failed boot prints. The errors this service and qpanel-common raise on purpose have fixed, value-free
