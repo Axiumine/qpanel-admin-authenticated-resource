@@ -568,10 +568,13 @@ never printed with a value. Templates: `env.example` here, `env.shared.example` 
 
 With the `INFISICAL_*` settings of the workspace's `env.shared.example`, `src/index.mts` then fills every variable of the
 service that is still unset, `NODE_ENV`, `DATABASE_URL_TEST` and `QODANA_TOKEN` excepted, from the folders `/shared` and
-`/qpanel-admin-authenticated-resource` of the Infisical project (`INFISICAL_SECRET_PATHS` names others). What is already set
-wins, nothing else those folders hold reaches the process, and a load that fails stops the boot with one line
-(`src/infisical.mts`, parent ADR-040). ⚠️ The master key stays a file: Infisical may give its path, never the key. The tests
-never reach an Infisical.
+`/qpanel-admin-authenticated-resource` of the Infisical project (`INFISICAL_SECRET_PATHS` names others). What is already
+set wins, nothing else those folders hold reaches the process, and a load that fails stops the boot with one line
+(`src/infisical.mts`, parent ADR-040). ⚠️ The master key stays a file: Infisical may give its path, never the key.
+
+The tests and the Qodana gate ask Infisical only for a value that neither the shell nor an env file holds: the test
+settings (`DATABASE_URL_TEST`, `REDIS_*`) and `QODANA_TOKEN`, from the same two folders, which must both exist
+(`.githooks/gate-env.mjs`, parent ADR-041). Only names are printed. CI has no `INFISICAL_*` setting and never asks.
 
 ## Development
 
