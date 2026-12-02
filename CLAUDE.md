@@ -1,118 +1,34 @@
 # qpanel-admin-authenticated-resource
 
-qPanel's domain service (port 4143): every domain query and mutation, `revealSecret`, statistics. Koa 3 + Apollo Server 5, Kysely over PostgreSQL, Redis cluster.
-Not published, not imported by anyone.
+qPanel's domain service (port 4143): every domain query and mutation, `revealSecret`, statistics. Koa 3 + Apollo Server 5, Kysely over PostgreSQL, Redis cluster. Not published, not imported by anyone.
+Reference: the blueprint's `marketplace-dev-admin-authenticated-resource`; when this repo is silent, do what it does.
+Workspace rules (git flow, secrets, gates, CI): `../../CLAUDE.md`, not repeated here.
 
-**Read the parent first**: `../../CLAUDE.md` (workspace rules: stack, git flow, secrets, registry, CI). This file holds only the traps of this repo. The reference
-project is the blueprint's `marketplace-dev-admin-authenticated-resource`; when this file is silent, do what it does.
+## Always
 
-| Need | File |
+- ⚠️ Error codes are a contract with the SPA (`src/errors/codes.mts`): never rename one. Never put `error.message`, a stack, SQL or a value in a response, log or thrown message. (docs/traps.md#errors-and-reporting)
+- ⚠️ Plaintext secrets exist only in `src/modules/secret/`; only `revealSecret` returns one. Sentry gets no error text. (docs/traps.md#secrets)
+- ⚠️ Authenticate before the body is read; every Redis key comes from the keyspace, one command per key (no `DEL a b`, `MULTI`, Lua). (docs/traps.md#auth-redis-and-the-datastore-singletons)
+- ⚠️ SQL values are parameters, a sort is an enum mapped to a column in code, PostgreSQL errors go through `classifyError`. (docs/traps.md#lists-sql-and-postgresql-errors)
+- GraphQL enums are upper case, the database's lower (`ENUM_RESOLVERS`); a new enum value goes into the SDL in the same change. "Today" is `utcDate(ctx.now())`. (docs/traps.md#graphql-enums-and-dates)
+- `.mts` sources run as they are under Node; `src/index.mts` is exempt from coverage, so start the service by hand after changing an import. (docs/traps.md#running-the-sources-and-the-tests)
+- Integration tests: Redis only as `qpanel_dev` under `qpanel_dev:test:<run id>:`, PostgreSQL only as `qpanel_test_app`, never DDL. (same section)
+- `qpanel-common` arrives only by being published; a missing helper is local, marked `// TODO(common):`. (docs/traps.md#qpanel-common)
+
+## Read before you
+
+Anchors are in `docs/traps.md`.
+
+| You are about to | Read |
 |---|---|
-| layout, how to add a domain module, the auth contract, the error codes, env, CI | [`README.md`](./README.md) |
-| why secrets are encrypted in the application | parent `docs/adr/ADR-007-envelope-encryption-in-the-application.md`, `docs/security.md` |
-| tables and Redis keys | parent `docs/data-model.md` |
-
-## Hard rules
-
-⚠️ **The error codes are a contract with the SPA** (`src/errors/codes.mts`, README table). Never rename one; add one in the file and the table together.
-Every error that leaves the service is a code and its fixed message. `AppError` takes a code and nothing else, so no data can ride in a message. Never put
-`error.message`, a stack, a SQL fragment or a value in a response, a log line or a thrown message. `src/errors/report.mts` logs a name and a code, nothing more.
-
-⚠️ **Sentry gets no error text, and a process error is one line.** `logError` is the one report point. `src/errors/sentry.mts` starts Sentry (only with a `DSN`);
-`withholdText` drops exception messages, extra data, breadcrumbs, the request and the user before qpanel-common's scrubber, so a bare stored secret cannot leave,
-and every transaction is dropped. Uncaught errors belong to
-`watchUncaught`, installed first: one line with name and code, events flushed, exit 1. The SDK's rejection mode stays `'none'`, and Apollo keeps
-`stopOnTerminationSignals: false`.
-
-⚠️ **Every request is authenticated before its body is read, and every Redis key comes from the keyspace.** `src/auth/` reads the access hash through
-qpanel-common's `readAccessSession`; a raw `access:<uuid>` key, or a key built by hand, is a bug (semgrep rule `qpanel-no-hand-built-redis-key`). One command,
-one key: no `DEL a b`, no `MULTI`, no Lua (CROSSSLOT on the cluster).
-
-⚠️ **A resolver never touches the `admin` row for authentication.** The session is in Redis (`me` reads the email claim, not the row). The only reads and
-writes of `admin` are the account mutations': the hash, email and `password_changed_at` the current password is checked against (`changePassword`,
-`requestEmailChange`), and the new hash (`changePassword`, only while the row still holds the checked one).
-**Only `test/integration/account.test.mts` and `emailChange.test.mts` touch `admin`**, under the advisory lock `ADMIN_LOCK_KEY` of `test/support/db.mts` (the same key as qpanel-public-authorization's: the table is a singleton every suite
-shares), with the table emptied before and after. `audit_event` cannot be cleaned: a test finds its own rows by a `User-Agent` of its own.
-
-⚠️ **The email-change token is a credential, and mail is optional.** It goes into the link (`src/mail/messages.mts`) and nowhere else: not into the audit row, a
-log, an error, a report or the answer. A mail failure is reported as SocketLabs' result name only (`MailSendError`): `createMailSender` passes no `onError`, because
-the raw rejection can hold recipients and a receipt. The sender is koa-utils' env-free `createSocketLabsSender`, never `SocketLabsLib` (it reads `process.env`). No test
-reaches SocketLabs: `startLiveService` blanks or makes up the mail variables whatever the environment holds, and injects `sendMail`. `requestEmailChange` audits before it
-sends, and answers `MAIL_UNAVAILABLE` only after the password check.
-
-⚠️ **A list takes the same arguments in every module, and a sort is an enum mapped to a column in code** (`src/lists/lists.mts`, README "Registrars and clients"). Search
-text goes through `readSearchPattern` (it escapes `%`, `_` and `\`) and reaches SQL as a parameter, never in a string. Ties are broken by `id`. Never take a column name,
-a direction or a SQL fragment from input.
-
-⚠️ **PostgreSQL errors are read in one place, `classifyError`, by SQLSTATE.** `ON DELETE RESTRICT` raises `23001`, not `23503`; both are `CONFLICT`. A resolver lets the
-statement run and never inspects a driver error. A new constraint a client can break (a unique name, a check) is a validation in the module first, and the SQLSTATE map is the net.
-
-⚠️ **`domainToASCII` is the URL host parser, not a validator.** Handed `a%41.com` it answers `aa.com`, `a\u00adb.com` becomes `ab.com`, and `a/b.com` becomes `a`. `src/input/dns.mts` therefore checks the
-characters first (`TYPED`: letters, digits, marks, `.`, `-`) and the A-label rules after; never call it on text that did not pass. Its result for an unconvertible text is `''`, and a name made of one label is
-refused by the label count, not by an empty-string test (such a test would be an equivalent mutant).
-
-⚠️ **GraphQL enums are upper case, the database's are lower case, and `ENUM_RESOLVERS` (`src/graphql/enums.mts`) is the bridge.** A resolver reads and answers `'one_off'`; GraphQL shows `ONE_OFF`. A value a database enum
-gains is added to the SDL in `base.mts` in the same change (qpanel-common's lists are the source of the mapping, the SDL the source of the schema).
-
-⚠️ **"Today" is `utcDate(ctx.now())`.** A domain's `expiresOn` is text and stays text; the expiry filter and `daysToExpiry` compute from the injected clock, never `current_date` and never `new Date()` without an argument.
-
-⚠️ **An id inside an input or a filter is `readReferenceId` (`BAD_USER_INPUT`); the id an operation is about is `readId` (`NOT_FOUND`).** A reference to a row that does not exist is `BAD_USER_INPUT` too: a foreign key
-violation would classify as `CONFLICT`, which the SPA reads as "still in use".
-
-⚠️ **A tree is read one statement per level, never one per row.** `Domain.subdomains` loads the subdomains of the domain, then the services of **all** of them with one `IN` list (`servicesOfSubdomains`), and attaches them;
-`Subdomain.services` reads its own only when the subdomain carries none. A resolver that queries inside a `.map` over rows is the N+1 this avoids, and `in ()` with no id is not SQL: guard the empty list.
-
-⚠️ **The statistics are raw SQL, aggregated in PostgreSQL** (`src/modules/stats/statements.mts`): `WithSchemaPlugin` does not reach a raw `sql` template, so every table is written `qpanel.<table>`; a count and a sum come back as text and the readers `Number()` them; money is whole cents, a price widened to `bigint` before it is multiplied (a monthly price near 2^31 times 12 does not fit an `integer`), answered as `Float`. The zero entries (every engine, every environment and shared) come from the database's enums (`enum_range`, `statements.mts`), never from a list in Node: a new engine or environment is a migration and the SDL. A `LEFT JOIN` keeps an empty registrar; a figure that counts through the links uses `count(distinct …)`. The age of a password is `secret.value_changed_at` (qpanel-db-setup 0.2.0), never `updated_at`, which a master-key re-wrap bumps on every row: `src/modules/secret/store.mts` writes it on a create and on a change of a value, and nothing else may. Its integration test holds `STATS_LOCK_KEY`, names every row `test-stats-…`, and runs the service with a clock in the year 1000: do not give it another name or date.
-
-⚠️ **A service's price, frequency and terms are written together or not at all** (`readServiceBilling`, ADR-019's `service_billing_all_or_none`). The check lives in the module so that a caller's partial group is
-`BAD_USER_INPUT`; the table's constraint is the backstop and would answer a masked failure.
-
-⚠️ **`BODY_LIMIT` is 256 KB because a registrar's icon travels as base64 in the JSON** (128 KB of file is about 171 KB of text). Lowering it breaks the icon upload; the icon's own
-128 KB cap and its magic-byte check (`src/modules/registrar/icon.mts`) are what bound it. SVG is never accepted.
-
-⚠️ **Plaintext secrets exist only in `src/modules/secret/`**, and only `revealSecret` returns one (semgrep rule `qpanel-decrypt-only-in-secret-module`).
-The master key ring is read once at boot (`QPANEL_MASTER_KEY_PATH`); the service refuses to start without it, with a fixed message that quotes neither the path
-nor the file.
-
-⚠️ **The `.mts` sources run as they are** (Node type stripping): imports end in `.mts`, `erasableSyntaxOnly` bans `enum`, namespaces and parameter properties,
-type-only imports are `import type`. Vitest runs them through Vite, which hides a mistake Node would not, and `src/index.mts` is exempt from coverage: start the
-service once by hand after changing an import.
-
-⚠️ **`graphql` has two copies under test.** `graphql` 16 has no `exports` map: Node loads its CommonJS build (what Apollo and graphql-tools use), Vite loads the ES
-module one. A `GraphQLError` or `graphql()` imported in a test is not `instanceof` Apollo's: use `test/support/graphql.mts`. The service imports `graphql` for types only.
-
-⚠️ **`@axiumine/koa-utils`' Redis client is a singleton** built from `REDIS_*` when the module first loads. `src/datastores.mts` imports it dynamically, after the
-environment is loaded, and a test file boots the real service at most once.
-
-⚠️ **Integration tests**: Redis only as `qpanel_dev` under `qpanel_dev:test:<run id>:` (the helper refuses anything else and deletes exactly the keys it saw: the ACL has
-no `SCAN`); PostgreSQL only as `qpanel_test_app` on `qpanel_test`, never DDL, never a migrator. Stryker runs these suites once per mutant: a unique run id per file,
-explicit cleanup, tolerate leftovers.
-
-⚠️ **Never run `yarn test:mutation` / `stryker` by hand.** `pre-push` and CI are its callers. To reproduce a survivor, apply the mutant to the source by hand and run
-`yarn test`. Never lower a threshold in `vitest.config.mts` or `stryker.config.mjs`, never exclude a file, never write `ignoreStatic`. An equivalent mutant gets
-`// Stryker disable next-line <Mutator>: <why>` with the argument next to it, or better, code restructured so the mutant does not exist.
-
-⚠️ **A mutation score is only as good as the datastores under it** (README, "Mutation gate"). A test that fails because PostgreSQL
-refused a connection or cancelled a statement counts as a kill. `stryker.config.mjs` bounds the workers by the app role's 40
-connections (3 on a workstation, 4 on CI), from 8 per worker: the pool of `DATABASE_POOL_SIZE` 5, the test file's 2 and one lock,
-with the integration files run one at a time. Redo the arithmetic when a pool grows, a test opens one more or files run in
-parallel, and never raise a number because "it still scores 100". `scripts/mutation-infra-check.mjs` fails the gate on such a
-death: never delete a pattern from `scripts/mutation-infra.mjs` to get a push through. The connection that takes an advisory lock
-alone has `statement_timeout = 0`; a hook that takes a lock is given `LOCK_HOOK_MS`.
-
-⚠️ **The Qodana gate needs `QODANA_TOKEN` in this repo's env file** (see `env.example`). Without it `pre-commit` and `pre-push` block; `SKIP_QODANA=1` skips that gate
-only, and says so. Never read or print that file.
-
-⚠️ **A linked worktree needs no env file of its own** (parent ADR-029): when it has no `.env`, the hooks, `qodana.sh` and the tests
-read the one of this repo's main working tree (`.githooks/env-file.sh`, `test/support/borrowedEnv.mts`). Nothing is copied, and a
-file in the worktree wins. Running the service by hand is not covered: it reads only the files at and above the checkout.
-
-⚠️ **`qpanel-common` reaches this repo only by being published.** Never `yarn link`, `file:` or `portal:`. A missing helper is implemented locally and marked
-`// TODO(common):` (today: `src/http/client.mts` and `src/audit/writeAuditEvent.mts`). The email and password rules (`auth/credentials`) and
-`RATE_LIMITS.passwordChange` are qpanel-common's since 0.3.0: change them there, never here.
-
-## Version control
-
-Parent rules apply: never commit on `main`, branch `git switch -c <type>/<slug>`, commit with `<type>(<scope>): <subject>` (AI commits start with 🤖, no `Co-Authored-By`
-trailer), merge `--ff-only`, push `main` over HTTPS with `gh` as the credential helper, delete the branch. Two spaces, no semicolons, single quotes, `printWidth` 129,
-`trailingComma` none; shell scripts and hooks stay tab-indented. Everything is English. Node `^26.13.1`, Yarn 4.18.1.
+| add a module, list, sort or input rule | `README.md` "Adding a domain module", "Sorting"; #lists-sql-and-postgresql-errors, #input-rules |
+| touch errors, logging, Sentry | `README.md` "Errors"; #errors-and-reporting |
+| touch auth, sessions, Redis | `README.md` "The auth contract"; #auth-redis-and-the-datastore-singletons |
+| touch secrets, `revealSecret`, the master key | #secrets; `../../docs/secrets-and-auth-rules.md`, `../../docs/security.md`, ADR-007 (envelope encryption) in `../../docs/adr/` |
+| touch account mutations, mail, the `admin` row | #account-mutations-the-admin-row-and-email-change |
+| touch the domain tree or statistics | #trees-and-statistics |
+| write or run tests | `README.md` "Tests"; #running-the-sources-and-the-tests |
+| face the mutation gate | `README.md` "Mutation gate"; #mutation-gate |
+| change hooks, CI, env files | `../../docs/ci-and-hooks.md`, `../../docs/environments.md` |
+| change or release `qpanel-common` | #qpanel-common, `../../docs/packages-and-releases.md` |
+| look up tables, Redis keys, services | `../../docs/data-model.md`, `../../docs/architecture.md` |
