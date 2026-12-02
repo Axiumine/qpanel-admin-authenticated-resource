@@ -103,7 +103,7 @@ describe('main', () => {
     keyDir = createKeyDir()
     const lines: string[] = []
     const open: OpenDatastores = () =>
-      Promise.reject(Object.assign(new Error('connect ECONNREFUSED 192.168.100.201:6379'), { code: 'ECONNREFUSED' }))
+      Promise.reject(Object.assign(new Error('connect ECONNREFUSED 192.0.2.201:6379'), { code: 'ECONNREFUSED' }))
 
     await expect(
       main(validEnv({ PORT: '0', QPANEL_MASTER_KEY_PATH: keyDir.valid(), ...mailEnv() }), open, logTo(lines))

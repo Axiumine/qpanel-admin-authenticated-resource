@@ -260,7 +260,7 @@ describe('createErrorHandler', () => {
   })
 
   it('masks anything else as a 500 and reports the cause', async () => {
-    const cause = new Error('connect ECONNREFUSED 192.168.100.201:6379')
+    const cause = new Error('connect ECONNREFUSED 192.0.2.201:6379')
     const { ctx, reported, settled } = run(cause)
 
     await settled

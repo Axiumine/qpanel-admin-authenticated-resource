@@ -225,7 +225,7 @@ describe('normalizeHost', () => {
   it.each([
     ['a single label', 'db1', 'db1'],
     ['a single label that ends in digits', 'db12', 'db12'],
-    ['a LAN name', 'postgres.gio.lan', 'postgres.gio.lan'],
+    ['a LAN name', 'postgres.example.internal', 'postgres.example.internal'],
     ['capitals', 'DB1.Example.COM', 'db1.example.com'],
     ['hyphens', 'my-db-1.a-b.example', 'my-db-1.a-b.example'],
     ['a label that is all digits, not the last', '1.example.com', '1.example.com'],

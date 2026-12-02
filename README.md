@@ -319,7 +319,7 @@ answered with `datacenterName` joined in and in the order the admin wrote them (
 - **An instance serves one or more environments** (parent ADR-033). `environments` has at least one of `DEVELOPMENT`, `TESTING`, `STAGING`, `PRODUCTION` and names none twice: an empty list or a repeated name is `BAD_USER_INPUT`
   (`readEnvironments`). Any order is taken; the enum's order is stored and answered. A create requires it; on an update an absent `environments` leaves the list alone, a present one **replaces** it, and `null` is `BAD_USER_INPUT`.
   An instance used by every environment names all four: there is no "no environment".
-- **Nodes** are 1 to 50. `host` is a host name (one or more labels, so `db1` and `postgres.gio.lan` are hosts) or an IP literal, lower-cased, up to 253 characters, with no scheme, port, path, user, bracket or zone id
+- **Nodes** are 1 to 50. `host` is a host name (one or more labels, so `db1` and `postgres.example.internal` are hosts) or an IP literal, lower-cased, up to 253 characters, with no scheme, port, path, user, bracket or zone id
   (`normalizeHost`, `src/input/dns.mts`); `port` 1 to 65535; `nodeRole` free text up to 100. Every `idDatacenter` must name a datacenter (`BAD_USER_INPUT`: it is a reference inside an input). On create **and update** the
   list **replaces** the old one in the same transaction (the old rows are deleted, the new ones inserted, so their ids change); on an update an absent `nodes` leaves the list alone, and an empty or `null` one is `BAD_USER_INPUT`.
   A failure anywhere (a taken name, a datacenter that is not there) rolls the whole update back, nodes included.

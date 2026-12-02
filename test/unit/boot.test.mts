@@ -31,7 +31,7 @@ describe('describeBootFailure', () => {
   })
 
   it('reduces any other error to its name and code, never its message', () => {
-    const error = Object.assign(new Error('connect ECONNREFUSED 192.168.100.201:6379 as qpanel_dev'), { code: 'ECONNREFUSED' })
+    const error = Object.assign(new Error('connect ECONNREFUSED 192.0.2.201:6379 as qpanel_dev'), { code: 'ECONNREFUSED' })
 
     expect(describeBootFailure(error)).toBe('Startup failed (Error ECONNREFUSED)')
   })
