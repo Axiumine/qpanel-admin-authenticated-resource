@@ -11,6 +11,9 @@ import { defineConfig } from 'vitest/config'
 //                `qpanel_dev:test:<run id>:`; in CI throwaway containers). Sessions are written with qpanel-common's own
 //                helpers. Nothing here ever touches the `admin` row.
 //
+// test/property/ belongs to `unit`: fast-check properties of the pure helpers, with random inputs and no datastore. Its files end
+// in `.ts`, not `.mts`, and import `fc from 'fast-check'`: OpenSSF Scorecard's Fuzzing check looks for no other shape.
+//
 // testTimeout / hookTimeout: 30000. Every integration hook opens a cluster connection, which is network I/O.
 //
 // ⚠️ Coverage is gated at 100% on all four metrics. Never lower it: a commit that needs a lower threshold needs a
@@ -45,7 +48,7 @@ export default defineConfig({
       thresholds: { 100: true }
     },
     projects: [
-      { extends: true, test: { name: 'unit', include: ['test/unit/**/*.test.mts'] } },
+      { extends: true, test: { name: 'unit', include: ['test/unit/**/*.test.mts', 'test/property/**/*.property.test.ts'] } },
       // ⚠️ One integration file at a time. Each starts the service (a pool of 5) next to its own pool and, some of them, a lock:
       // with every file at once one run of this suite held 37 of the app role's 40 connections, which fails whatever else runs
       // on `qpanel_test`, and a mutation run counts such a failure as a kill. One at a time it holds 8 at most.

@@ -7,7 +7,9 @@ import { defineConfig } from 'vitest/config'
 // underneath it, and the `thresholds: { 100: true }` gate would fail the dry run the moment a mutant made a line
 // unreachable, turning "this mutant survived" into "the whole run is red", which is not the question being asked.
 //
-// ⚠️ Keep `include`, the timeouts and `setupFiles` identical to vitest.config.mts. The integration tests open their
+// ⚠️ test/property/ is left out on purpose: its inputs are random, and chance must not decide which mutants die.
+//
+// ⚠️ Keep the rest of `include`, the timeouts and `setupFiles` identical to vitest.config.mts. The integration tests open their
 // own cluster connection and a unique key prefix per test file, so a killed mutant leaves only garbage nobody reads
 // (every key written has a TTL, and the Keygrip record a test seeds is deleted by the test that wrote it).
 export default defineConfig({

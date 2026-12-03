@@ -1,5 +1,7 @@
 # qpanel-admin-authenticated-resource
 
+[![OpenSSF Scorecard](https://api.scorecard.dev/projects/github.com/Axiumine/qpanel-admin-authenticated-resource/badge)](https://scorecard.dev/viewer/?uri=github.com/Axiumine/qpanel-admin-authenticated-resource)
+
 qPanel's domain service: **every domain query and mutation** (clients, domains, datacenters, secrets, statistics) behind one
 authenticated GraphQL endpoint, plus a health endpoint. Port **4143**. Koa 3 + Apollo Server 5 over PostgreSQL (Kysely, through
 `@thedoctorweb_agency/qpanel-common`) and the Redis cluster. One tier, one admin, no roles (ADR-004, ADR-008).
@@ -709,3 +711,11 @@ lint, types, `yarn test:cov` (unit and integration) and `yarn test:mutation`. Qo
 - Statistics (Phase 10): `globalStats` runs eight statements, `clientStats` four and `engineStats` three, each aggregating in PostgreSQL; the zero entries (every engine, every environment and shared) come from the database's enums, so only the integration
   test can prove them. Money is a `Float` of whole cents. `startServer` takes a `now` option (the clock, `Date.now` by default) only so that the integration test can pin today. "Older
   than 12 months" is an instant, not a date: the secret changed before the same time of day a year earlier.
+
+## Security
+
+Report a vulnerability in private: see [`SECURITY.md`](./SECURITY.md).
+
+## License
+
+AGPL-3.0-or-later (parent ADR-047): the full text is in [`LICENSE`](./LICENSE).

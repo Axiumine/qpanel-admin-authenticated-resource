@@ -32,7 +32,7 @@ export default [
   // block `test/**/*.mts` matches no entry at all, and eslint answers an unmatched path by checking zero rules
   // and exiting 0: silence that reads as a pass. The root `vitest.*.mts` files are the second half of the same hole.
   {
-    files: ['test/**/*.mts', 'vitest.*.mts'],
+    files: ['test/**/*.mts', 'test/**/*.ts', 'vitest.*.mts'],
     languageOptions: {
       parser: tsParser,
       parserOptions: { ecmaVersion: 'latest', sourceType: 'module' }
