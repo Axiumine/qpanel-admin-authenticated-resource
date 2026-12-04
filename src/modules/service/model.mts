@@ -1,4 +1,4 @@
-import type { ServiceTable } from '@thedoctorweb_agency/qpanel-common/db/schema'
+import type { ServiceTable } from '@axiumine/qpanel-common/db/schema'
 import type { Selectable } from 'kysely'
 
 import type { ServerView } from '../server/model.mts'

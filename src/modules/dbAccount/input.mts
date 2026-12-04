@@ -1,4 +1,4 @@
-import type { DbEngine } from '@thedoctorweb_agency/qpanel-common/db/schema'
+import type { DbEngine } from '@axiumine/qpanel-common/db/schema'
 
 import { AppError } from '../../errors/appError.mts'
 import { ifGiven, orInvalid, readNotes, readOptionalText, readRequiredText } from '../../input/text.mts'

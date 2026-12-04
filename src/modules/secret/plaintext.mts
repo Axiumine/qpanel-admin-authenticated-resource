@@ -1,4 +1,4 @@
-import { MAX_SECRET_PLAINTEXT_BYTES } from '@thedoctorweb_agency/qpanel-common/encryption/secretCipher'
+import { MAX_SECRET_PLAINTEXT_BYTES } from '@axiumine/qpanel-common/encryption/secretCipher'
 
 import { AppError } from '../../errors/appError.mts'
 

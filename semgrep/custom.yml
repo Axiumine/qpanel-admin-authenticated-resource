@@ -45,7 +45,7 @@ rules:
     languages: [javascript, typescript]
     severity: ERROR
     message: >-
-      Do not build a Redis key by hand. Ask the keyspace (`createKeyspace` of @thedoctorweb_agency/qpanel-common/session/keyspace): its keys are digests of prefixed tokens, and a raw `access:<uuid>` key is a bug.
+      Do not build a Redis key by hand. Ask the keyspace (`createKeyspace` of @axiumine/qpanel-common/session/keyspace): its keys are digests of prefixed tokens, and a raw `access:<uuid>` key is a bug.
     metadata:
       category: security
       confidence: MEDIUM

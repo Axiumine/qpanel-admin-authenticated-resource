@@ -1,5 +1,5 @@
-import { ADMIN_ID } from '@thedoctorweb_agency/qpanel-common/db/schema'
-import { createKeyspace, type Keyspace } from '@thedoctorweb_agency/qpanel-common/session/keyspace'
+import { ADMIN_ID } from '@axiumine/qpanel-common/db/schema'
+import { createKeyspace, type Keyspace } from '@axiumine/qpanel-common/session/keyspace'
 
 import type { FakeRedisOptions } from './fakeRedis.mts'
 

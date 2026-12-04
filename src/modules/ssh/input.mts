@@ -9,8 +9,8 @@ import {
   KNOCK_MAX_PORTS,
   type KnockPort,
   type SshAuthMethod
-} from '@thedoctorweb_agency/qpanel-common/catalogues/ssh'
-import type { SshKeyKind } from '@thedoctorweb_agency/qpanel-common/db/schema'
+} from '@axiumine/qpanel-common/catalogues/ssh'
+import type { SshKeyKind } from '@axiumine/qpanel-common/db/schema'
 
 import { AppError } from '../../errors/appError.mts'
 import { readReferenceId } from '../../input/id.mts'

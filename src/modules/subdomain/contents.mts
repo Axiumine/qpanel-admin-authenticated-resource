@@ -1,5 +1,5 @@
-import type { Database, DbEngine } from '@thedoctorweb_agency/qpanel-common/db/schema'
-import type { MasterKeyRing } from '@thedoctorweb_agency/qpanel-common/encryption/masterKeyRing'
+import type { Database, DbEngine } from '@axiumine/qpanel-common/db/schema'
+import type { MasterKeyRing } from '@axiumine/qpanel-common/encryption/masterKeyRing'
 import type { Kysely } from 'kysely'
 
 import { AppError } from '../../errors/appError.mts'

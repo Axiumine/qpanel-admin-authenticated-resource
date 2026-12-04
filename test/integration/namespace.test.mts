@@ -1,4 +1,4 @@
-import { KeygripError } from '@thedoctorweb_agency/qpanel-common/session/errors'
+import { KeygripError } from '@axiumine/qpanel-common/session/errors'
 import { describe, expect, it } from 'vitest'
 
 import { startLiveService } from '../support/service.mts'

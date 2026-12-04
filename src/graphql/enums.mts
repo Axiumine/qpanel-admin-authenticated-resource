@@ -1,12 +1,6 @@
-import { KNOCK_PROTOCOLS, SSH_AUTH_METHODS } from '@thedoctorweb_agency/qpanel-common/catalogues/ssh'
-import {
-  DB_ENGINES,
-  DB_TOPOLOGIES,
-  ENVIRONMENTS,
-  INVOICE_FREQUENCIES,
-  SSH_KEY_KINDS
-} from '@thedoctorweb_agency/qpanel-common/db/schema'
-import { SECRET_PURPOSES } from '@thedoctorweb_agency/qpanel-common/encryption/secretCipher'
+import { KNOCK_PROTOCOLS, SSH_AUTH_METHODS } from '@axiumine/qpanel-common/catalogues/ssh'
+import { DB_ENGINES, DB_TOPOLOGIES, ENVIRONMENTS, INVOICE_FREQUENCIES, SSH_KEY_KINDS } from '@axiumine/qpanel-common/db/schema'
+import { SECRET_PURPOSES } from '@axiumine/qpanel-common/encryption/secretCipher'
 
 /**
  * A GraphQL enum maps its upper-case names to the values the database stores: `{ ONE_OFF: 'one_off' }`. Resolvers answer and

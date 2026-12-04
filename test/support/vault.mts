@@ -1,6 +1,6 @@
 import { randomBytes } from 'node:crypto'
 
-import type { MasterKeyRing } from '@thedoctorweb_agency/qpanel-common/encryption/masterKeyRing'
+import type { MasterKeyRing } from '@axiumine/qpanel-common/encryption/masterKeyRing'
 import { expect } from 'vitest'
 
 import type { TestApp } from './app.mts'

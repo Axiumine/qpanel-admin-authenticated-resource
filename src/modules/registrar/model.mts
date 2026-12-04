@@ -1,4 +1,4 @@
-import type { RegistrarTable } from '@thedoctorweb_agency/qpanel-common/db/schema'
+import type { RegistrarTable } from '@axiumine/qpanel-common/db/schema'
 import type { Selectable } from 'kysely'
 
 import { toDataUrl } from './icon.mts'

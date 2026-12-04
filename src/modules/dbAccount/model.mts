@@ -1,5 +1,5 @@
-import { checkRoles } from '@thedoctorweb_agency/qpanel-common/catalogues/roles'
-import type { DbAccountTable, DbEngine } from '@thedoctorweb_agency/qpanel-common/db/schema'
+import { checkRoles } from '@axiumine/qpanel-common/catalogues/roles'
+import type { DbAccountTable, DbEngine } from '@axiumine/qpanel-common/db/schema'
 import type { Selectable } from 'kysely'
 
 /**

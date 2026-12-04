@@ -1,4 +1,4 @@
-import { RateLimitError } from '@thedoctorweb_agency/qpanel-common/session/errors'
+import { RateLimitError } from '@axiumine/qpanel-common/session/errors'
 
 import { AppError } from './appError.mts'
 import type { ErrorCode } from './codes.mts'

@@ -1,4 +1,4 @@
-import type { ClientNoteTable, ClientTable } from '@thedoctorweb_agency/qpanel-common/db/schema'
+import type { ClientNoteTable, ClientTable } from '@axiumine/qpanel-common/db/schema'
 import type { Selectable } from 'kysely'
 
 /** The client as GraphQL answers it: the row, with its dates as ISO 8601 text. Its notes are a field of their own. */

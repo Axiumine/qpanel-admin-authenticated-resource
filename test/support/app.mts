@@ -1,7 +1,7 @@
 import { createServer, type Server } from 'node:http'
 import type { AddressInfo } from 'node:net'
 
-import type { MasterKeyRing } from '@thedoctorweb_agency/qpanel-common/encryption/masterKeyRing'
+import type { MasterKeyRing } from '@axiumine/qpanel-common/encryption/masterKeyRing'
 
 import { type App, type AppOptions, createApp } from '../../src/app.mts'
 import type { AppDeps } from '../../src/context.mts'

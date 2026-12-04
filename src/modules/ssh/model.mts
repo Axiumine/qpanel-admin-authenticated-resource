@@ -1,16 +1,5 @@
-import {
-  type KnockPort,
-  parseKnockPort,
-  parseSshLogin,
-  type SshAuthMethod
-} from '@thedoctorweb_agency/qpanel-common/catalogues/ssh'
-import type {
-  SshAccessTable,
-  SshKeyKind,
-  SshKeyTable,
-  SshLoginTable,
-  SshUserTable
-} from '@thedoctorweb_agency/qpanel-common/db/schema'
+import { type KnockPort, parseKnockPort, parseSshLogin, type SshAuthMethod } from '@axiumine/qpanel-common/catalogues/ssh'
+import type { SshAccessTable, SshKeyKind, SshKeyTable, SshLoginTable, SshUserTable } from '@axiumine/qpanel-common/db/schema'
 import type { Selectable } from 'kysely'
 
 /** The endpoint as GraphQL answers it; `jumps` is read by its own resolver. */

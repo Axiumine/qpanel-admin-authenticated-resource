@@ -1,4 +1,4 @@
-import type { AuditEventTable } from '@thedoctorweb_agency/qpanel-common/db/schema'
+import type { AuditEventTable } from '@axiumine/qpanel-common/db/schema'
 import type { Selectable } from 'kysely'
 
 /**

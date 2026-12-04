@@ -1,4 +1,4 @@
-import type { DbInstanceNodeTable, DbInstanceTable } from '@thedoctorweb_agency/qpanel-common/db/schema'
+import type { DbInstanceNodeTable, DbInstanceTable } from '@axiumine/qpanel-common/db/schema'
 import type { Selectable } from 'kysely'
 
 /** A server of an instance as GraphQL answers it. `datacenterName` is a join, so a list needs no second query. */

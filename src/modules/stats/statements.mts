@@ -1,5 +1,5 @@
-import type { DbEngine } from '@thedoctorweb_agency/qpanel-common/db/schema'
-import { SECRET_PURPOSES } from '@thedoctorweb_agency/qpanel-common/encryption/secretCipher'
+import type { DbEngine } from '@axiumine/qpanel-common/db/schema'
+import { SECRET_PURPOSES } from '@axiumine/qpanel-common/encryption/secretCipher'
 import { type RawBuilder, sql } from 'kysely'
 
 import type { AppDatabaseCountRow, EngineCountRow, StaleSecretRow } from './grid.mts'

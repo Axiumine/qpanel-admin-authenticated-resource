@@ -1,6 +1,6 @@
-import { ADMIN_ID } from '@thedoctorweb_agency/qpanel-common/db/schema'
-import type { Keyspace } from '@thedoctorweb_agency/qpanel-common/session/keyspace'
-import { readAccessSession, type SessionStore } from '@thedoctorweb_agency/qpanel-common/session/sessionData'
+import { ADMIN_ID } from '@axiumine/qpanel-common/db/schema'
+import type { Keyspace } from '@axiumine/qpanel-common/session/keyspace'
+import { readAccessSession, type SessionStore } from '@axiumine/qpanel-common/session/sessionData'
 
 import type { AuthSession } from '../context.mts'
 import { AppError } from '../errors/appError.mts'

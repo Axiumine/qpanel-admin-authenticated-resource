@@ -1,4 +1,4 @@
-import type { Environment } from '@thedoctorweb_agency/qpanel-common/db/schema'
+import type { Environment } from '@axiumine/qpanel-common/db/schema'
 
 import { AppError } from '../../errors/appError.mts'
 import { normalizeSubdomainLabel } from '../../input/dns.mts'

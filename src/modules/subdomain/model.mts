@@ -1,4 +1,4 @@
-import type { SubdomainTable } from '@thedoctorweb_agency/qpanel-common/db/schema'
+import type { SubdomainTable } from '@axiumine/qpanel-common/db/schema'
 import type { Selectable } from 'kysely'
 
 import { toFqdn, toUnicodeName } from '../../input/dns.mts'

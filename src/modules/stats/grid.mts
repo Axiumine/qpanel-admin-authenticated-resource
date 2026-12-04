@@ -1,5 +1,5 @@
-import type { DbEngine, Environment } from '@thedoctorweb_agency/qpanel-common/db/schema'
-import type { SecretPurpose } from '@thedoctorweb_agency/qpanel-common/encryption/secretCipher'
+import type { DbEngine, Environment } from '@axiumine/qpanel-common/db/schema'
+import type { SecretPurpose } from '@axiumine/qpanel-common/encryption/secretCipher'
 
 /**
  * The rows of the grids of the statistics (a figure per engine, per engine and environment, per secret purpose), as PostgreSQL

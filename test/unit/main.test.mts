@@ -1,4 +1,4 @@
-import { createKeyspace } from '@thedoctorweb_agency/qpanel-common/session/keyspace'
+import { createKeyspace } from '@axiumine/qpanel-common/session/keyspace'
 import { afterEach, describe, expect, it } from 'vitest'
 
 import { BOOT_MESSAGES } from '../../src/boot.mts'

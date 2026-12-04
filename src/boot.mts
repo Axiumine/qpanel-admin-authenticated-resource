@@ -1,6 +1,6 @@
-import { InfisicalError } from '@thedoctorweb_agency/qpanel-common/config/infisical'
-import { DatabaseConfigError } from '@thedoctorweb_agency/qpanel-common/db/createDatabase'
-import { KeygripError, SessionInputError } from '@thedoctorweb_agency/qpanel-common/session/errors'
+import { InfisicalError } from '@axiumine/qpanel-common/config/infisical'
+import { DatabaseConfigError } from '@axiumine/qpanel-common/db/createDatabase'
+import { KeygripError, SessionInputError } from '@axiumine/qpanel-common/session/errors'
 
 import { ConfigError } from './config.mts'
 import { summarizeError } from './errors/report.mts'

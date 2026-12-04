@@ -1,4 +1,4 @@
-import { RATE_LIMITS } from '@thedoctorweb_agency/qpanel-common/session/rateLimit'
+import { RATE_LIMITS } from '@axiumine/qpanel-common/session/rateLimit'
 import { afterEach, beforeAll, describe, expect, it } from 'vitest'
 
 import { ERROR_DEFINITIONS } from '../../src/errors/codes.mts'

@@ -1,7 +1,7 @@
-import { checkPassword } from '@thedoctorweb_agency/qpanel-common/auth/credentials'
-import { ADMIN_ID } from '@thedoctorweb_agency/qpanel-common/db/schema'
-import { assertUnderRateLimit, RATE_LIMITS } from '@thedoctorweb_agency/qpanel-common/session/rateLimit'
-import { revokeAllSessions, revokeOtherSessions } from '@thedoctorweb_agency/qpanel-common/session/revoke'
+import { checkPassword } from '@axiumine/qpanel-common/auth/credentials'
+import { ADMIN_ID } from '@axiumine/qpanel-common/db/schema'
+import { assertUnderRateLimit, RATE_LIMITS } from '@axiumine/qpanel-common/session/rateLimit'
+import { revokeAllSessions, revokeOtherSessions } from '@axiumine/qpanel-common/session/revoke'
 import { sql } from 'kysely'
 
 import { writeAuditEvent } from '../../audit/writeAuditEvent.mts'

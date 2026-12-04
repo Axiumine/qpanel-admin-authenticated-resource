@@ -1,6 +1,6 @@
-import type { Database } from '@thedoctorweb_agency/qpanel-common/db/schema'
-import type { MasterKeyRing } from '@thedoctorweb_agency/qpanel-common/encryption/masterKeyRing'
-import { encryptSecret, type SecretPurpose } from '@thedoctorweb_agency/qpanel-common/encryption/secretCipher'
+import type { Database } from '@axiumine/qpanel-common/db/schema'
+import type { MasterKeyRing } from '@axiumine/qpanel-common/encryption/masterKeyRing'
+import { encryptSecret, type SecretPurpose } from '@axiumine/qpanel-common/encryption/secretCipher'
 import { type Kysely, sql } from 'kysely'
 
 /**

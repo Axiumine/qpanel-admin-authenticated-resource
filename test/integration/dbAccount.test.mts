@@ -1,6 +1,6 @@
 import { setTimeout as sleep } from 'node:timers/promises'
 
-import { ADMIN_ID, type Database } from '@thedoctorweb_agency/qpanel-common/db/schema'
+import { ADMIN_ID, type Database } from '@axiumine/qpanel-common/db/schema'
 import type { Kysely } from 'kysely'
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest'
 

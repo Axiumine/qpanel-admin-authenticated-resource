@@ -1,4 +1,4 @@
-import { RateLimitError } from '@thedoctorweb_agency/qpanel-common/session/errors'
+import { RateLimitError } from '@axiumine/qpanel-common/session/errors'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
 import { AppError } from '../../src/errors/appError.mts'

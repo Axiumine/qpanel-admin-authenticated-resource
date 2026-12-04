@@ -1,4 +1,4 @@
-import type { Database } from '@thedoctorweb_agency/qpanel-common/db/schema'
+import type { Database } from '@axiumine/qpanel-common/db/schema'
 import { describe, expect, it } from 'vitest'
 
 import {

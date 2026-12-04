@@ -1,4 +1,4 @@
-import type { DbEngine, DbTopology } from '@thedoctorweb_agency/qpanel-common/db/schema'
+import type { DbEngine, DbTopology } from '@axiumine/qpanel-common/db/schema'
 import { describe, expect, it } from 'vitest'
 
 import { APP_DATABASE_NAME_MAX, readAppDatabaseName } from '../../src/modules/appDatabase/input.mts'

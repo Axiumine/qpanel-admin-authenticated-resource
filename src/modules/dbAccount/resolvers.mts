@@ -1,5 +1,5 @@
-import type { DbEngine } from '@thedoctorweb_agency/qpanel-common/db/schema'
-import type { SecretPurpose } from '@thedoctorweb_agency/qpanel-common/encryption/secretCipher'
+import type { DbEngine } from '@axiumine/qpanel-common/db/schema'
+import type { SecretPurpose } from '@axiumine/qpanel-common/encryption/secretCipher'
 import { sql } from 'kysely'
 
 import type { RequestContext } from '../../context.mts'

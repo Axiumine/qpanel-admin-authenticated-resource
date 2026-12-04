@@ -1,5 +1,5 @@
-import { normalizeEmail } from '@thedoctorweb_agency/qpanel-common/auth/credentials'
-import { assertRedisPrefix } from '@thedoctorweb_agency/qpanel-common/session/keyspace'
+import { normalizeEmail } from '@axiumine/qpanel-common/auth/credentials'
+import { assertRedisPrefix } from '@axiumine/qpanel-common/session/keyspace'
 
 /** The port of this service (ADR-004). */
 export const DEFAULT_PORT = 4143

@@ -1,5 +1,5 @@
-import type { Database, DbEngine, Environment, InvoiceFrequency } from '@thedoctorweb_agency/qpanel-common/db/schema'
-import type { SecretPurpose } from '@thedoctorweb_agency/qpanel-common/encryption/secretCipher'
+import type { Database, DbEngine, Environment, InvoiceFrequency } from '@axiumine/qpanel-common/db/schema'
+import type { SecretPurpose } from '@axiumine/qpanel-common/encryption/secretCipher'
 import { type Kysely, sql } from 'kysely'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 

@@ -1,4 +1,4 @@
-import type { Database, DbEngine, Environment } from '@thedoctorweb_agency/qpanel-common/db/schema'
+import type { Database, DbEngine, Environment } from '@axiumine/qpanel-common/db/schema'
 import { type ExpressionBuilder, type Kysely, sql } from 'kysely'
 
 import type { RequestContext } from '../../context.mts'

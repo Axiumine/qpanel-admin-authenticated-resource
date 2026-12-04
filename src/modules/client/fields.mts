@@ -1,4 +1,4 @@
-import { EMAIL_MAX_LENGTH, normalizeEmail } from '@thedoctorweb_agency/qpanel-common/auth/credentials'
+import { EMAIL_MAX_LENGTH, normalizeEmail } from '@axiumine/qpanel-common/auth/credentials'
 
 import { normalizeIban } from '../../input/iban.mts'
 import { orInvalid, readOptionalText } from '../../input/text.mts'

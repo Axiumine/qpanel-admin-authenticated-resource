@@ -1,5 +1,5 @@
-import { createDatabase, type DatabaseOptions } from '@thedoctorweb_agency/qpanel-common/db/createDatabase'
-import type { Database } from '@thedoctorweb_agency/qpanel-common/db/schema'
+import { createDatabase, type DatabaseOptions } from '@axiumine/qpanel-common/db/createDatabase'
+import type { Database } from '@axiumine/qpanel-common/db/schema'
 import type { Kysely } from 'kysely'
 
 import type { Config } from './config.mts'

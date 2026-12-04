@@ -1,8 +1,8 @@
-import type { Database } from '@thedoctorweb_agency/qpanel-common/db/schema'
-import type { MasterKeyRing } from '@thedoctorweb_agency/qpanel-common/encryption/masterKeyRing'
-import type { Keyspace } from '@thedoctorweb_agency/qpanel-common/session/keyspace'
-import type { OneShotStore } from '@thedoctorweb_agency/qpanel-common/session/oneShotTokens'
-import type { SessionStore } from '@thedoctorweb_agency/qpanel-common/session/sessionData'
+import type { Database } from '@axiumine/qpanel-common/db/schema'
+import type { MasterKeyRing } from '@axiumine/qpanel-common/encryption/masterKeyRing'
+import type { Keyspace } from '@axiumine/qpanel-common/session/keyspace'
+import type { OneShotStore } from '@axiumine/qpanel-common/session/oneShotTokens'
+import type { SessionStore } from '@axiumine/qpanel-common/session/sessionData'
 import type { Kysely } from 'kysely'
 
 import type { ErrorReporter } from './errors/report.mts'

@@ -1,9 +1,9 @@
 import { randomBytes } from 'node:crypto'
 
-import { ADMIN_ID } from '@thedoctorweb_agency/qpanel-common/db/schema'
-import { seedKeygrip } from '@thedoctorweb_agency/qpanel-common/session/keygrip'
-import { createKeyspace, type Keyspace } from '@thedoctorweb_agency/qpanel-common/session/keyspace'
-import { createSession } from '@thedoctorweb_agency/qpanel-common/session/lifecycle'
+import { ADMIN_ID } from '@axiumine/qpanel-common/db/schema'
+import { seedKeygrip } from '@axiumine/qpanel-common/session/keygrip'
+import { createKeyspace, type Keyspace } from '@axiumine/qpanel-common/session/keyspace'
+import { createSession } from '@axiumine/qpanel-common/session/lifecycle'
 
 import { readConfig } from '../../src/config.mts'
 import { openDatastores } from '../../src/datastores.mts'

@@ -1,5 +1,5 @@
-import { createDatabaseFromDialect } from '@thedoctorweb_agency/qpanel-common/db/createDatabase'
-import type { Database } from '@thedoctorweb_agency/qpanel-common/db/schema'
+import { createDatabaseFromDialect } from '@axiumine/qpanel-common/db/createDatabase'
+import type { Database } from '@axiumine/qpanel-common/db/schema'
 import {
   type CompiledQuery,
   type DatabaseConnection,

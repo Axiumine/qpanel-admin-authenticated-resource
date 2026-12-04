@@ -1,5 +1,5 @@
-import { decryptSecret } from '@thedoctorweb_agency/qpanel-common/encryption/secretCipher'
-import { assertUnderRateLimit, RATE_LIMITS } from '@thedoctorweb_agency/qpanel-common/session/rateLimit'
+import { decryptSecret } from '@axiumine/qpanel-common/encryption/secretCipher'
+import { assertUnderRateLimit, RATE_LIMITS } from '@axiumine/qpanel-common/session/rateLimit'
 
 import { writeAuditEvent } from '../../audit/writeAuditEvent.mts'
 import type { RequestContext } from '../../context.mts'

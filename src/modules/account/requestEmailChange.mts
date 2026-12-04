@@ -1,7 +1,7 @@
-import { normalizeEmail } from '@thedoctorweb_agency/qpanel-common/auth/credentials'
-import { ADMIN_ID } from '@thedoctorweb_agency/qpanel-common/db/schema'
-import { deleteEmailChangeToken, issueEmailChangeToken } from '@thedoctorweb_agency/qpanel-common/session/oneShotTokens'
-import { assertUnderRateLimit, RATE_LIMITS } from '@thedoctorweb_agency/qpanel-common/session/rateLimit'
+import { normalizeEmail } from '@axiumine/qpanel-common/auth/credentials'
+import { ADMIN_ID } from '@axiumine/qpanel-common/db/schema'
+import { deleteEmailChangeToken, issueEmailChangeToken } from '@axiumine/qpanel-common/session/oneShotTokens'
+import { assertUnderRateLimit, RATE_LIMITS } from '@axiumine/qpanel-common/session/rateLimit'
 
 import { writeAuditEvent } from '../../audit/writeAuditEvent.mts'
 import type { RequestContext } from '../../context.mts'

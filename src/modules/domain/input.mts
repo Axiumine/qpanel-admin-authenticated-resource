@@ -1,4 +1,4 @@
-import type { InvoiceFrequency } from '@thedoctorweb_agency/qpanel-common/db/schema'
+import type { InvoiceFrequency } from '@axiumine/qpanel-common/db/schema'
 
 import { readPaymentTermsDays, readPriceCents } from '../../input/billing.mts'
 import { readCalendarDate } from '../../input/date.mts'

@@ -1,11 +1,7 @@
 // The secrets this service takes from the owner's Infisical (parent ADR-040). The client is qpanel-common's. The master key
 // of the vault is not one of them: it stays a file (`QPANEL_MASTER_KEY_PATH`, parent ADR-007), and only its path may come
 // from there.
-import {
-  describeInfisicalLoad,
-  type InfisicalFetch,
-  loadInfisicalSecrets
-} from '@thedoctorweb_agency/qpanel-common/config/infisical'
+import { describeInfisicalLoad, type InfisicalFetch, loadInfisicalSecrets } from '@axiumine/qpanel-common/config/infisical'
 
 import { REQUIRED_ENV } from './config.mts'
 

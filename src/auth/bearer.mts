@@ -1,4 +1,4 @@
-import { ACCESS_TOKEN_PREFIX } from '@thedoctorweb_agency/qpanel-common/session/lifecycle'
+import { ACCESS_TOKEN_PREFIX } from '@axiumine/qpanel-common/session/lifecycle'
 
 /** `Bearer ` then `access:` then a lowercase UUID, and nothing more. The login service mints exactly this shape. */
 const BEARER = new RegExp(`^Bearer (${ACCESS_TOKEN_PREFIX}[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})$`)

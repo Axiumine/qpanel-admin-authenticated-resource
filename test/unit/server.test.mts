@@ -2,8 +2,8 @@ import { createServer } from 'node:http'
 import type { AddressInfo } from 'node:net'
 
 import { ApolloServer } from '@apollo/server'
-import { KeygripError } from '@thedoctorweb_agency/qpanel-common/session/errors'
-import { createKeyspace } from '@thedoctorweb_agency/qpanel-common/session/keyspace'
+import { KeygripError } from '@axiumine/qpanel-common/session/errors'
+import { createKeyspace } from '@axiumine/qpanel-common/session/keyspace'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { BOOT_MESSAGES, BootError } from '../../src/boot.mts'

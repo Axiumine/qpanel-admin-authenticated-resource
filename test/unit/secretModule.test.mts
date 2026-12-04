@@ -1,9 +1,9 @@
 import { randomBytes } from 'node:crypto'
 
-import type { Database } from '@thedoctorweb_agency/qpanel-common/db/schema'
-import type { MasterKeyRing } from '@thedoctorweb_agency/qpanel-common/encryption/masterKeyRing'
-import { encryptSecret, type SecretPurpose } from '@thedoctorweb_agency/qpanel-common/encryption/secretCipher'
-import { RATE_LIMITS } from '@thedoctorweb_agency/qpanel-common/session/rateLimit'
+import type { Database } from '@axiumine/qpanel-common/db/schema'
+import type { MasterKeyRing } from '@axiumine/qpanel-common/encryption/masterKeyRing'
+import { encryptSecret, type SecretPurpose } from '@axiumine/qpanel-common/encryption/secretCipher'
+import { RATE_LIMITS } from '@axiumine/qpanel-common/session/rateLimit'
 import type { Kysely } from 'kysely'
 import { afterEach, describe, expect, it } from 'vitest'
 

@@ -1,4 +1,4 @@
-import { type DbEngine, type DbTopology, type Environment, ENVIRONMENTS } from '@thedoctorweb_agency/qpanel-common/db/schema'
+import { type DbEngine, type DbTopology, type Environment, ENVIRONMENTS } from '@axiumine/qpanel-common/db/schema'
 
 import { AppError } from '../../errors/appError.mts'
 import { normalizeHost } from '../../input/dns.mts'

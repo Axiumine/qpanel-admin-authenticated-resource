@@ -1,4 +1,4 @@
-import type { DomainTable } from '@thedoctorweb_agency/qpanel-common/db/schema'
+import type { DomainTable } from '@axiumine/qpanel-common/db/schema'
 import type { Selectable } from 'kysely'
 
 import { daysUntil } from '../../input/date.mts'

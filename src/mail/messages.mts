@@ -1,4 +1,4 @@
-import { EMAIL_CHANGE_TTL_SECONDS } from '@thedoctorweb_agency/qpanel-common/session/oneShotTokens'
+import { EMAIL_CHANGE_TTL_SECONDS } from '@axiumine/qpanel-common/session/oneShotTokens'
 
 /** What a mail says: a subject and a plain-text body. HTML is not worth its escaping for two short mails. */
 export interface MailContent {

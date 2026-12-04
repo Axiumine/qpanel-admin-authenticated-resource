@@ -1,4 +1,4 @@
-import { ADMIN_ID } from '@thedoctorweb_agency/qpanel-common/db/schema'
+import { ADMIN_ID } from '@axiumine/qpanel-common/db/schema'
 import { describe, expect, it } from 'vitest'
 
 import type { RequestContext } from '../../src/context.mts'

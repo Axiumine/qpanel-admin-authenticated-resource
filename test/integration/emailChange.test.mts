@@ -1,5 +1,5 @@
-import type { Database } from '@thedoctorweb_agency/qpanel-common/db/schema'
-import { EMAIL_CHANGE_TTL_SECONDS, readEmailChangeToken } from '@thedoctorweb_agency/qpanel-common/session/oneShotTokens'
+import type { Database } from '@axiumine/qpanel-common/db/schema'
+import { EMAIL_CHANGE_TTL_SECONDS, readEmailChangeToken } from '@axiumine/qpanel-common/session/oneShotTokens'
 import type { Kysely } from 'kysely'
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest'
 

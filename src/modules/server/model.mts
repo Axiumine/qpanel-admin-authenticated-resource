@@ -1,4 +1,4 @@
-import type { ServerTable } from '@thedoctorweb_agency/qpanel-common/db/schema'
+import type { ServerTable } from '@axiumine/qpanel-common/db/schema'
 import type { Selectable } from 'kysely'
 
 /** The server as GraphQL answers it, with the name of its datacenter joined in. */

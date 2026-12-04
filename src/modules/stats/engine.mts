@@ -1,4 +1,4 @@
-import type { Database, DbEngine } from '@thedoctorweb_agency/qpanel-common/db/schema'
+import type { Database, DbEngine } from '@axiumine/qpanel-common/db/schema'
 import type { Kysely } from 'kysely'
 
 import { appDatabaseCounts, type AppDatabaseCountView } from './grid.mts'

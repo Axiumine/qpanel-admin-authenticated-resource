@@ -1,4 +1,4 @@
-import type { DatacenterTable } from '@thedoctorweb_agency/qpanel-common/db/schema'
+import type { DatacenterTable } from '@axiumine/qpanel-common/db/schema'
 import type { Selectable } from 'kysely'
 
 /** The datacenter as GraphQL answers it. */

@@ -3,7 +3,7 @@ import { chmodSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
-import { serializeMasterKeyRing } from '@thedoctorweb_agency/qpanel-common/encryption/masterKeyRing'
+import { serializeMasterKeyRing } from '@axiumine/qpanel-common/encryption/masterKeyRing'
 
 /** A directory of throwaway master key files. Every key in it is made up by `randomBytes`; the real key is never read. */
 export interface KeyDir {

@@ -1,6 +1,6 @@
-import type { Database, DbEngine, Environment, InvoiceFrequency } from '@thedoctorweb_agency/qpanel-common/db/schema'
-import { DB_ENGINES, ENVIRONMENTS } from '@thedoctorweb_agency/qpanel-common/db/schema'
-import { SECRET_PURPOSES } from '@thedoctorweb_agency/qpanel-common/encryption/secretCipher'
+import type { Database, DbEngine, Environment, InvoiceFrequency } from '@axiumine/qpanel-common/db/schema'
+import { DB_ENGINES, ENVIRONMENTS } from '@axiumine/qpanel-common/db/schema'
+import { SECRET_PURPOSES } from '@axiumine/qpanel-common/encryption/secretCipher'
 import type { Kysely } from 'kysely'
 
 /**

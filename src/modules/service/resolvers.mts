@@ -1,4 +1,4 @@
-import type { Database, ServiceTable } from '@thedoctorweb_agency/qpanel-common/db/schema'
+import type { Database, ServiceTable } from '@axiumine/qpanel-common/db/schema'
 import { type Kysely, type Selectable, sql } from 'kysely'
 
 import type { RequestContext } from '../../context.mts'
