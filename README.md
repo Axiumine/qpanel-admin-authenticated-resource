@@ -568,7 +568,7 @@ A failure after step 3 closes the datastores first. SIGINT and SIGTERM stop the 
 | `SOCKETLABS_SERVER_ID` `SOCKETLABS_SERVER_APIKEY` `EMAIL_FROM` | no | mail for the email change; all three or none (`### Mail`). `APP_DOMAIN` (base URL of the SPA) and `PLATFORM_NAME` go with them |
 | `DSN` | no | the Sentry DSN (`### Error reporting`); empty or absent, Sentry is not started |
 | `DATABASE_URL_TEST` | tests | `qpanel_test_app` on `qpanel_test`; the test helper refuses any other role or database |
-| `QODANA_TOKEN` | hooks | this repository's Qodana project token (`env.example`) |
+| `QODANA_TOKEN` | hooks | this repository's Qodana project token, in Infisical only (parent ADR-055) |
 
 The service reads its environment from the process (direnv, systemd, CI). `src/index.mts` also loads `.env.shared` and `.env` by walking up from
 the working directory, never overriding a value that is already set, so a plain `yarn start` works in a workspace shell. The names of what it set are
@@ -582,9 +582,10 @@ service that is still unset, `NODE_ENV`, `DATABASE_URL_TEST` and `QODANA_TOKEN` 
 set wins, nothing else those folders hold reaches the process, and a load that fails stops the boot with one line
 (`src/infisical.mts`, parent ADR-040). ⚠️ The master key stays a file: Infisical may give its path, never the key.
 
-The tests and the Qodana gate ask Infisical only for a value that neither the shell nor an env file holds: the test
-settings (`DATABASE_URL_TEST`, `REDIS_*`) and `QODANA_TOKEN`, from the same two folders, which must both exist
-(`.githooks/gate-env.mjs`, parent ADR-041). Only names are printed. CI has no `INFISICAL_*` setting and never asks.
+The tests ask Infisical only for a value that neither the shell nor an env file holds (the test settings,
+`DATABASE_URL_TEST`, `REDIS_*`); the Qodana gate takes `QODANA_TOKEN` from Infisical alone, whatever the shell or an env file
+holds. Both read the same two folders, which must both exist, with the official SDK, `@infisical/sdk`
+(`.githooks/gate-env.mjs`, parent ADR-055). Only names are printed. CI has no `INFISICAL_*` setting and never asks.
 
 ## Development
 
