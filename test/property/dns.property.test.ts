@@ -55,9 +55,9 @@ const asciiName = fc
   .map(([labels, last]) => [...labels, last].join('.'))
 
 /**
- * A name typed in its own script: letters, digits and marks of any block. Two groups are left out of the round trip, the vulgar
- * fractions and `Ŀ`: the conversion writes them with a character (`⁄`, `·`) that cannot be typed back. At most one hyphen, so no
- * `xn--` label is typed.
+ * A name typed in its own script: letters, digits and marks of any block, the vulgar fractions and `Ŀ` among them, which the
+ * conversion writes with a character (`⁄`, `·`) that cannot be typed back: `normalizeDomainName` refuses them, and the round trip below
+ * holds for every name it does accept. At most one hyphen, so no `xn--` label is typed.
  */
 const typedCharacter = fc
   .oneof(
@@ -67,9 +67,7 @@ const typedCharacter = fc
     { weight: 1, arbitrary: fc.integer({ min: 0x3400, max: 0x3ffff }) }
   )
   .map((codePoint) => String.fromCodePoint(codePoint))
-  .filter(
-    (character) => /^[\p{L}\p{N}\p{M}]$/u.test(character) && !/[\u00BC-\u00BE\u013F\u0140\u2150-\u215F\u2189]/u.test(character)
-  )
+  .filter((character) => /^[\p{L}\p{N}\p{M}]$/u.test(character))
 
 const typedLabel = fc
   .array(fc.oneof(typedCharacter, fc.constantFrom(...'abcxyz019')), { minLength: 1, maxLength: 6 })
@@ -150,6 +148,20 @@ describe('normalizeDomainName', () => {
     )
   })
 
+  it('refuses every name with a vulgar fraction or a Catalan l with a middle dot, wherever it stands', () => {
+    const untypeable = fc.constantFrom('\u00BC', '\u00BD', '\u00BE', '\u013F', '\u0140', '\u2150', '\u2153', '\u215F', '\u2189')
+
+    fc.assert(
+      fc.property(typedName, untypeable, fc.nat(), (raw, character, seed) => {
+        const at = seed % (raw.length + 1)
+        const name = `${raw.slice(0, at)}${character}${raw.slice(at)}`
+
+        expect(normalizeDomainName(name)).toBeNull()
+        expect(normalizeSubdomainLabel(name.replaceAll('.', '-'), 'example.com')).toBeNull()
+      })
+    )
+  })
+
   it('stores the composed and the decomposed spelling of a name as one', () => {
     const word = fc
       .array(fc.constantFrom(...'abcdeéèêüöñåçø', '\u0301', '\u0308'), { minLength: 1, maxLength: 8 })
@@ -183,6 +195,16 @@ describe('normalizeSubdomainLabel', () => {
 })
 
 describe('normalizeHost', () => {
+  // Found by this file: the Kelvin sign lower-cases to a plain `k`, so `K` was stored as a host that nobody typed.
+  it('never stores a host that was typed with a non-ASCII character: it is stored as typed, or it is refused', () => {
+    fc.assert(
+      fc.property(fc.oneof(anyText, typedName), (raw) => {
+        if (/[^\u0000-\u007f]/u.test(raw)) expect(normalizeHost(raw)).toBeNull()
+      }),
+      { numRuns: 500 }
+    )
+  })
+
   it('answers null or a lower-case ASCII host with no scheme, path or user, which it stores again unchanged', () => {
     fc.assert(
       fc.property(fc.oneof(anyText, asciiName, label, typedName), (raw) => {

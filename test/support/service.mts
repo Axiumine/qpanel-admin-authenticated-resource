@@ -2,7 +2,7 @@ import { randomBytes } from 'node:crypto'
 
 import { ADMIN_ID } from '@axiumine/qpanel-common/db/schema'
 import { seedKeygrip } from '@axiumine/qpanel-common/session/keygrip'
-import { createKeyspace, type Keyspace } from '@axiumine/qpanel-common/session/keyspace'
+import { createKeyspace, type SigningKeyspace } from '@axiumine/qpanel-common/session/keyspace'
 import { createSession } from '@axiumine/qpanel-common/session/lifecycle'
 
 import { readConfig } from '../../src/config.mts'
@@ -15,16 +15,18 @@ import { testDatabaseUrl } from './db.mts'
 import { loadTestEnv } from './env.mts'
 import { createKeyDir, type KeyDir } from './masterKey.mts'
 import { openRedisTestRun, type RedisTestRun } from './redis.mts'
+import { TEST_SIGNER, TEST_VERIFY_KEY } from './sessionKeys.mts'
 
 export interface LiveService {
   readonly run: RedisTestRun
-  readonly keys: Keyspace
+  /** The keys of this run's prefix, with the key that **writes** sessions: the tests are the login service, the service under test only reads. */
+  readonly keys: SigningKeyspace
   readonly server: RunningServer
   readonly url: string
   /** Every masked error the service reported, in order. */
   readonly reported: unknown[]
   /** A session as the login service writes it, under this run's prefix. Returns the `Authorization` header value. */
-  login(adminId?: string): Promise<{ authorization: string; accessKey: string }>
+  login(adminId?: string): Promise<{ authorization: string; accessKey: string; familyId: string }>
   stop(): Promise<void>
 }
 
@@ -34,7 +36,9 @@ export interface LiveService {
  *
  * - The Keygrip record is seeded under the prefix with a throwaway key encryption key, because `startServer` refuses a
  *   namespace nobody seeded. The record is deleted with the run.
- * - Sessions are written with qpanel-common's own `createSession`, never by hand.
+ * - Sessions are written with qpanel-common's own `createSession`, never by hand, sealed with the tests' signing key (ADR-053). The
+ *   service is given `SESSION_VERIFY_KEY`, the public half, and holds no key that signs: it cannot write a session, which is what its
+ *   own tests rely on. A login also stamps the password check (`pwcheck`), so a reveal in the first ten minutes asks for nothing.
  * - The master key file is a throwaway under the OS temp directory.
  * - **No test reaches SocketLabs.** The mail variables are overwritten whatever the environment holds: made-up ones with a `sendMail`
  *   the test hands in, empty ones (mail not set up) without it.
@@ -51,7 +55,7 @@ export async function startLiveService(
 
   const databaseUrl = testDatabaseUrl()
   const run = await openRedisTestRun()
-  const keys = createKeyspace(run.prefix)
+  const keys = createKeyspace(run.prefix, TEST_SIGNER)
   let keyDir: KeyDir | undefined
 
   try {
@@ -62,6 +66,7 @@ export async function startLiveService(
     const config = readConfig({
       ...process.env,
       REDIS_KEY: run.prefix,
+      SESSION_VERIFY_KEY: TEST_VERIFY_KEY,
       DATABASE_URL: databaseUrl,
       QPANEL_MASTER_KEY_PATH: keyDir.valid(),
       NODE_ENV: 'test',
@@ -91,7 +96,14 @@ export async function startLiveService(
           rememberMe: false
         })
 
-        return { authorization: `Bearer access:${accessToken}`, accessKey: keys.session(`access:${accessToken}`) }
+        const accessKey = keys.session(`access:${accessToken}`)
+
+        // The login the session descends from: what the per-login rate limits and the password check are keyed by.
+        return {
+          authorization: `Bearer access:${accessToken}`,
+          accessKey,
+          familyId: String(await run.cluster.hGet(accessKey, 'familyId'))
+        }
       },
       async stop() {
         await server.stop()

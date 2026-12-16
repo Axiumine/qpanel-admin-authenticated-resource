@@ -140,10 +140,10 @@ describe('readServiceHost', () => {
   })
 
   it('takes the longest address there is, and refuses a longer text', () => {
-    const longest = '0000:0000:0000:0000:0000:ffff:192.168.100.100'
+    const longest = '0000:0000:0000:0000:0000:ffff:255.255.255.255'
 
     expect(longest).toHaveLength(SERVICE_HOST_MAX)
-    expect(readServiceHost(longest)).toBe('::ffff:c0a8:6464')
+    expect(readServiceHost(longest)).toBe('::ffff:ffff:ffff')
     expect(() => readServiceHost(`0${longest}`)).toThrow(BAD_USER_INPUT)
   })
 

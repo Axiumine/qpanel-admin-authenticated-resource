@@ -255,6 +255,9 @@ export async function createDbInstance(
  * engine has, the replica set name that only a MongoDB replica set or a Redis Sentinel setup carries, the SRV host that only
  * MongoDB has) are applied to the instance as it would be after the update. `nodes`, when named, replaces the whole list.
  * `updated_at` is always set (see `updateRegistrar`).
+ *
+ * ⚠️ **The row is read `FOR UPDATE`**: the rules are judged against what was read, so two updates that run together (one changes the
+ * topology, the other the replica set name) must not each judge against the old row and write a pair the rules refuse.
  */
 export async function updateDbInstance(
   _parent: unknown,
@@ -270,6 +273,7 @@ export async function updateDbInstance(
         .selectFrom('dbInstance')
         .select(['engine', 'topology', 'replicaSetName', 'srvHost'])
         .where('id', '=', id)
+        .forUpdate()
         .executeTakeFirst()
     )
 

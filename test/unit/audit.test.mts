@@ -11,7 +11,7 @@ describe('writeAuditEvent', () => {
       action: 'password_changed',
       entityType: 'admin',
       entityId: '1',
-      client: { ip: '192.168.100.7', userAgent: 'curl/8.0' },
+      client: { ip: '192.0.2.7', userAgent: 'curl/8.0' },
       detail: { endedSessions: 2, signedOut: false, reason: 'made up' }
     })
 
@@ -22,7 +22,7 @@ describe('writeAuditEvent', () => {
           'password_changed',
           'admin',
           '1',
-          '192.168.100.7',
+          '192.0.2.7',
           'curl/8.0',
           '{"endedSessions":2,"signedOut":false,"reason":"made up"}'
         ]

@@ -13,12 +13,13 @@ const CHANGE = `mutation ($currentPassword: String!, $newPassword: String!) {
   changePassword(currentPassword: $currentPassword, newPassword: $newPassword) { endedSessions signedOut }
 }`
 const USER_AGENT = 'qpanel-test/change-password'
-const SELECT = 'select "password_hash", "email", "password_changed_at" from "qpanel"."admin" where "id" = $1'
+const SELECT = 'select "password_hash", "email", "password_changed_at", "updated_at" from "qpanel"."admin" where "id" = $1'
 const UPDATE =
   'update "qpanel"."admin" set "password_hash" = $1, "password_changed_at" = now() where "id" = $2 and "password_hash" = $3 returning "id"'
 const AUDIT =
   'insert into "qpanel"."audit_event" ("action", "entity_type", "entity_id", "ip", "user_agent", "detail") values ($1, $2, $3, $4, $5, $6)'
 
+const UPDATED_AT = new Date('2026-11-02T08:09:10.111Z')
 const hasher = createPasswordHasher(4)
 let storedHash = ''
 
@@ -43,7 +44,8 @@ async function start(
       ...(config.failsOn === undefined ? {} : { failsOn: config.failsOn }),
       ...(config.onCommit === undefined ? {} : { onCommit: config.onCommit }),
       rows: (sql) => {
-        if (sql.startsWith('select "password_hash"')) return config.admin === false ? [] : [{ password_hash: storedHash }]
+        if (sql.startsWith('select "password_hash"'))
+          return config.admin === false ? [] : [{ password_hash: storedHash, updated_at: UPDATED_AT }]
         if (sql.startsWith('update "qpanel"."admin"')) return Array.from({ length: config.updateRows ?? 1 }, () => ({ id: 1 }))
 
         return []
@@ -109,12 +111,12 @@ describe('Mutation.changePassword', () => {
     expect(await hasher.verify(CURRENT, stored as string)).toBe(false)
   })
 
-  it('counts one hit of the password-change limiter for the admin, a key of its own', async () => {
+  it('counts one hit of the password-change limiter for the login of the caller, a key of its own', async () => {
     const app = await start()
 
     await change(app, CURRENT, NEW)
 
-    const limiterKey = KEYS.rateLimit('password-change', '1')
+    const limiterKey = KEYS.rateLimit('password-change', OWN_FAMILY)
 
     expect(RATE_LIMITS.passwordChange).toEqual({ bucket: 'password-change', limit: 10, windowSeconds: 3600 })
     expect(app.redis.calls.slice(0, 3)).toEqual([`hGetAll ${LOGINS.ownAccess}`, `incr ${limiterKey}`, `expire ${limiterKey}`])
@@ -170,7 +172,10 @@ describe('Mutation.changePassword', () => {
 
   it('answers RATE_LIMITED past the tenth attempt of the hour, without a database read, a bcrypt or a revocation', async () => {
     const app = await start({
-      redis: { ...twoLogins(), counters: { [KEYS.rateLimit('password-change', '1')]: RATE_LIMITS.passwordChange.limit } }
+      redis: {
+        ...twoLogins(),
+        counters: { [KEYS.rateLimit('password-change', OWN_FAMILY)]: RATE_LIMITS.passwordChange.limit }
+      }
     })
     const response = await change(app, CURRENT, NEW)
 
@@ -183,11 +188,36 @@ describe('Mutation.changePassword', () => {
     const app = await start({
       redis: {
         ...twoLogins(),
-        counters: { [KEYS.rateLimit('password-change', '1')]: RATE_LIMITS.passwordChange.limit - 1 }
+        counters: { [KEYS.rateLimit('password-change', OWN_FAMILY)]: RATE_LIMITS.passwordChange.limit - 1 }
       }
     })
 
     expect((await change(app, CURRENT, NEW)).json()).toMatchObject({ data: { changePassword: { signedOut: false } } })
+  })
+
+  // A thief who holds one access token can spend that login's allowance, and nobody else's: the admin's other device goes on.
+  it('counts the attempts of a login on their own: the allowance of another login, or of the admin as a whole, is not spent', async () => {
+    const app = await start({
+      redis: {
+        ...twoLogins(),
+        counters: {
+          [KEYS.rateLimit('password-change', OTHER_FAMILY)]: RATE_LIMITS.passwordChange.limit,
+          [KEYS.rateLimit('password-change', '1')]: RATE_LIMITS.passwordChange.limit
+        }
+      }
+    })
+
+    expect((await change(app, CURRENT, NEW)).json()).toMatchObject({ data: { changePassword: { signedOut: false } } })
+    expect(app.redis.calls).toContain(`incr ${KEYS.rateLimit('password-change', OWN_FAMILY)}`)
+    expect(app.redis.calls).not.toContain(`incr ${KEYS.rateLimit('password-change', '1')}`)
+  })
+
+  it('counts a login that has no family (minted by qpanel-common 0.1.0) under the admin', async () => {
+    const app = await start({ redis: { ...twoLogins({ withFamily: false }) } })
+
+    await change(app, CURRENT, NEW)
+
+    expect(app.redis.calls).toContain(`incr ${KEYS.rateLimit('password-change', '1')}`)
   })
 
   it('answers UNAUTHENTICATED, without counting an attempt, when the session carries no email', async () => {

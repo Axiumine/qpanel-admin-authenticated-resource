@@ -298,8 +298,9 @@ describe('auditEvents', () => {
     const app = await start({ db: database([ROW], '1') })
 
     await app.post({
-      query: `{ auditEvents(filter: { actions: ["login_failed"], from: "2026-11-01" }, limit: 5, offset: 1) { total items { id } } auditActions }`
+      query: `{ auditEvents(filter: { actions: ["login_failed"], from: "2026-11-01" }, limit: 5, offset: 1) { total items { id } } }`
     })
+    await app.post({ query: '{ auditActions }' })
 
     expect(app.fakeDb.statements.length).toBeGreaterThan(0)
     expect(app.fakeDb.statements.every((sql) => sql.startsWith('select '))).toBe(true)
@@ -323,6 +324,7 @@ describe('auditActions', () => {
     expect(response.json()).toStrictEqual({
       data: {
         auditActions: [
+          'admin_password_reset',
           'admin_setup',
           'email_change_refused',
           'email_change_requested',
@@ -332,7 +334,11 @@ describe('auditActions', () => {
           'master_key_rewrapped',
           'password_change_refused',
           'password_changed',
+          'password_confirm_refused',
           'refresh_reuse_detected',
+          'secret_created',
+          'secret_removed',
+          'secret_replaced',
           'secret_revealed'
         ]
       }
@@ -345,6 +351,6 @@ describe('auditActions', () => {
 
     first.length = 0
 
-    expect(listAuditActions()).toHaveLength(11)
+    expect(listAuditActions()).toHaveLength(16)
   })
 })

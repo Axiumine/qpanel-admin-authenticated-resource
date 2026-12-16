@@ -291,13 +291,20 @@ describe('auditEvents', () => {
 
   it('writes no audit row when the log is read: a read with a User-Agent of its own leaves none under it', async () => {
     const userAgent = uniqueUserAgent('read-log')
-    const response = await fetch(`${service.url}/admin-authenticated-resource`, {
-      method: 'POST',
-      headers: { 'content-type': 'application/json', authorization, 'user-agent': userAgent },
-      body: JSON.stringify({ query: `{ auditEvents(limit: 5) { total items { id } } auditActions }` })
-    })
+    // An operation has one root field (`singleRootField`): the two reads of the log are two requests.
+    const statuses: number[] = []
 
-    expect(response.status).toBe(200)
+    for (const query of ['{ auditEvents(limit: 5) { total items { id } } }', '{ auditActions }']) {
+      const response = await fetch(`${service.url}/admin-authenticated-resource`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', authorization, 'user-agent': userAgent },
+        body: JSON.stringify({ query })
+      })
+
+      statuses.push(response.status)
+    }
+
+    expect(statuses).toStrictEqual([200, 200])
     expect(await auditEventsFor(db, userAgent)).toStrictEqual([])
   })
 

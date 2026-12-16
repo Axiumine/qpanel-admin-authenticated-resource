@@ -5,6 +5,7 @@ import { revokeAllSessions, revokeOtherSessions } from '@axiumine/qpanel-common/
 import { sql } from 'kysely'
 
 import { writeAuditEvent } from '../../audit/writeAuditEvent.mts'
+import { limitIdentity } from '../../auth/limitIdentity.mts'
 import type { RequestContext } from '../../context.mts'
 import { AppError } from '../../errors/appError.mts'
 import { readEmailClaim } from './claims.mts'
@@ -54,7 +55,7 @@ export async function changePassword(
   const { db, redis, keys, passwords, client, session, report } = context
   const email = readEmailClaim(session)
 
-  await assertUnderRateLimit(redis, keys, RATE_LIMITS.passwordChange, ADMIN_ID)
+  await assertUnderRateLimit(redis, keys, RATE_LIMITS.passwordChange, limitIdentity(session))
 
   if (checkPassword(args.newPassword, email) !== null) throw new AppError('WEAK_PASSWORD')
 

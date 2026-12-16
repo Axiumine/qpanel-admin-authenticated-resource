@@ -9,9 +9,11 @@ export interface VerifiedAdmin {
   readonly email: string
   readonly passwordHash: string
   readonly passwordChangedAt: Date
+  /** When the row was last written: a pending email change records it, so that an address that goes away and comes back ends the link (S-17). */
+  readonly updatedAt: Date
 }
 
-type Refusal = 'password_change_refused' | 'email_change_refused'
+type Refusal = 'password_change_refused' | 'password_confirm_refused' | 'email_change_refused'
 
 /**
  * Refuses a current password: audits it as `refusal`, with the reason and no password, and answers `INVALID_PASSWORD`, the one
@@ -48,7 +50,7 @@ export async function assertCurrentPassword(
   const { db, passwords } = context
   const admin = await db
     .selectFrom('admin')
-    .select(['passwordHash', 'email', 'passwordChangedAt'])
+    .select(['passwordHash', 'email', 'passwordChangedAt', 'updatedAt'])
     .where('id', '=', Number(ADMIN_ID))
     .executeTakeFirst()
 

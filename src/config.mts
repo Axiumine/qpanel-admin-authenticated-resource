@@ -4,6 +4,9 @@ import { assertRedisPrefix } from '@axiumine/qpanel-common/session/keyspace'
 /** The port of this service (ADR-004). */
 export const DEFAULT_PORT = 4143
 
+/** Where it listens when `HOST` says nothing: only this machine, which is where nginx runs. */
+export const DEFAULT_HOST = '127.0.0.1'
+
 /**
  * The environment is unusable. ⚠️ Every message names variables and never quotes a value: what is in an env value is a
  * password or a connection string.
@@ -19,7 +22,8 @@ export class ConfigError extends Error {
  * What the service cannot start without. The `REDIS_*` names are fixed by `@axiumine/koa-utils`' client, which reads
  * them straight from `process.env`: they are checked here so a missing one stops the boot with its name, instead of
  * becoming `redis://undefined:undefined` a minute later. `KEYGRIP_KEK` is not here on purpose: this service signs no
- * cookie and holds no key set (the Keygrip record is read by the services that sign).
+ * cookie and holds no key set (the Keygrip record is read by the services that sign). Nor is `SESSION_SIGNING_KEY`: it only **reads**
+ * sessions, with the public key `SESSION_VERIFY_KEY` (ADR-053), so a compromise of it cannot write one.
  */
 export const REQUIRED_ENV = [
   'REDIS_IS_CLUSTER',
@@ -32,6 +36,7 @@ export const REQUIRED_ENV = [
   'REDIS_USERNAME',
   'REDIS_PASSWORD',
   'REDIS_KEY',
+  'SESSION_VERIFY_KEY',
   'DATABASE_URL',
   'QPANEL_MASTER_KEY_PATH'
 ] as const
@@ -61,12 +66,16 @@ export interface MailConfig {
 export interface Config {
   /** The port to listen on; `0` asks the system for a free one (the tests). */
   readonly port: number
-  /** `NODE_ENV === 'production'`: introspection off. */
-  readonly production: boolean
+  /** The address to listen on: `HOST`, loopback when it is empty. nginx, on the same host, is what reaches this service. */
+  readonly host: string
+  /** `NODE_ENV` is `development` or `test`: introspection on. Any other value, or none, and it is off. */
+  readonly introspection: boolean
   /** `TRUST_PROXY=1`: the client address is the one nginx forwards (`X-Forwarded-For`). Off, it is the socket's. */
   readonly trustProxy: boolean
   /** `REDIS_KEY`: `qpanel_<env>:`, trailing colon included. */
   readonly redisKey: string
+  /** `SESSION_VERIFY_KEY`: the public key the sessions are checked with, base64 of 32 bytes (ADR-053). Not a secret. */
+  readonly sessionVerifyKey: string
   /** `DATABASE_URL`: the app role's URL. Never logged, never in an error. */
   readonly databaseUrl: string
   /** `QPANEL_MASTER_KEY_PATH`: the master key file, read once at boot. */
@@ -164,9 +173,11 @@ export function readConfig(env: NodeJS.ProcessEnv = process.env): Config {
 
   return {
     port: port === '' ? DEFAULT_PORT : Number(port),
-    production: env['NODE_ENV'] === 'production',
+    host: env['HOST'] === undefined || env['HOST'] === '' ? DEFAULT_HOST : env['HOST'],
+    introspection: env['NODE_ENV'] === 'development' || env['NODE_ENV'] === 'test',
     trustProxy: env['TRUST_PROXY'] === '1',
     redisKey: values.REDIS_KEY,
+    sessionVerifyKey: values.SESSION_VERIFY_KEY,
     databaseUrl: values.DATABASE_URL,
     masterKeyPath: values.QPANEL_MASTER_KEY_PATH,
     mail: readMailConfig(env)

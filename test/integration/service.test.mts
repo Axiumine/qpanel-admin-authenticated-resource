@@ -1,6 +1,9 @@
+import { randomUUID } from 'node:crypto'
+
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 
 import { type LiveService, startLiveService } from '../support/service.mts'
+import { OTHER_SIGNER } from '../support/sessionKeys.mts'
 
 /**
  * The whole service, real: Koa and Apollo on a port, PostgreSQL as `qpanel_test_app`, the Redis cluster as `qpanel_dev`.
@@ -86,6 +89,50 @@ describe('authentication against the real Redis', () => {
     expect((await post(authorization, '{ session { expiresAt } }')).status).toBe(200)
     await service.run.cluster.del(accessKey)
     expect((await post(authorization, '{ session { expiresAt } }')).status).toBe(498)
+  })
+
+  // ADR-053: whoever can write Redis (its password crosses the LAN) can write a hash. Only a hash signed with the key that the login and
+  // refresh services hold, for its own key and its own fields, is a session; this service holds the public half and cannot make one.
+  describe('a session hash that was not signed for its key', () => {
+    const FIELDS = { adminId: '1', email: 'admin@example.test' }
+
+    /** Plants `fields` under the key of a token of its own and asks for the session with that token. */
+    async function askWith(fields: (key: string) => Record<string, string>) {
+      const token = `access:${randomUUID()}`
+      const key = service.keys.session(token)
+
+      await service.run.cluster.hSet(key, fields(key))
+      await service.run.cluster.expire(key, 600)
+
+      return await post(`Bearer ${token}`, '{ session { expiresAt } }')
+    }
+
+    it.each([
+      ['no signature', () => FIELDS],
+      ['the signature of another key', (key: string) => OTHER_SIGNER.seal(key, FIELDS)]
+    ])('answers 498 for a hash with %s, as for a token nobody issued', async (_label, fields) => {
+      const response = await askWith(fields)
+
+      expect(response.status).toBe(498)
+      expect(await response.json()).toEqual({
+        errors: [{ message: 'Authentication required', extensions: { code: 'UNAUTHENTICATED' } }]
+      })
+    })
+
+    it('answers 498 for a real session copied to the key of another token', async () => {
+      const { accessKey } = await service.login()
+      const copy = await service.run.cluster.hGetAll(accessKey)
+
+      expect((await askWith(() => copy)).status).toBe(498)
+    })
+
+    it('answers 498 for a real session that gained a field after it was signed, and 200 for it before', async () => {
+      const { authorization, accessKey } = await service.login()
+
+      expect((await post(authorization, '{ session { expiresAt } }')).status).toBe(200)
+      await service.run.cluster.hSet(accessKey, { role: 'admin' })
+      expect((await post(authorization, '{ session { expiresAt } }')).status).toBe(498)
+    })
   })
 
   it('never reported an error of its own: every refusal above is an AppError, not a masked failure', () => {

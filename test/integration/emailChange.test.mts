@@ -56,7 +56,6 @@ beforeEach(async () => {
   sent = []
   refuseFrom = undefined
   service.reported.length = 0
-  await service.run.cluster.del(service.keys.rateLimit('email-change', '1'))
   await db
     .insertInto('admin')
     .values({ email: 'admin@example.test', passwordHash: await hasher.hash(CURRENT) })
@@ -100,7 +99,8 @@ describe('Mutation.requestEmailChange', () => {
     expect(await readEmailChangeToken(service.run.cluster, service.keys, tokenMailed())).toStrictEqual({
       newEmail: NEW_EMAIL,
       oldEmail: 'admin@example.test',
-      passwordChangedAt: before.passwordChangedAt
+      passwordChangedAt: before.passwordChangedAt,
+      adminUpdatedAt: before.updatedAt
     })
     expect(await service.run.cluster.ttl(key)).toBeGreaterThan(EMAIL_CHANGE_TTL_SECONDS - 60)
     expect(await service.run.cluster.ttl(key)).toBeLessThanOrEqual(EMAIL_CHANGE_TTL_SECONDS)

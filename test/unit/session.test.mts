@@ -70,7 +70,7 @@ describe('buildContext', () => {
     mail: undefined,
     report: () => undefined
   }
-  const client = { ip: '192.168.100.7', userAgent: 'curl/8.0' }
+  const client = { ip: '192.0.2.7', userAgent: 'curl/8.0' }
 
   it('carries the session, the caller and what the service holds', () => {
     const session = { adminId: ADMIN_ID, claims: { email: 'a@example.test' }, accessKey: ACCESS_KEY }

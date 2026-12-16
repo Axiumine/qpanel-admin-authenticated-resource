@@ -1,15 +1,18 @@
 import { describe, expect, it } from 'vitest'
 
-import { ConfigError, DEFAULT_PLATFORM_NAME, DEFAULT_PORT, readConfig, REQUIRED_ENV } from '../../src/config.mts'
+import { ConfigError, DEFAULT_HOST, DEFAULT_PLATFORM_NAME, DEFAULT_PORT, readConfig, REQUIRED_ENV } from '../../src/config.mts'
 import { mailEnv, validEnv } from '../support/config.mts'
+import { TEST_SIGNING_KEY, TEST_VERIFY_KEY } from '../support/sessionKeys.mts'
 
 describe('readConfig', () => {
   it('reads a complete environment', () => {
     expect(readConfig(validEnv({ PORT: '4143' }))).toEqual({
       port: 4143,
-      production: false,
+      host: '127.0.0.1',
+      introspection: false,
       trustProxy: false,
       redisKey: 'qpanel_dev:',
+      sessionVerifyKey: TEST_VERIFY_KEY,
       databaseUrl: validEnv()['DATABASE_URL'],
       masterKeyPath: '/nonexistent/qpanel-master.key',
       mail: undefined
@@ -33,10 +36,26 @@ describe('readConfig', () => {
     expect(() => readConfig(validEnv({ PORT: value }))).toThrow(new ConfigError('Not a port number: PORT'))
   })
 
-  it('flags production only for NODE_ENV=production', () => {
-    expect(readConfig(validEnv({ NODE_ENV: 'production' })).production).toBe(true)
-    expect(readConfig(validEnv({ NODE_ENV: 'development' })).production).toBe(false)
-    expect(readConfig(validEnv({ NODE_ENV: 'test' })).production).toBe(false)
+  // Introspection lists every operation and type: on for development and the tests, off for every other value and for none.
+  it.each([
+    ['development', true],
+    ['test', true],
+    ['production', false],
+    ['staging', false],
+    ['Production', false],
+    ['TEST', false],
+    ['', false],
+    [undefined, false]
+  ])('has introspection for NODE_ENV=%j: %s', (value, expected) => {
+    expect(readConfig(validEnv({ NODE_ENV: value })).introspection).toBe(expected)
+  })
+
+  it('listens on the loopback address unless HOST says otherwise', () => {
+    expect(DEFAULT_HOST).toBe('127.0.0.1')
+    expect(readConfig(validEnv()).host).toBe('127.0.0.1')
+    expect(readConfig(validEnv({ HOST: '' })).host).toBe('127.0.0.1')
+    expect(readConfig(validEnv({ HOST: '192.0.2.10' })).host).toBe('192.0.2.10')
+    expect(readConfig(validEnv({ HOST: '::1' })).host).toBe('::1')
   })
 
   it('trusts the proxy only for TRUST_PROXY=1', () => {
@@ -48,6 +67,28 @@ describe('readConfig', () => {
   it.each(REQUIRED_ENV.map((name) => [name]))('refuses a missing %s and names it', (name) => {
     expect(() => readConfig(validEnv({ [name]: undefined }))).toThrow(new ConfigError(`Missing environment variables: ${name}`))
     expect(() => readConfig(validEnv({ [name]: '' }))).toThrow(new ConfigError(`Missing environment variables: ${name}`))
+  })
+
+  // ADR-053: this service reads sessions with the public key and holds nothing that signs. The key is plain text; the signing one is not
+  // asked for, not kept and not echoed, so a compromise of this service cannot write a session.
+  it('requires the public session key, and no signing key', () => {
+    expect(REQUIRED_ENV).toContain('SESSION_VERIFY_KEY')
+    expect(REQUIRED_ENV).not.toContain('SESSION_SIGNING_KEY')
+    expect(readConfig(validEnv()).sessionVerifyKey).toBe(TEST_VERIFY_KEY)
+  })
+
+  it('ignores a SESSION_SIGNING_KEY in the environment: it is not read, kept or echoed', () => {
+    const withKey = readConfig(validEnv({ SESSION_SIGNING_KEY: TEST_SIGNING_KEY }))
+
+    expect(withKey).toEqual(readConfig(validEnv()))
+    expect(Object.keys(withKey)).not.toContain('sessionSigningKey')
+    expect(JSON.stringify(withKey)).not.toContain(TEST_SIGNING_KEY)
+  })
+
+  it('does not need a signing key to start, and names only SESSION_VERIFY_KEY when it is the one missing', () => {
+    expect(() => readConfig(validEnv({ SESSION_VERIFY_KEY: undefined, SESSION_SIGNING_KEY: TEST_SIGNING_KEY }))).toThrow(
+      new ConfigError('Missing environment variables: SESSION_VERIFY_KEY')
+    )
   })
 
   it('names every missing variable at once, in the order of the list', () => {

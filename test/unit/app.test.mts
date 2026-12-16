@@ -1,3 +1,6 @@
+import { IncomingMessage, ServerResponse } from 'node:http'
+import { Socket } from 'node:net'
+
 import { getIntrospectionQuery } from 'graphql'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
@@ -7,7 +10,8 @@ import type { GraphQLModule } from '../../src/graphql/module.mts'
 import { MODULES } from '../../src/graphql/modules.mts'
 import { BODY_LIMIT } from '../../src/http/graphqlRoute.mts'
 import { startTestApp, type TestApp } from '../support/app.mts'
-import { KEYS, liveSession, NOW, TOKEN } from '../support/session.mts'
+import { KEYS, liveSession, NOW, OWN_FAMILY, TOKEN } from '../support/session.mts'
+import { OTHER_SIGNER, sealed } from '../support/sessionKeys.mts'
 
 const SESSION_QUERY = { query: '{ session { expiresAt } }' }
 
@@ -85,6 +89,29 @@ describe('authentication of the GraphQL endpoint', () => {
     expect(response.status).toBe(498)
     expect(response.json()).toEqual(UNAUTHENTICATED)
     expect(app.redis.calls).toEqual([`hGetAll ${KEYS.session(TOKEN)}`])
+  })
+
+  // ADR-053: a hash someone wrote into Redis by hand is no session. It is 498 like a token nobody issued, which says nothing about why.
+  it.each([
+    ['no signature', { adminId: '1', email: 'admin@example.test', familyId: OWN_FAMILY }],
+    ['the signature of another key', OTHER_SIGNER.seal(KEYS.session(TOKEN), { adminId: '1', email: 'admin@example.test' })],
+    [
+      'a signature made for another key',
+      sealed(KEYS.session('access:made-up-other-token'), { adminId: '1', email: 'admin@example.test' })
+    ],
+    [
+      'a field added after the signature',
+      { ...sealed(KEYS.session(TOKEN), { adminId: '1', email: 'admin@example.test' }), extra: 'x' }
+    ]
+  ])('answers 498 for a session hash with %s, as for an unknown token, and reads nothing else', async (_label, hash) => {
+    const app = await start({ redis: { hashes: { [KEYS.session(TOKEN)]: hash }, ttls: { [KEYS.session(TOKEN)]: 1800 } } })
+    const response = await app.post(SESSION_QUERY)
+
+    expect(response.status).toBe(498)
+    expect(response.json()).toEqual(UNAUTHENTICATED)
+    expect(app.redis.calls).toEqual([`hGetAll ${KEYS.session(TOKEN)}`])
+    expect(app.fakeDb.statements).toEqual([])
+    expect(app.reported).toEqual([])
   })
 
   it('answers 403 FORBIDDEN for a session that is not the admin', async () => {
@@ -292,14 +319,17 @@ function fanOut(levels: number): string {
   return `{ ...F0 } ${fragments.join(' ')} fragment F${levels} on Query { __typename }`
 }
 
-/** One operation that selects `count` fields. */
-const fields = (count: number) => `{ ${Array.from({ length: count }, (_, i) => `a${i}: __typename`).join(' ')} }`
+/** One operation of one root field that makes `count` selections in all: the root field and `count - 1` aliases of a field inside it. */
+const fields = (count: number) => `{ node { ${Array.from({ length: count - 1 }, (_, i) => `a${i}: name`).join(' ')} } }`
 
-/** A document of `tokens` tokens: operations of five tokens each, the first one longer by what is left over. */
+/**
+ * A document of `tokens` tokens: operations of five tokens each, and a first one, of one root field, that is as long as what is left
+ * over. Each operation has one root field, so what the document is refused for is its length.
+ */
 function documentOfTokens(tokens: number): string {
-  const operations = Math.floor(tokens / 5)
-  const first = `query Q0 { __typename ${'__typename '.repeat(tokens % 5)}}`
-  const rest = Array.from({ length: operations - 1 }, (_, i) => `query Q${i + 1} { __typename }`)
+  const padding = ((tokens - 7) % 5) + 5
+  const first = `query Q0 { node { ${'name '.repeat(padding)}} }`
+  const rest = Array.from({ length: (tokens - 7 - padding) / 5 }, (_, i) => `query Q${i + 1} { __typename }`)
 
   return [first, ...rest].join(' ')
 }
@@ -364,6 +394,60 @@ describe('query complexity', () => {
   })
 })
 
+// An alias runs a field again: a thousand aliases of one mutation are a thousand runs of it in one request, past every per-request limit.
+describe('one root field per operation', () => {
+  const refused = { errors: [{ message: 'Bad request', extensions: { code: 'BAD_REQUEST' } }] }
+
+  it.each([
+    ['two fields', '{ node { name } boom(kind: "x") }'],
+    ['one field under two aliases', '{ a: node { name } b: node { name } }'],
+    ['the same field twice', '{ node { name } node { name } }'],
+    ['a field and __typename', '{ __typename node { name } }'],
+    ['two fields in an inline fragment', '{ ... on Query { node { name } boom(kind: "x") } }'],
+    ['one field beside an inline fragment with another', '{ node { name } ... { boom(kind: "x") } }'],
+    ['two fields in a fragment that is spread', '{ ...F } fragment F on Query { node { name } __typename }'],
+    ['a field and a fragment with a field', '{ __typename ...F } fragment F on Query { node { name } }'],
+    [
+      'two fragments with a field each',
+      '{ ...A ...B } fragment A on Query { __typename } fragment B on Query { node { name } }'
+    ],
+    ['a fragment spread twice', '{ ...A ...A } fragment A on Query { __typename }'],
+    ['a fragment in a fragment', '{ ...A } fragment A on Query { ...B __typename } fragment B on Query { node { name } }'],
+    ['one operation of a document that has several', 'query A { __typename } query B { __typename __typename }']
+  ])('refuses %s, with nothing reported', async (_label, query) => {
+    const app = await start()
+    const response = await app.post({ query, operationName: query.includes('query A') ? 'B' : undefined })
+
+    expect(response.status).toBe(400)
+    expect(response.json()).toEqual(refused)
+    expect(app.reported).toEqual([])
+  })
+
+  it.each([
+    ['a field', '{ node { name } }'],
+    ['a field with selections of its own, aliased', '{ a: node { x: name y: name child { name } } }'],
+    ['__typename alone', '{ __typename }'],
+    ['an inline fragment with one field', '{ ... on Query { node { name } } }'],
+    ['a fragment with one field', '{ ...F } fragment F on Query { node { name } }'],
+    ['nested fragments that lead to one field', '{ ...A } fragment A on Query { ...B } fragment B on Query { node { name } }'],
+    ['an introspection query', getIntrospectionQuery()]
+  ])('allows %s', async (_label, query) => {
+    const app = await start()
+    const response = await app.post({ query })
+
+    expect(response.status).toBe(200)
+    expect(response.json()).not.toHaveProperty('errors')
+  })
+
+  it('says one thing for every refusal and quotes nothing of the document', async () => {
+    const app = await start()
+    const response = await app.post({ query: '{ secretField1 { x } secretField2 { y } }' })
+
+    expect(response.status).toBe(400)
+    expect(response.text).not.toMatch(/secretField|root field/u)
+  })
+})
+
 describe('Apollo settings', () => {
   const internals = (app: TestApp) =>
     (
@@ -379,7 +463,7 @@ describe('Apollo settings', () => {
     expect(internals(app).csrfPreventionRequestHeaders).toBeTruthy()
   })
 
-  it('has introspection on outside production', async () => {
+  it('has introspection on when the environment turns it on', async () => {
     const app = await start()
     const response = await app.post({ query: '{ __schema { queryType { name } } }' })
 
@@ -387,8 +471,8 @@ describe('Apollo settings', () => {
     expect(response.json()).toEqual({ data: { __schema: { queryType: { name: 'Query' } } } })
   })
 
-  it('has introspection off in production', async () => {
-    const app = await start({ options: { production: true } })
+  it('has introspection off when the environment does not turn it on', async () => {
+    const app = await start({ options: { introspection: false } })
     const response = await app.post({ query: '{ __schema { queryType { name } } }' })
 
     expect(response.status).toBe(400)
@@ -397,6 +481,28 @@ describe('Apollo settings', () => {
 })
 
 describe('the Koa application', () => {
+  // `X-Forwarded-For` is what the client wrote, with the address nginx saw appended at the end: only the last entry is nginx's.
+  it('takes the client address from the last X-Forwarded-For entry only, the one nginx appended', async () => {
+    const app = await start({ options: { trustProxy: true } })
+    const request = Object.assign(new IncomingMessage(new Socket()), {
+      headers: { 'x-forwarded-for': '203.0.113.9, 198.51.100.7' }
+    })
+    const context = app.app.koa.createContext(request, new ServerResponse(request))
+
+    expect(app.app.koa.maxIpsCount).toBe(1)
+    expect(context.ips).toEqual(['198.51.100.7'])
+    expect(context.ip).toBe('198.51.100.7')
+  })
+
+  it('takes the socket address when the proxy is not trusted, whatever the header says', async () => {
+    const app = await start({ options: { trustProxy: false } })
+    const socket = new Socket()
+    Object.defineProperty(socket, 'remoteAddress', { value: '192.0.2.44' })
+    const request = Object.assign(new IncomingMessage(socket), { headers: { 'x-forwarded-for': '203.0.113.9' } })
+
+    expect(app.app.koa.createContext(request, new ServerResponse(request)).ip).toBe('192.0.2.44')
+  })
+
   it('trusts the proxy only when told to', async () => {
     const off = await start({ options: { trustProxy: false } })
     const offProxy = off.app.koa.proxy

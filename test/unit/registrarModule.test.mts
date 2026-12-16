@@ -125,6 +125,22 @@ describe('registrar operations over a fake PostgreSQL', () => {
       ['a name over 100 characters', `mutation { createRegistrar(input: { name: "${'x'.repeat(101)}" }) { id } }`],
       ['a javascript address', 'mutation { createRegistrar(input: { name: "x", websiteUrl: "javascript:alert(1)" }) { id } }'],
       [
+        'an address with a user name and a password',
+        'mutation { createRegistrar(input: { name: "x", websiteUrl: "https://user:secret@ovh.it" }) { id } }'
+      ],
+      [
+        'an address with a user name',
+        'mutation { createRegistrar(input: { name: "x", websiteUrl: "https://user@ovh.it" }) { id } }'
+      ],
+      [
+        'an address with a password and no user name',
+        'mutation { createRegistrar(input: { name: "x", websiteUrl: "http://:secret@ovh.it/x" }) { id } }'
+      ],
+      [
+        'an update to an address with a user name',
+        `mutation { updateRegistrar(id: "${ID}", input: { websiteUrl: "https://user:pw@ovh.it" }) { id } }`
+      ],
+      [
         'an SVG icon',
         'mutation { createRegistrar(input: { name: "x", icon: { mime: "image/svg+xml", base64: "PHN2Zy8+" } }) { id } }'
       ],

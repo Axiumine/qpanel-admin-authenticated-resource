@@ -2,7 +2,7 @@ import { createServer } from 'node:http'
 import type { AddressInfo } from 'node:net'
 
 import { ApolloServer } from '@apollo/server'
-import { KeygripError } from '@axiumine/qpanel-common/session/errors'
+import { KeygripError, SessionInputError } from '@axiumine/qpanel-common/session/errors'
 import { createKeyspace } from '@axiumine/qpanel-common/session/keyspace'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
@@ -18,6 +18,7 @@ import { createFakeDb, type FakeDbOptions } from '../support/fakeDb.mts'
 import { createFakeRedis, type FakeRedisOptions } from '../support/fakeRedis.mts'
 import { createKeyDir, type KeyDir } from '../support/masterKey.mts'
 import { liveSession, TOKEN } from '../support/session.mts'
+import { OTHER_SIGNER, OTHER_VERIFY_KEY, sealed, TEST_SIGNING_KEY, TEST_VERIFY_KEY } from '../support/sessionKeys.mts'
 
 const PREFIX = 'qpanel_dev:'
 const NAMESPACE_RECORD = createKeyspace(PREFIX).keygrip()
@@ -133,6 +134,74 @@ describe('startServer: the datastores are checked before the port is bound', () 
   })
 })
 
+describe('startServer: the key the sessions are read with', () => {
+  const SESSION_KEY = createKeyspace(PREFIX).session(TOKEN)
+  const FIELDS = { adminId: '1', email: 'admin@example.test' }
+
+  /** The status and the error codes the service answers a session query with, for a session hash as Redis holds it. */
+  async function answerFor(hash: Record<string, string>, env: Record<string, string | undefined> = {}) {
+    const { open } = opener(seeded({ hashes: { [SESSION_KEY]: hash }, ttls: { [SESSION_KEY]: 600 } }))
+
+    running = await startServer(config(env), open)
+
+    const response = await fetch(`http://127.0.0.1:${running.port}/admin-authenticated-resource`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', authorization: `Bearer ${TOKEN}` },
+      body: JSON.stringify({ query: '{ session { expiresAt } }' })
+    })
+    const body = (await response.json()) as { errors?: { extensions: { code: string } }[] }
+
+    return { status: response.status, codes: body.errors?.map((error) => error.extensions.code) }
+  }
+
+  it('reads a session that was sealed with the key whose public half SESSION_VERIFY_KEY holds', async () => {
+    expect(await answerFor(sealed(SESSION_KEY, FIELDS))).toEqual({ status: 200, codes: undefined })
+  })
+
+  it.each([
+    ['no signature', FIELDS],
+    ['a signature of another key', OTHER_SIGNER.seal(SESSION_KEY, FIELDS)],
+    ['a signature made for another key', sealed(createKeyspace(PREFIX).session('access:made-up-other-token'), FIELDS)],
+    ['a field added after the signature', { ...sealed(SESSION_KEY, FIELDS), role: 'admin' }],
+    ['a field changed after the signature', { ...sealed(SESSION_KEY, FIELDS), email: 'someone@example.test' }]
+  ])('answers 498 for a session hash with %s, as for a token nobody issued', async (_label, hash) => {
+    expect(await answerFor(hash)).toEqual({ status: 498, codes: ['UNAUTHENTICATED'] })
+  })
+
+  it('refuses a session sealed with a key that is not the one SESSION_VERIFY_KEY names', async () => {
+    expect(await answerFor(sealed(SESSION_KEY, FIELDS), { SESSION_VERIFY_KEY: OTHER_VERIFY_KEY })).toEqual({
+      status: 498,
+      codes: ['UNAUTHENTICATED']
+    })
+  })
+
+  it('holds no signing key: SESSION_SIGNING_KEY in the environment is not read, and a session sealed by it is read all the same', async () => {
+    const withSigningKey = await answerFor(sealed(SESSION_KEY, FIELDS), { SESSION_SIGNING_KEY: TEST_SIGNING_KEY })
+
+    expect(withSigningKey).toEqual({ status: 200, codes: undefined })
+    expect(JSON.stringify(config({ SESSION_SIGNING_KEY: TEST_SIGNING_KEY }))).not.toContain(TEST_SIGNING_KEY)
+  })
+
+  it.each([
+    ['text that is no base64', 'LEAKED-MARKER-7f3a'],
+    ['base64 of 31 bytes', Buffer.alloc(31, 3).toString('base64')],
+    ['base64 of 33 bytes', Buffer.alloc(33, 3).toString('base64')],
+    ['base64 without its padding', TEST_VERIFY_KEY.replace(/=+$/u, '')],
+    ['base64 with a space in it', ` ${TEST_VERIFY_KEY}`]
+  ])(
+    'refuses %s as SESSION_VERIFY_KEY, names the variable, quotes none of it and closes the datastores',
+    async (_label, value) => {
+      const { open, events } = opener()
+      const failure = await startServer(config({ SESSION_VERIFY_KEY: value }), open).catch((error: unknown) => error)
+
+      expect(failure).toBeInstanceOf(SessionInputError)
+      expect((failure as SessionInputError).message).toBe('SESSION_VERIFY_KEY is not base64 of 32 bytes')
+      expect((failure as SessionInputError).message).not.toContain(value.trim())
+      expect(events).toEqual(['open', 'close'])
+    }
+  )
+})
+
 describe('startServer: the running service', () => {
   it('listens on the port it was given and reports the real one when asked for port 0', async () => {
     const { open } = opener()
@@ -141,6 +210,24 @@ describe('startServer: the running service', () => {
 
     expect(running.port).toBeGreaterThan(0)
     expect((await fetch(`http://127.0.0.1:${running.port}/health`)).status).toBe(200)
+  })
+
+  // 127.0.0.2 is another loopback address: a socket bound to 127.0.0.1 refuses it, one bound to every interface answers.
+  it('listens on 127.0.0.1 only, unless HOST says otherwise', async () => {
+    const { open } = opener()
+
+    running = await startServer(config(), open)
+
+    expect((await fetch(`http://127.0.0.1:${running.port}/health`)).status).toBe(200)
+    await expect(fetch(`http://127.0.0.2:${running.port}/health`)).rejects.toThrow()
+  })
+
+  it('listens on the address HOST names', async () => {
+    const { open } = opener()
+
+    running = await startServer(config({ HOST: '0.0.0.0' }), open)
+
+    expect((await fetch(`http://127.0.0.2:${running.port}/health`)).status).toBe(200)
   })
 
   it('serves an authenticated query with the real clock', async () => {
@@ -311,7 +398,7 @@ describe('startServer: the password hasher', () => {
     const { open, fake } = opener(seeded(liveSession(600, undefined, createKeyspace(PREFIX))), false, {
       rows: (sql) =>
         sql.startsWith('select "password_hash"')
-          ? [{ password_hash: stored, email: 'admin@example.test', password_changed_at: new Date(0) }]
+          ? [{ password_hash: stored, email: 'admin@example.test', password_changed_at: new Date(0), updated_at: new Date(0) }]
           : sql.startsWith('update')
             ? [{ id: 1 }]
             : []
@@ -351,7 +438,7 @@ describe('startServer: the mail of an email change', () => {
     const { open } = opener(seeded(liveSession(600, undefined, createKeyspace(PREFIX))), false, {
       rows: (sql) =>
         sql.startsWith('select "password_hash"')
-          ? [{ password_hash: stored, email: 'admin@example.test', password_changed_at: new Date(0) }]
+          ? [{ password_hash: stored, email: 'admin@example.test', password_changed_at: new Date(0), updated_at: new Date(0) }]
           : []
     })
 

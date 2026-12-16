@@ -9,10 +9,16 @@ import type { ClientInfo } from '../http/client.mts'
  * What this service writes to `audit_event.action` (free text in the database; the parent `docs/data-model.md` lists every action).
  * `password_changed`: the admin changed the password (`detail` holds how many other sessions ended). `password_change_refused`: the
  * current password was wrong. `email_change_requested`: the confirmation link went out. `email_change_refused`: the current password
- * was wrong. `secret_revealed`: `revealSecret` answered the plaintext of one secret (`detail` is empty: never the value).
+ * was wrong. `password_confirm_refused`: the password typed again for a reveal was wrong. `secret_revealed`: `revealSecret` answered the
+ * plaintext of one secret (`detail` is empty: never the value).
  */
 export type AuditAction =
-  'password_changed' | 'password_change_refused' | 'email_change_requested' | 'email_change_refused' | 'secret_revealed'
+  | 'password_changed'
+  | 'password_change_refused'
+  | 'password_confirm_refused'
+  | 'email_change_requested'
+  | 'email_change_refused'
+  | 'secret_revealed'
 
 export interface AuditEvent {
   readonly action: AuditAction

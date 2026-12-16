@@ -15,7 +15,7 @@ import type { PasswordHasher } from './modules/account/passwords.mts'
  * passes a stub with these members. `ping` is the health probe. The rest is what qpanel-common's session, revocation and
  * rate-limit helpers take. Never a multi-key command: on a cluster it fails with CROSSSLOT.
  */
-export type AppRedis = Pick<SessionStore, 'hGetAll' | 'hGet' | 'hKeys' | 'hDel' | 'del' | 'ttl' | 'incr' | 'expire'> &
+export type AppRedis = Pick<SessionStore, 'hSet' | 'hGetAll' | 'hGet' | 'hKeys' | 'hDel' | 'del' | 'ttl' | 'incr' | 'expire'> &
   Pick<OneShotStore, 'set'> & { ping(): Promise<unknown> }
 
 /** What the service holds for its whole life, built once at boot and shared by every request. */

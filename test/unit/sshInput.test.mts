@@ -8,6 +8,7 @@ import {
   readSshKeyUpdate,
   readSshUserCreate,
   readSshUserUpdate,
+  SSH_KEY_COMMENT_MAX,
   type SshKeyCreateInput,
   type SshKeyFieldsInput,
   type SshUserFieldsInput
@@ -270,6 +271,16 @@ describe('readSshKeyCreate', () => {
     expect(key({ privateKey: ' a\nb' }).secrets.privateKey).toBe(' a\nb\n')
   })
 
+  it('takes a key comment of exactly the cap, of 256 characters', () => {
+    const line = `ssh-ed25519 AAAAmadeup ${'c'.repeat(SSH_KEY_COMMENT_MAX)}`
+
+    expect(SSH_KEY_COMMENT_MAX).toBe(256)
+    expect(key({ publicKey: line }).values.publicKey).toBe(line)
+    expect(key({ publicKey: `ssh-ed25519 AAAAmadeup ${'😀'.repeat(SSH_KEY_COMMENT_MAX)}` }).values.publicKey).toHaveLength(
+      'ssh-ed25519 AAAAmadeup '.length + 2 * SSH_KEY_COMMENT_MAX
+    )
+  })
+
   it('takes every length at its cap', () => {
     const line = `ssh-ed25519 ${'A'.repeat(16_384 - 'ssh-ed25519 '.length)}`
 
@@ -280,6 +291,10 @@ describe('readSshKeyCreate', () => {
   it.each<[string, Partial<SshKeyCreateInput>]>([
     ['a label over 100', { label: 'l'.repeat(101) }],
     ['a public key over its cap', { publicKey: `ssh-ed25519 ${'A'.repeat(16_373)}` }],
+    [
+      'a public key whose comment is one character too long',
+      { publicKey: `ssh-ed25519 AAAA ${'c'.repeat(SSH_KEY_COMMENT_MAX + 1)}` }
+    ],
     ['a public key of one word', { publicKey: 'ssh-ed25519' }],
     ['a private key as the public one', { publicKey: '-----BEGIN MADE UP-----' }],
     ['two lines', { publicKey: 'ssh-ed25519 AAAA\nssh-ed25519 BBBB' }],

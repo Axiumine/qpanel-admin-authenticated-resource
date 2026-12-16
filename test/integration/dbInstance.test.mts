@@ -1,3 +1,5 @@
+import { setTimeout as sleep } from 'node:timers/promises'
+
 import type { Database } from '@axiumine/qpanel-common/db/schema'
 import type { Kysely } from 'kysely'
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest'
@@ -629,6 +631,36 @@ describe('updateDbInstance', () => {
     })
 
     expect(back.data?.['updateDbInstance']).toMatchObject({ topology: 'REPLICA_SET', replicaSetName: 'rs1' })
+  })
+
+  // The rules judge the instance as it would be after the update. Read without a lock, two updates that run together are each judged
+  // against the row as both found it, and each is allowed what the other makes impossible.
+  it('judges two updates that arrive together one after the other, never both against the row both found', async () => {
+    const mongo = await create('race', { engine: 'MONGODB', topology: 'REPLICA_SET', replicaSetName: 'rs0' })
+    const requests: ReturnType<typeof gql>[] = []
+
+    // This transaction holds the instance's row, so both requests arrive before either can act on it. The first is queued before the
+    // second, and a row lock is granted in the order it was asked.
+    await db.transaction().execute(async (holder) => {
+      await holder.selectFrom('dbInstance').select('id').where('id', '=', mongo.id).forUpdate().execute()
+
+      requests.push(gql(service, authorization, UPDATE, { id: mongo.id, input: { topology: 'SHARDED', replicaSetName: null } }))
+      await sleep(300)
+      requests.push(gql(service, authorization, UPDATE, { id: mongo.id, input: { replicaSetName: 'rs1' } }))
+      await sleep(700)
+    })
+
+    const [moved, renamed] = await Promise.all(requests)
+    const row = await db
+      .selectFrom('dbInstance')
+      .select(['topology', 'replicaSetName'])
+      .where('id', '=', mongo.id)
+      .executeTakeFirstOrThrow()
+
+    // The second reads the row the first left: no longer a replica set, so a replica set name is refused, and the row stays coherent.
+    expect(moved?.data?.['updateDbInstance']).toMatchObject({ topology: 'SHARDED', replicaSetName: null })
+    expect(codesOf(renamed as Awaited<ReturnType<typeof gql>>)).toEqual(['BAD_USER_INPUT'])
+    expect(row).toEqual({ topology: 'sharded', replicaSetName: null })
   })
 
   it('takes an SRV host on MongoDB alone, and one that another engine still has stored must be cleared', async () => {

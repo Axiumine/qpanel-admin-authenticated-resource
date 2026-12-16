@@ -9,6 +9,7 @@ const BAD_USER_INPUT = expect.objectContaining({ code: 'BAD_USER_INPUT' }) as un
 describe('AUDIT_ACTIONS', () => {
   it('is every action the services write, by name and sorted', () => {
     expect(AUDIT_ACTIONS).toStrictEqual([
+      'admin_password_reset',
       'admin_setup',
       'email_change_refused',
       'email_change_requested',
@@ -18,7 +19,11 @@ describe('AUDIT_ACTIONS', () => {
       'master_key_rewrapped',
       'password_change_refused',
       'password_changed',
+      'password_confirm_refused',
       'refresh_reuse_detected',
+      'secret_created',
+      'secret_removed',
+      'secret_replaced',
       'secret_revealed'
     ])
     expect([...AUDIT_ACTIONS].sort()).toStrictEqual([...AUDIT_ACTIONS])

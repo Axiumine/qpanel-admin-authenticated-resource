@@ -1,6 +1,7 @@
 import { setTimeout as sleep } from 'node:timers/promises'
 
-import { ADMIN_ID, type Database } from '@axiumine/qpanel-common/db/schema'
+import type { Database } from '@axiumine/qpanel-common/db/schema'
+import { stampPasswordCheck } from '@axiumine/qpanel-common/session/passwordCheck'
 import type { Kysely } from 'kysely'
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest'
 
@@ -24,11 +25,16 @@ const MISSING = '0190aaaa-bbbb-7ccc-8ddd-eeeeffff0000'
 let service: LiveService
 let db: Kysely<Database>
 let authorization: string
+/** The login of `authorization`: the rate limit of a reveal and the password check are both kept per login. */
+let family: string
 
 beforeAll(async () => {
   db = openTestDatabase()
   service = await startLiveService()
-  authorization = (await service.login()).authorization
+  const login = await service.login()
+
+  authorization = login.authorization
+  family = login.familyId
   await clean()
 })
 
@@ -556,10 +562,10 @@ describe('revealSecret', () => {
     service.reported.length = 0
   })
 
-  it('answers RATE_LIMITED past thirty calls in a minute, for the admin, with no audit row and no read of the secret', async () => {
+  it('answers RATE_LIMITED past thirty calls in a minute, for the login, with no audit row and no read of the secret', async () => {
     const account = await create(await instance('limited'), { password: FAKE })
     const userAgent = uniqueUserAgent('limited')
-    const key = service.keys.rateLimit('reveal', ADMIN_ID)
+    const key = service.keys.rateLimit('reveal', family)
 
     await service.run.cluster.incrBy(key, 30)
     await service.run.cluster.expire(key, 60)
@@ -571,6 +577,30 @@ describe('revealSecret', () => {
     expect(JSON.stringify(answer)).not.toContain(FAKE)
     expect(await auditEventsFor(db, userAgent)).toStrictEqual([])
     await service.run.cluster.del(key)
+  })
+
+  // The login stamped the password check, so the other tests reveal at once. Without the stamp (ten minutes gone, or a login that never
+  // typed it) the service asks for the password and reads nothing; `confirmPassword` and a login both leave the stamp this puts back.
+  it('answers PASSWORD_REQUIRED, reading and auditing nothing, once the password check of the login is gone, and reveals when it is back', async () => {
+    const account = await create(await instance('unchecked'), { password: FAKE })
+    const userAgent = uniqueUserAgent('unchecked')
+    const check = service.keys.passwordCheck(family)
+
+    await service.run.cluster.del(check)
+
+    const refused = await reveal(account.secretId as string, userAgent)
+
+    expect(refused).toStrictEqual({
+      data: null,
+      errors: [{ message: 'Password required', extensions: { code: 'PASSWORD_REQUIRED' } }]
+    })
+    expect(JSON.stringify(refused)).not.toContain(FAKE)
+    expect(await auditEventsFor(db, userAgent)).toStrictEqual([])
+
+    await stampPasswordCheck(service.run.cluster, service.keys, family, Date.now())
+
+    expect((await reveal(account.secretId as string, userAgent)).data).toStrictEqual({ revealSecret: FAKE })
+    expect((await auditEventsFor(db, userAgent)).map((event) => event.action)).toStrictEqual(['secret_revealed'])
   })
 
   it('answers 498 with no access token, and reads nothing', async () => {

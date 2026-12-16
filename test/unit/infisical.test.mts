@@ -3,6 +3,7 @@ import { describe, expect, it, vi } from 'vitest'
 
 import { readConfig } from '../../src/config.mts'
 import { INFISICAL_NAMES, INFISICAL_SECRET_PATHS, loadFromInfisical } from '../../src/infisical.mts'
+import { TEST_VERIFY_KEY } from '../support/sessionKeys.mts'
 
 // Every value below is made up, and no test reaches an Infisical.
 
@@ -14,7 +15,7 @@ const SETTINGS = {
   INFISICAL_ENVIRONMENT: 'dev'
 }
 
-/** Everything the service needs, and three names it must never be given. */
+/** Everything the service needs, and four names it must never be given. */
 const FOLDER = {
   REDIS_IS_CLUSTER: '1',
   REDIS_DB1_HOST: 'redis1.invalid',
@@ -26,10 +27,12 @@ const FOLDER = {
   REDIS_USERNAME: 'qpanel_dev',
   REDIS_PASSWORD: 'placeholder',
   REDIS_KEY: 'qpanel_dev:',
+  SESSION_VERIFY_KEY: TEST_VERIFY_KEY,
   DATABASE_URL: 'postgres://db.invalid:5432/qpanel_dev',
   QPANEL_MASTER_KEY_PATH: '/nowhere/master-key.json',
   PORT: '4143',
   KEYGRIP_KEK: 'never given',
+  SESSION_SIGNING_KEY: 'never given',
   DATABASE_MIGRATOR_URL: 'never given',
   NODE_ENV: 'never given'
 }
@@ -65,6 +68,7 @@ describe('what the service takes from Infisical', () => {
       'REDIS_USERNAME',
       'REDIS_PASSWORD',
       'REDIS_KEY',
+      'SESSION_VERIFY_KEY',
       'DATABASE_URL',
       'QPANEL_MASTER_KEY_PATH',
       'REDIS_TLS',
@@ -94,8 +98,8 @@ describe('loadFromInfisical', () => {
     expect(print.mock.calls).toEqual([
       [
         'Infisical: loaded REDIS_IS_CLUSTER, REDIS_DB1_HOST, REDIS_DB1_PORT, REDIS_DB2_HOST, REDIS_DB2_PORT, ' +
-          'REDIS_DB3_HOST, REDIS_DB3_PORT, REDIS_USERNAME, REDIS_PASSWORD, REDIS_KEY, DATABASE_URL, ' +
-          'QPANEL_MASTER_KEY_PATH, PORT; already set, left as they are: none'
+          'REDIS_DB3_HOST, REDIS_DB3_PORT, REDIS_USERNAME, REDIS_PASSWORD, REDIS_KEY, SESSION_VERIFY_KEY, ' +
+          'DATABASE_URL, QPANEL_MASTER_KEY_PATH, PORT; already set, left as they are: none'
       ]
     ])
   })
@@ -105,7 +109,12 @@ describe('loadFromInfisical', () => {
 
     await loadFromInfisical(env, instance().fetch, vi.fn())
 
-    expect([env['KEYGRIP_KEK'], env['DATABASE_MIGRATOR_URL'], env['NODE_ENV']]).toEqual([undefined, undefined, undefined])
+    expect([env['KEYGRIP_KEK'], env['SESSION_SIGNING_KEY'], env['DATABASE_MIGRATOR_URL'], env['NODE_ENV']]).toEqual([
+      undefined,
+      undefined,
+      undefined,
+      undefined
+    ])
   })
 
   it('does nothing and says nothing without the settings', async () => {

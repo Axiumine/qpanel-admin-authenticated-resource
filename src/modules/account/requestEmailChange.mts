@@ -4,6 +4,7 @@ import { deleteEmailChangeToken, issueEmailChangeToken } from '@axiumine/qpanel-
 import { assertUnderRateLimit, RATE_LIMITS } from '@axiumine/qpanel-common/session/rateLimit'
 
 import { writeAuditEvent } from '../../audit/writeAuditEvent.mts'
+import { limitIdentity } from '../../auth/limitIdentity.mts'
 import type { RequestContext } from '../../context.mts'
 import { AppError } from '../../errors/appError.mts'
 import { readEmailClaim } from './claims.mts'
@@ -41,7 +42,7 @@ export async function requestEmailChange(
   const { db, redis, keys, client, mail, session } = context
   const email = readEmailClaim(session)
 
-  await assertUnderRateLimit(redis, keys, RATE_LIMITS.emailChange, ADMIN_ID)
+  await assertUnderRateLimit(redis, keys, RATE_LIMITS.emailChange, limitIdentity(session))
 
   const newEmail = normalizeEmail(args.newEmail)
 
@@ -62,7 +63,8 @@ export async function requestEmailChange(
   const token = await issueEmailChangeToken(redis, keys, {
     newEmail,
     oldEmail: admin.email,
-    passwordChangedAt: admin.passwordChangedAt
+    passwordChangedAt: admin.passwordChangedAt,
+    adminUpdatedAt: admin.updatedAt
   })
 
   if (!((await mail.sendEmailChangeNotice(admin.email, newEmail)) && (await mail.sendEmailChangeLink(newEmail, token)))) {

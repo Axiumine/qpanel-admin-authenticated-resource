@@ -67,7 +67,8 @@ function answering(...entries: [RegExp, Record<string, unknown>[]][]): (sql: str
 }
 
 const DATACENTERS = /^select "id" from "qpanel"."datacenter" where "id" in /u
-const CURRENT = /^select "engine", "topology", "replica_set_name", "srv_host" from "qpanel"."db_instance" where "id" = \$1$/u
+const CURRENT =
+  /^select "engine", "topology", "replica_set_name", "srv_host" from "qpanel"."db_instance" where "id" = \$1 for update$/u
 const INSERT_INSTANCE = /^insert into "qpanel"."db_instance" /u
 const INSTANCE = /^select \* from "qpanel"."db_instance" where "id" = \$1$/u
 const NODES = /^select "qpanel"."db_instance_node".\*, /u
@@ -552,7 +553,7 @@ describe('updateDbInstance over a fake PostgreSQL', () => {
     expect(response.json()).toEqual({ data: { updateDbInstance: EXPECTED } })
     expect(app.fakeDb.queries).toEqual([
       {
-        sql: 'select "engine", "topology", "replica_set_name", "srv_host" from "qpanel"."db_instance" where "id" = $1',
+        sql: 'select "engine", "topology", "replica_set_name", "srv_host" from "qpanel"."db_instance" where "id" = $1 for update',
         parameters: [ID]
       },
       {
@@ -595,7 +596,7 @@ describe('updateDbInstance over a fake PostgreSQL', () => {
 
     expect(app.fakeDb.queries.slice(0, 5)).toEqual([
       {
-        sql: 'select "engine", "topology", "replica_set_name", "srv_host" from "qpanel"."db_instance" where "id" = $1',
+        sql: 'select "engine", "topology", "replica_set_name", "srv_host" from "qpanel"."db_instance" where "id" = $1 for update',
         parameters: [ID]
       },
       { sql: 'select "id" from "qpanel"."datacenter" where "id" in ($1)', parameters: [DC] },

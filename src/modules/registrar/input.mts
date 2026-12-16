@@ -35,7 +35,8 @@ export function readRegistrarName(raw: string | null): string {
 
 /**
  * The site's address, as typed (trimmed), or `null` when blank. It must parse as an absolute `http` or `https` URL: the SPA
- * renders it as a link, and a `javascript:` or `data:` address in a link is a script.
+ * renders it as a link, and a `javascript:` or `data:` address in a link is a script. And it must carry no user name and no password
+ * (`https://user:password@host`): a credential does not belong in a column that is listed, rendered as a link and copied around.
  */
 export function readWebsiteUrl(raw: string): string | null {
   const text = readOptionalText(raw, REGISTRAR_WEBSITE_URL_MAX)
@@ -45,6 +46,8 @@ export function readWebsiteUrl(raw: string): string | null {
   const url = orInvalid(URL.parse(text))
 
   if (url.protocol !== 'http:' && url.protocol !== 'https:') throw new AppError('BAD_USER_INPUT')
+
+  if (url.username !== '' || url.password !== '') throw new AppError('BAD_USER_INPUT')
 
   return text
 }

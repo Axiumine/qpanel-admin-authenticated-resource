@@ -16,6 +16,20 @@ const LABEL = /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/u
 
 const ALL_DIGITS = /^\d+$/u
 
+const NON_ASCII = /[^\u0000-\u007f]/u
+
+/**
+ * The characters the conversion writes with a character that cannot be typed back, so that what is stored is not what was typed: the
+ * vulgar fractions (`½` is stored as `1⁄2`, with U+2044, the fraction slash) and the Catalan `Ŀ` and `ŀ`, U+013F and U+0140 (`paraŀlel`
+ * is stored as `paral·lel`, with a middle dot). They are refused where the name is typed.
+ */
+const NOT_TYPEABLE_BACK = /[\u00BC-\u00BE\u013F\u0140\u2150-\u215F\u2189]/u
+
+/** `true` for text that is only what a person may type, and none of what the conversion would rewrite into something else. */
+function isTyped(raw: string): boolean {
+  return TYPED.test(raw) && !NOT_TYPEABLE_BACK.test(raw)
+}
+
 /**
  * A label that may be stored. A label that starts with `xn--` must also be punycode that decodes to something else (what
  * `domainToUnicode` does with a label it cannot decode is to answer it unchanged).
@@ -31,7 +45,7 @@ function isLabel(label: string): boolean {
  * length first.
  */
 export function normalizeDomainName(raw: string): string | null {
-  if (!TYPED.test(raw)) return null
+  if (!isTyped(raw)) return null
 
   const ascii = domainToASCII(raw)
   const name = ascii.endsWith('.') ? ascii.slice(0, -1) : ascii
@@ -57,7 +71,7 @@ export const APEX_LABEL = '@'
 export function normalizeSubdomainLabel(raw: string, domainName: string): string | null {
   if (raw === APEX_LABEL) return raw
 
-  if (!TYPED.test(raw)) return null
+  if (!isTyped(raw)) return null
 
   const fqdn = domainToASCII(`${raw}.${domainName}`)
   const label = fqdn.slice(0, -(domainName.length + 1))
@@ -73,6 +87,9 @@ export function normalizeSubdomainLabel(raw: string, domainName: string): string
  * its length first.
  */
 export function normalizeHost(raw: string): string | null {
+  // Before the case is folded: U+212A, the Kelvin sign, lower-cases to a plain `k`, and a host is stored as it was typed.
+  if (NON_ASCII.test(raw)) return null
+
   const host = raw.toLowerCase()
 
   if (isIP(host) !== 0) return host.includes('%') ? null : host
@@ -110,8 +127,6 @@ export function normalizeAddress(raw: string): string | null {
 export function toUnicodeName(name: string): string {
   return domainToUnicode(name)
 }
-
-const NON_ASCII = /[^\u0000-\u007f]/u
 
 /**
  * The text of a domain search as it is matched against the A-labels the table stores. A text with a non-ASCII character is

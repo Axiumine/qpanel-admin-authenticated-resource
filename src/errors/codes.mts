@@ -30,6 +30,11 @@ export const ERROR_DEFINITIONS = {
   METHOD_NOT_ALLOWED: { status: 405, message: 'Method not allowed' },
   /** The password the caller sent as "current" is not the admin's. One code for `changePassword` and `requestEmailChange`; a refusal is audited. */
   INVALID_PASSWORD: { status: 400, message: 'Invalid password' },
+  /**
+   * `revealSecret` was asked and the password was not typed within the last ten minutes (qpanel-common's `passwordCheck`). The SPA asks for
+   * the password, sends it to `confirmPassword` and asks again. Nothing was revealed and nothing was audited.
+   */
+  PASSWORD_REQUIRED: { status: 403, message: 'Password required' },
   /** The new password breaks the policy (`checkPassword`). The SPA checks the same policy before it sends, and shows its own words. */
   WEAK_PASSWORD: { status: 400, message: 'Password does not meet the policy' },
   /** The change conflicts with the current state: a unique name taken, a row still referenced. */

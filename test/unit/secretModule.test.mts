@@ -10,7 +10,15 @@ import { afterEach, describe, expect, it } from 'vitest'
 import { ERROR_DEFINITIONS } from '../../src/errors/codes.mts'
 import { updateWithSecrets } from '../../src/modules/secret/store.mts'
 import { startTestApp, type TestApp } from '../support/app.mts'
-import { KEYS, liveSession } from '../support/session.mts'
+import {
+  KEYS,
+  liveSession,
+  mergeRedis,
+  OTHER_FAMILY,
+  OWN_FAMILY,
+  passwordChecked,
+  passwordCheckKey
+} from '../support/session.mts'
 
 /**
  * `revealSecret` over the real Koa and Apollo stack, a fake PostgreSQL and a throwaway master key ring: what it sends and in which order,
@@ -37,7 +45,8 @@ const REVEAL = 'mutation ($id: ID!) { revealSecret(id: $id) }'
 const SELECT = 'select * from "qpanel"."secret" where "id" = $1'
 const AUDIT =
   'insert into "qpanel"."audit_event" ("action", "entity_type", "entity_id", "ip", "user_agent", "detail") values ($1, $2, $3, $4, $5, $6)'
-const LIMIT_KEY = KEYS.rateLimit('reveal', '1')
+/** The caller is the login `OWN_FAMILY`: its allowance is counted under the family, not under the admin. */
+const LIMIT_KEY = KEYS.rateLimit('reveal', OWN_FAMILY)
 const FIXED_500 = {
   errors: [{ message: ERROR_DEFINITIONS.INTERNAL_SERVER_ERROR.message, extensions: { code: 'INTERNAL_SERVER_ERROR' } }],
   data: null
@@ -71,11 +80,24 @@ function secretRow(
 
 async function start(
   row: Record<string, unknown> | undefined,
-  config: { ring?: MasterKeyRing; counters?: Record<string, number>; failsOn?: RegExp; onRead?: (app: TestApp) => void } = {}
+  config: {
+    ring?: MasterKeyRing
+    counters?: Record<string, number>
+    failsOn?: RegExp
+    onRead?: (app: TestApp) => void
+    /** The login of the caller; `OWN_FAMILY` unless told. The password was typed in it just now, so a reveal asks for nothing. */
+    familyId?: string
+  } = {}
 ): Promise<TestApp> {
+  const familyId = config.familyId ?? OWN_FAMILY
+
   running = await startTestApp({
     masterKeyRing: config.ring ?? RING,
-    redis: { ...liveSession(1800), ...(config.counters === undefined ? {} : { counters: config.counters }) },
+    redis: mergeRedis(
+      liveSession(1800, { adminId: '1', email: 'admin@example.test', familyId }),
+      passwordChecked(familyId),
+      ...(config.counters === undefined ? [] : [{ counters: config.counters }])
+    ),
     db: {
       ...(config.failsOn === undefined ? {} : { failsOn: config.failsOn }),
       rows: (sql) => {
@@ -134,15 +156,31 @@ describe('revealSecret', () => {
     expect((await reveal(app)).json()).toStrictEqual({ data: { revealSecret: odd } })
   })
 
-  it('counts one hit of the reveal limiter for the admin before it reads anything', async () => {
+  it('counts one hit of the reveal limiter for the login before it reads anything, and asks for the password check after it', async () => {
     let seen: string[] = []
     const app = await start(secretRow(FAKE), { onRead: (current) => (seen = [...current.redis.calls]) })
 
     await reveal(app)
 
     expect(RATE_LIMITS.revealSecret).toStrictEqual({ bucket: 'reveal', limit: 30, windowSeconds: 60 })
-    expect(seen.slice(-2)).toStrictEqual([`incr ${LIMIT_KEY}`, `expire ${LIMIT_KEY}`])
+    expect(seen.slice(-3)).toStrictEqual([`incr ${LIMIT_KEY}`, `expire ${LIMIT_KEY}`, `hGet ${passwordCheckKey(OWN_FAMILY)} at`])
     expect(app.redis.calls.filter((call) => call.startsWith('incr '))).toStrictEqual([`incr ${LIMIT_KEY}`])
+  })
+
+  // A thief who holds one access token spends that login's allowance and nobody else's.
+  it('counts the calls of a login on their own, not those of the admin or of another login', async () => {
+    const app = await start(secretRow(FAKE), {
+      counters: { [KEYS.rateLimit('reveal', '1')]: 30, [KEYS.rateLimit('reveal', OTHER_FAMILY)]: 30 }
+    })
+
+    expect((await reveal(app)).json()).toStrictEqual({ data: { revealSecret: FAKE } })
+    expect(app.redis.calls.filter((call) => call.startsWith('incr '))).toStrictEqual([`incr ${LIMIT_KEY}`])
+  })
+
+  it('refuses the call of a login whose own allowance is spent', async () => {
+    const app = await start(secretRow(FAKE), { counters: { [LIMIT_KEY]: 30 } })
+
+    expect(errorCodes(await reveal(app))).toStrictEqual(['RATE_LIMITED'])
   })
 
   it('lets the thirtieth call of the minute through', async () => {

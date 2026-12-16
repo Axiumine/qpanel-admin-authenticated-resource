@@ -86,9 +86,35 @@ describe('normalizeDomainName', () => {
     ['an A-label in the top-level domain that does not decode', 'example.xn--a'],
     ['nothing', ''],
     ['a letter the conversion refuses (a tatweel)', 'a\u0640b.com'],
-    ['an emoji', '😀.com']
+    ['an emoji', '😀.com'],
+    // The conversion writes these with a character that cannot be typed back: `½` is stored as `1⁄2`, `paraŀlel` as `paral·lel`.
+    ['a vulgar fraction, one half', 'a½.com'],
+    ['a vulgar fraction, one quarter', '¼.com'],
+    ['a vulgar fraction, three quarters', 'example.com¾'],
+    ['the first of the Latin-1 fractions', 'a\u00BCb.com'],
+    ['the last of the Latin-1 fractions', 'a\u00BEb.com'],
+    ['a fraction with a numerator one', 'a\u2150.com'],
+    ['a fraction of the Number Forms block, the last', 'a\u215F.com'],
+    ['a fraction numerator one, with a slash', 'a\u215Fb.com'],
+    ['zero thirds', 'a\u2189.com'],
+    ['a capital Catalan l with a middle dot', 'paraĿlel.cat'],
+    ['a small Catalan l with a middle dot', 'paraŀlel.cat'],
+    ['a Catalan l with a middle dot, in the last label', 'example.caŀ']
   ])('refuses %s', (_label, raw) => {
     expect(normalizeDomainName(raw)).toBeNull()
+  })
+
+  // Only the fractions and the Catalan l are refused: their neighbours in the code charts, which the conversion rewrites into a character
+  // that can be typed, are stored as before.
+  it.each([
+    ['a superscript two, just before the fractions', 'a\u00B2.com', 'a2.com'],
+    ['a feminine ordinal indicator, a letter, just before them', 'a\u00AAb.com', 'aab.com'],
+    ['a small l with a caron, just before the Catalan l', 'a\u013Eb.com', 'xn--ab-lqa.com'],
+    ['a capital l with a stroke, just after it', 'a\u0141b.com', 'xn--ab-xqa.com'],
+    ['a Roman numeral one, just after the fractions', 'a\u2160b.com', 'aib.com'],
+    ['a plain letter l', 'paralel.cat', 'paralel.cat']
+  ])('stores %s', (_label, raw, expected) => {
+    expect(normalizeDomainName(raw)).toBe(expected)
   })
 
   it('accepts the top-level domain of an IDN, which is not all digits', () => {
@@ -136,7 +162,13 @@ describe('normalizeSubdomainLabel', () => {
     ['a slash', 'a/b'],
     ['a label of 64 characters', label(64)],
     ['an A-label that does not decode', 'xn--a'],
-    ['an emoji', '😀']
+    ['an emoji', '😀'],
+    ['a vulgar fraction', 'a½'],
+    ['a vulgar fraction in the second label', 'api.¾'],
+    ['a fraction of the Number Forms block', 'a\u2153b'],
+    ['zero thirds', 'a\u2189'],
+    ['a capital Catalan l with a middle dot', 'paraĿlel'],
+    ['a small Catalan l with a middle dot', 'api.paraŀlel']
   ])('refuses %s', (_label, raw) => {
     expect(normalizeSubdomainLabel(raw, 'example.com')).toBeNull()
   })
@@ -232,7 +264,7 @@ describe('normalizeHost', () => {
     ['a last label with a digit', 'example.c0m', 'example.c0m'],
     ['an A-label', 'xn--mller-kva.de', 'xn--mller-kva.de'],
     ['one final dot, dropped', 'example.com.', 'example.com'],
-    ['an IPv4 address', '192.168.100.7', '192.168.100.7'],
+    ['an IPv4 address', '192.0.2.7', '192.0.2.7'],
     ['an IPv6 address', '::1', '::1'],
     ['an IPv6 address in capitals', '2001:DB8::AB', '2001:db8::ab'],
     ['a label of 63 characters', `${label(63)}.com`, `${label(63)}.com`],
@@ -261,6 +293,12 @@ describe('normalizeHost', () => {
     ['a zone id', 'fe80::1%eth0'],
     ['a percent escape', 'a%41.com'],
     ['a non-ASCII letter', 'müller.de'],
+    // Found by the property test: the Kelvin sign lower-cases to a plain `k`, so `K` was stored as the host `k`.
+    ['the Kelvin sign', '\u212A'],
+    ['the Kelvin sign inside a name', 'db\u212A1.example.com'],
+    ['the Kelvin sign in an IPv6-looking text', '2001:db8::\u212A'],
+    ['a capital dotted I', 'DB\u0130.example.com'],
+    ['a full-width letter', 'ＤＢ1.example.com'],
     ['a number', '5432'],
     ['a last label that is all digits', 'example.123'],
     ['a short dotted number that is no address', '1.2.3'],

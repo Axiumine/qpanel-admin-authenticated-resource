@@ -5,6 +5,7 @@ import type { AddressInfo } from 'node:net'
 import { readMasterKeyRing } from '@axiumine/qpanel-common/encryption/masterKeyRing'
 import { assertRedisNamespace } from '@axiumine/qpanel-common/session/keygrip'
 import { createKeyspace } from '@axiumine/qpanel-common/session/keyspace'
+import { createSessionVerifier } from '@axiumine/qpanel-common/session/sessionSignature'
 
 import { type App, createApp } from './app.mts'
 import { BootError } from './boot.mts'
@@ -37,20 +38,20 @@ function loadMasterKeyRing(path: string): ReturnType<typeof readMasterKeyRing> {
 }
 
 /** Binds the port. `once` rejects with the `error` event when it comes first (EADDRINUSE, EACCES), and leaves no listener behind. */
-async function listen(server: Server, port: number): Promise<void> {
+async function listen(server: Server, port: number, host: string): Promise<void> {
   const listening = once(server, 'listening')
 
-  server.listen(port)
+  server.listen({ port, host })
   await listening
 }
 
 /** Binds the app to a port. Apollo is stopped when the port cannot be bound, so a failed boot leaves nothing running. */
-async function serve(app: App, port: number): Promise<Server> {
+async function serve(app: App, port: number, host: string): Promise<Server> {
   const handle = app.koa.callback()
   const server = createServer((request, response) => void handle(request, response))
 
   try {
-    await listen(server, port)
+    await listen(server, port, host)
   } catch (error) {
     await app.apollo.stop()
     throw error
@@ -89,7 +90,7 @@ export async function startServer(
   const stores = await open(config, report)
 
   try {
-    const keys = createKeyspace(config.redisKey)
+    const keys = createKeyspace(config.redisKey, createSessionVerifier(config.sessionVerifyKey))
 
     await assertRedisNamespace(stores.redis, keys)
     await selectOne(stores.db)
@@ -115,11 +116,11 @@ export async function startServer(
     }
     const app = await createApp(deps, {
       modules: MODULES,
-      production: config.production,
+      introspection: config.introspection,
       trustProxy: config.trustProxy,
       ...appOptions
     })
-    const server = await serve(app, config.port)
+    const server = await serve(app, config.port, config.host)
 
     return {
       app,

@@ -24,6 +24,8 @@ export interface FakeRedis extends AppRedis {
   string(key: string): { readonly value: string; readonly expiresInSeconds: number } | undefined
   /** Adds the fields to the hash under `key`, as another service would while this one works. Not logged. */
   put(key: string, hash: Readonly<Record<string, string>>): void
+  /** The seconds the last `expire` gave `key` to live, or `undefined` when none did. Never logged. */
+  expiresIn(key: string): number | undefined
 }
 
 /** An in-memory stand-in for the commands the service uses, plus `ping`. Logs every call. */
@@ -32,6 +34,7 @@ export function createFakeRedis(options: FakeRedisOptions = {}): FakeRedis {
   const hashes = new Map(Object.entries(options.hashes ?? {}).map(([key, hash]) => [key, { ...hash }]))
   const counters = new Map(Object.entries(options.counters ?? {}))
   const strings = new Map<string, { value: string; expiresInSeconds: number }>()
+  const expirations = new Map<string, number>()
 
   return {
     calls,
@@ -43,6 +46,16 @@ export function createFakeRedis(options: FakeRedisOptions = {}): FakeRedis {
     string: (key) => strings.get(key),
     put: (key, hash) => {
       hashes.set(key, { ...hashes.get(key), ...hash })
+    },
+    expiresIn: (key) => expirations.get(key),
+    hSet(key, value) {
+      calls.push(`hSet ${key}`)
+
+      const hash = hashes.get(key) ?? {}
+
+      hashes.set(key, { ...hash, ...value })
+
+      return Promise.resolve(Object.keys(value).filter((field) => !(field in hash)).length)
     },
     hGetAll(key) {
       calls.push(`hGetAll ${key}`)
@@ -98,8 +111,9 @@ export function createFakeRedis(options: FakeRedisOptions = {}): FakeRedis {
 
       return Promise.resolve(count)
     },
-    expire(key) {
+    expire(key, seconds) {
       calls.push(`expire ${key}`)
+      expirations.set(key, seconds)
 
       return Promise.resolve(true)
     },

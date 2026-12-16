@@ -17,6 +17,7 @@ describe('ERROR_DEFINITIONS', () => {
       BAD_REQUEST: { status: 400, message: 'Bad request' },
       BAD_USER_INPUT: { status: 400, message: 'Invalid input' },
       INVALID_PASSWORD: { status: 400, message: 'Invalid password' },
+      PASSWORD_REQUIRED: { status: 403, message: 'Password required' },
       WEAK_PASSWORD: { status: 400, message: 'Password does not meet the policy' },
       NOT_FOUND: { status: 404, message: 'Not found' },
       MAIL_UNAVAILABLE: { status: 503, message: 'Email is not available' },

@@ -435,7 +435,8 @@ in the `errors` array of a **200** response, as GraphQL does: the client branche
 | `FORBIDDEN` | 403 | Forbidden | see above |
 | `BAD_REQUEST` | 400 | Bad request | bad JSON, a body with no operation, a syntax error, a validation error, a query over the depth, selection or token limit, failed CSRF prevention |
 | `BAD_USER_INPUT` | 400 | Invalid input | a variable that does not coerce, or an argument a module refuses (a blank name, a text over its cap, a bad email, IBAN, country code or icon, a limit outside 1-100); a database check or length violation (`23514`, `22001`) |
-| `INVALID_PASSWORD` | 400 | Invalid password | the "current password" of `changePassword` or `requestEmailChange` is not the admin's. Audited |
+| `INVALID_PASSWORD` | 400 | Invalid password | the "current password" of `changePassword` or `requestEmailChange`, or the password of `confirmPassword`, is not the admin's. Audited |
+| `PASSWORD_REQUIRED` | 403 | Password required | `revealSecret` when the password was not typed within the last ten minutes: the SPA asks for it, sends `confirmPassword` and asks again. Nothing was revealed or audited |
 | `WEAK_PASSWORD` | 400 | Password does not meet the policy | the new password of `changePassword` breaks the policy |
 | `NOT_FOUND` | 404 | Not found | an unknown path, a missing row, or an id that is not a UUID |
 | `MAIL_UNAVAILABLE` | 503 | Email is not available | `requestEmailChange` on a server with no mail set up, after the password check |
@@ -447,7 +448,7 @@ in the `errors` array of a **200** response, as GraphQL does: the client branche
 | `INTERNAL_SERVER_ERROR` | 500 | Internal server error | anything else. **Masked**: the cause goes to `src/errors/report.mts`, which logs a name and a code, never a message or a stack (and see "Error reporting") |
 
 **The codes are a contract with the SPA.** Never rename one. A new one goes in `src/errors/codes.mts` with its message and in this table.
-`INVALID_PASSWORD`, `WEAK_PASSWORD`, `MAIL_UNAVAILABLE` and `MAIL_FAILED` are answered inside a resolver, so they travel in the `errors` array of a **200**: the
+`INVALID_PASSWORD`, `PASSWORD_REQUIRED`, `WEAK_PASSWORD`, `MAIL_UNAVAILABLE` and `MAIL_FAILED` are answered inside a resolver, so they travel in the `errors` array of a **200**: the
 status above is the one a client would get outside execution, and none is a session-ending status (the SPA ends a session on 401, 412, 499 and `FORBIDDEN`).
 
 ### Error reporting
@@ -490,7 +491,7 @@ password, a hash or a token in `detail`.** A rate-limited request writes no row,
 - `auditActions: [String!]!` answers the sorted list the filter takes (`src/modules/audit/actions.mts`, the eleven actions of the root `docs/data-model.md`, written by this service and by public-authorization, authorization and `qpanel-db-setup`).
   The column is free text, so **a new action is added there in the same change as its writer**, or the log cannot be filtered by it.
 
-Apollo runs with `csrfPrevention: true`, stack traces off, introspection off when `NODE_ENV=production`, a query depth limit of 10, at most 1000 selections in an operation (a fragment's
+Apollo runs with `csrfPrevention: true`, stack traces off, introspection on only when `NODE_ENV` is `development` or `test`, **one root field per operation** (an alias runs a field again, so a thousand aliases would be a thousand runs), a query depth limit of 10, at most 1000 selections in an operation (a fragment's
 counted at every spread) and 5000 tokens in a document, batching off
 and no landing page (a GET never reaches it). The endpoint is POST only, and the only body type read is JSON.
 
@@ -558,10 +559,12 @@ A failure after step 3 closes the datastores first. SIGINT and SIGTERM stop the 
 | `REDIS_USERNAME` `REDIS_PASSWORD` | yes | the ACL user of the environment (`qpanel_dev`, `qpanel_staging`, `qpanel_prod`) |
 | `REDIS_KEY` | yes | `qpanel_<env>:`, trailing colon included. The prefix of every key |
 | `DATABASE_URL` | yes | the **app role's** URL (`qpanel_<env>_app`), never a migrator or a superuser |
+| `SESSION_VERIFY_KEY` | yes | the public key (base64 of 32 bytes) the sessions are checked with: this service only reads sessions, it cannot write one (ADR-053). Not a secret |
 | `QPANEL_MASTER_KEY_PATH` | yes | the master key file (read once at boot) |
 | `PORT` | no | default 4143; `0` asks for a free one |
-| `NODE_ENV` | no | `production` turns introspection off |
-| `TRUST_PROXY` | no | `1` behind nginx |
+| `HOST` | no | address to listen on, `127.0.0.1` by default: nginx, on the same host, reaches it |
+| `NODE_ENV` | no | introspection is on only for `development` and `test`; any other value, or none, turns it off |
+| `TRUST_PROXY` | no | `1` behind nginx: the client address is the **last** `X-Forwarded-For` entry, the one nginx appends |
 | `SOCKETLABS_SERVER_ID` `SOCKETLABS_SERVER_APIKEY` `EMAIL_FROM` | no | mail for the email change; all three or none (`### Mail`). `APP_DOMAIN` (base URL of the SPA) and `PLATFORM_NAME` go with them |
 | `DSN` | no | the Sentry DSN (`### Error reporting`); empty or absent, Sentry is not started |
 | `DATABASE_URL_TEST` | tests | `qpanel_test_app` on `qpanel_test`; the test helper refuses any other role or database |

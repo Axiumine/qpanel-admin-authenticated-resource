@@ -6,7 +6,8 @@ import { parseBearer } from '../../src/auth/bearer.mts'
 import { createAuthMiddleware } from '../../src/auth/middleware.mts'
 import { AppError } from '../../src/errors/appError.mts'
 import { createFakeRedis } from '../support/fakeRedis.mts'
-import { KEYS, liveSession, TOKEN } from '../support/session.mts'
+import { KEYS, liveSession, OWN_FAMILY, TOKEN } from '../support/session.mts'
+import { OTHER_SIGNER, sealed, TEST_SIGNER } from '../support/sessionKeys.mts'
 
 const UUID = '0b1c2d3e-4f5a-4b6c-8d7e-9f0a1b2c3d4e'
 
@@ -113,6 +114,62 @@ describe('authenticate', () => {
     const redis = createFakeRedis({ failReads: true })
 
     await expect(authenticate(redis, KEYS, `Bearer ${TOKEN}`)).rejects.toThrow('redis is down')
+  })
+})
+
+// ADR-053: a session is a Redis hash, and whoever can write Redis could write one. A hash counts only with the signature of the key
+// that writes sessions, for its own Redis key and its own fields. This service holds the public half and checks; it cannot sign.
+describe('authenticate and the signature of the session hash', () => {
+  const key = KEYS.session(TOKEN)
+  const fields = { adminId: ADMIN_ID, email: 'admin@example.test', familyId: OWN_FAMILY }
+  const signed = sealed(key, fields)
+  const withoutEmail = Object.fromEntries(Object.entries(signed).filter(([name]) => name !== 'email'))
+
+  it('opens a hash that was sealed for its key, and answers its fields without the signature', async () => {
+    const redis = createFakeRedis({ hashes: { [key]: signed } })
+
+    await expect(authenticate(redis, KEYS, `Bearer ${TOKEN}`)).resolves.toStrictEqual({
+      adminId: ADMIN_ID,
+      claims: { email: 'admin@example.test', familyId: OWN_FAMILY },
+      accessKey: key
+    })
+  })
+
+  it.each([
+    ['no signature at all', fields],
+    ['an empty signature', { ...fields, sig: '' }],
+    ['a signature of another key', OTHER_SIGNER.seal(key, fields)],
+    ['a signature made for another Redis key', sealed(KEYS.session('access:6f1c2d3e-4f5a-4b6c-8d7e-9f0a1b2c3d4e'), fields)],
+    ['a field added after it was signed', { ...signed, role: 'admin' }],
+    ['a field removed after it was signed', withoutEmail],
+    ['a field changed after it was signed', { ...signed, email: 'someone@example.test' }],
+    ['an admin id changed after it was signed', { ...signed, adminId: '2' }],
+    ['a signature in capitals', { ...signed, sig: (signed['sig'] ?? '').toUpperCase() }],
+    ['a signature cut short', { ...signed, sig: (signed['sig'] ?? '').slice(0, -2) }]
+  ])('answers UNAUTHENTICATED for a hash with %s: it is no session, not even a refused one', async (_label, hash) => {
+    const redis = createFakeRedis({ hashes: { [key]: hash } })
+
+    await expect(authenticate(redis, KEYS, `Bearer ${TOKEN}`)).rejects.toEqual(new AppError('UNAUTHENTICATED'))
+    expect(redis.calls).toStrictEqual([`hGetAll ${key}`])
+  })
+
+  it('answers UNAUTHENTICATED, and not FORBIDDEN, for an unsigned hash that names another admin: nothing in it is believed', async () => {
+    const redis = createFakeRedis({ hashes: { [key]: { adminId: '2', email: 'admin@example.test' } } })
+
+    await expect(authenticate(redis, KEYS, `Bearer ${TOKEN}`)).rejects.toMatchObject({ code: 'UNAUTHENTICATED' })
+  })
+
+  it('reads with the key it is given: a keyspace that holds another public key refuses what this one accepts', async () => {
+    const redis = createFakeRedis({ hashes: { [key]: OTHER_SIGNER.seal(key, fields) } })
+    const otherKeys = { ...KEYS, sessions: OTHER_SIGNER }
+
+    await expect(authenticate(redis, otherKeys, `Bearer ${TOKEN}`)).resolves.toMatchObject({ adminId: ADMIN_ID })
+    await expect(authenticate(redis, KEYS, `Bearer ${TOKEN}`)).rejects.toMatchObject({ code: 'UNAUTHENTICATED' })
+  })
+
+  it('is read with a verifier that cannot write a session: the keyspace of the service has no way to seal', () => {
+    expect('seal' in KEYS.sessions).toBe(false)
+    expect('seal' in TEST_SIGNER).toBe(true)
   })
 })
 

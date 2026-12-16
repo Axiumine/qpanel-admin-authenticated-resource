@@ -58,7 +58,7 @@ export async function startTestApp(config: TestAppOptions = {}): Promise<TestApp
   }
   const app = await createApp(deps, {
     modules: config.modules ?? MODULES,
-    production: false,
+    introspection: true,
     trustProxy: false,
     healthTimeoutMs: 200,
     ...config.options

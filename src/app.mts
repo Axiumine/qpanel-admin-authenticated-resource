@@ -8,6 +8,7 @@ import { createFormatError } from './errors/format.mts'
 import { createErrorHandler } from './errors/handler.mts'
 import type { GraphQLModule } from './graphql/module.mts'
 import { buildSchema } from './graphql/schema.mts'
+import { singleRootField } from './graphql/singleRootField.mts'
 import { createHealthMiddleware } from './health/health.mts'
 import { createGraphqlRoute } from './http/graphqlRoute.mts'
 
@@ -22,8 +23,8 @@ export const MAX_QUERY_TOKENS = 5000
 
 export interface AppOptions {
   readonly modules: readonly GraphQLModule[]
-  /** `NODE_ENV=production`: introspection is off. */
-  readonly production: boolean
+  /** `NODE_ENV` is `development` or `test`: introspection is on. Otherwise it is off. */
+  readonly introspection: boolean
   /** `TRUST_PROXY=1`: the client address comes from `X-Forwarded-For`. */
   readonly trustProxy: boolean
   /** How long a health probe may take (tests shorten it). */
@@ -46,7 +47,7 @@ export async function createApp(deps: AppDeps, options: AppOptions): Promise<App
     csrfPrevention: true,
     // The process lifecycle is src/index.mts's: Apollo's own SIGINT/SIGTERM handlers would re-raise the signal behind its back.
     stopOnTerminationSignals: false,
-    introspection: !options.production,
+    introspection: options.introspection,
     includeStacktraceInErrorResponses: false,
     // ⚠️ graphql-depth-limit walks a fragment again at every spread, synchronously and with no memory: a few hundred bytes of
     // fragments that spread each other would hold the event loop for hours, and an unknown or cyclic one makes it throw. With a
@@ -54,7 +55,7 @@ export async function createApp(deps: AppDeps, options: AppOptions): Promise<App
     // limit bounds what is left: how many operations one document can make the depth rule walk.
     maxRecursiveSelections: MAX_RECURSIVE_SELECTIONS,
     parseOptions: { maxLexicalTokens: MAX_QUERY_TOKENS },
-    validationRules: [depthLimit(MAX_QUERY_DEPTH)],
+    validationRules: [depthLimit(MAX_QUERY_DEPTH), singleRootField],
     formatError: createFormatError(deps.report)
   })
 
@@ -63,6 +64,9 @@ export async function createApp(deps: AppDeps, options: AppOptions): Promise<App
   const koa = new Koa()
 
   koa.proxy = options.trustProxy
+  // ⚠️ The one address nginx appended, the last of `X-Forwarded-For`: the ones before it are what the client wrote. Without a limit
+  // Koa takes the first, and a caller picks the address that is written to the audit rows and counted by the rate limits.
+  koa.maxIpsCount = 1
   koa.on('error', deps.report)
   koa.use(createErrorHandler(deps.report))
   koa.use(createHealthMiddleware(deps, options.healthTimeoutMs))

@@ -1,3 +1,5 @@
+import { TEST_VERIFY_KEY } from './sessionKeys.mts'
+
 /** A complete, valid environment for `readConfig`. Every value is made up: nothing here reaches a datastore. */
 export function validEnv(overrides: Record<string, string | undefined> = {}): NodeJS.ProcessEnv {
   return {
@@ -11,6 +13,7 @@ export function validEnv(overrides: Record<string, string | undefined> = {}): No
     REDIS_USERNAME: 'qpanel_dev',
     REDIS_PASSWORD: 'x-made-up-redis-password',
     REDIS_KEY: 'qpanel_dev:',
+    SESSION_VERIFY_KEY: TEST_VERIFY_KEY,
     DATABASE_URL: 'postgresql://qpanel_dev_app:x-made-up-db-password@postgres.test:5432/qpanel_dev?sslmode=disable',
     QPANEL_MASTER_KEY_PATH: '/nonexistent/qpanel-master.key',
     ...overrides

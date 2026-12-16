@@ -4,9 +4,9 @@ import { describeClient, normalizeIp, USER_AGENT_MAX_LENGTH } from '../../src/ht
 
 describe('normalizeIp', () => {
   it.each([
-    ['an IPv4 address', '192.168.100.7', '192.168.100.7'],
+    ['an IPv4 address', '192.0.2.7', '192.0.2.7'],
     ['an IPv6 address', '2001:db8::1', '2001:db8::1'],
-    ['an IPv4-mapped IPv6 address', '::ffff:192.168.100.7', '192.168.100.7'],
+    ['an IPv4-mapped IPv6 address', '::ffff:192.0.2.7', '192.0.2.7'],
     ['an upper-case IPv4-mapped IPv6 address', '::FFFF:10.0.0.1', '10.0.0.1'],
     ['an IPv6 address with a zone id', 'fe80::1%eth0', 'fe80::1'],
     ['an IPv6 address with an empty zone id', 'fe80::1%', 'fe80::1'],

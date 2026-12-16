@@ -4,6 +4,7 @@
  * log cannot be filtered by it. Sorted, because the SPA shows the list as it comes.
  */
 export const AUDIT_ACTIONS = [
+  'admin_password_reset',
   'admin_setup',
   'email_change_refused',
   'email_change_requested',
@@ -13,7 +14,11 @@ export const AUDIT_ACTIONS = [
   'master_key_rewrapped',
   'password_change_refused',
   'password_changed',
+  'password_confirm_refused',
   'refresh_reuse_detected',
+  'secret_created',
+  'secret_removed',
+  'secret_replaced',
   'secret_revealed'
 ] as const
 

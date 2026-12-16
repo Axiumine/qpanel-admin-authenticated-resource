@@ -15,8 +15,10 @@ const REQUEST = `mutation ($newEmail: String!, $currentPassword: String!) {
   requestEmailChange(newEmail: $newEmail, currentPassword: $currentPassword)
 }`
 const USER_AGENT = 'qpanel-test/request-email-change'
-const SELECT = 'select "password_hash", "email", "password_changed_at" from "qpanel"."admin" where "id" = $1'
+const SELECT = 'select "password_hash", "email", "password_changed_at", "updated_at" from "qpanel"."admin" where "id" = $1'
 const CHANGED_AT = new Date('2026-11-01T10:20:30.456Z')
+/** When the `admin` row was last written: not the time of the password change, so a test sees which one is stored where. */
+const UPDATED_AT = new Date('2026-11-15T07:08:09.123Z')
 const AUDIT =
   'insert into "qpanel"."audit_event" ("action", "entity_type", "entity_id", "ip", "user_agent", "detail") values ($1, $2, $3, $4, $5, $6)'
 const LIMITER_KEY = KEYS.rateLimit('email-change', '1')
@@ -36,13 +38,25 @@ afterEach(async () => {
 })
 
 /** The `admin` row the fake database answers: the stored hash, an address and the time of the last password change. */
-const adminRow = (email: string = OLD_EMAIL) => ({ password_hash: storedHash, email, password_changed_at: CHANGED_AT })
+const adminRow = (email: string = OLD_EMAIL) => ({
+  password_hash: storedHash,
+  email,
+  password_changed_at: CHANGED_AT,
+  updated_at: UPDATED_AT
+})
 
 async function start(
-  config: { mail?: FakeMailer | null; counters?: Record<string, number>; email?: string | null; rowEmail?: string } = {}
+  config: {
+    mail?: FakeMailer | null
+    counters?: Record<string, number>
+    email?: string | null
+    rowEmail?: string
+    familyId?: string
+  } = {}
 ): Promise<{ app: TestApp; mail: FakeMailer | undefined }> {
   const mail = config.mail === null ? undefined : (config.mail ?? createFakeMailer())
-  const claims = config.email === null ? { adminId: '1' } : { adminId: '1', email: config.email ?? OLD_EMAIL }
+  const session = config.email === null ? { adminId: '1' } : { adminId: '1', email: config.email ?? OLD_EMAIL }
+  const claims = config.familyId === undefined ? session : { ...session, familyId: config.familyId }
 
   running = await startTestApp({
     redis: { ...liveSession(1800, claims), ...(config.counters === undefined ? {} : { counters: config.counters }) },
@@ -93,9 +107,25 @@ describe('Mutation.requestEmailChange', () => {
     expect(await readEmailChangeToken({ get: () => Promise.resolve(app.redis.string(key)?.value) }, KEYS, token)).toEqual({
       newEmail: NEW_EMAIL,
       oldEmail: OLD_EMAIL,
-      passwordChangedAt: CHANGED_AT
+      passwordChangedAt: CHANGED_AT,
+      adminUpdatedAt: UPDATED_AT
     })
     expect(app.redis.calls.filter((call) => call.startsWith('set '))).toEqual([`set ${key}`])
+  })
+
+  // S-17: the link is bound to the row as it was. An address that goes away and comes back still writes the row, so the time moves.
+  it('binds the change to the time the admin row was last written, which is not the time of the password change', async () => {
+    const { app, mail } = await start()
+
+    await request(app, NEW_EMAIL, CURRENT)
+
+    const token = mailedToken(mail as FakeMailer)
+    const stored = JSON.parse(app.redis.string(KEYS.emailChange(token))?.value ?? '{}') as Record<string, unknown>
+
+    expect(stored['adminUpdatedAt']).toBe(UPDATED_AT.toISOString())
+    expect(stored['passwordChangedAt']).toBe(CHANGED_AT.toISOString())
+    expect(stored['adminUpdatedAt']).not.toBe(stored['passwordChangedAt'])
+    expect(Object.keys(stored).sort()).toEqual(['adminUpdatedAt', 'newEmail', 'oldEmail', 'passwordChangedAt'])
   })
 
   it('binds the change to the address and the password time of the admin row, not to the session claim', async () => {
@@ -108,7 +138,8 @@ describe('Mutation.requestEmailChange', () => {
 
     expect(await readEmailChangeToken({ get: () => Promise.resolve(stored) }, KEYS, token)).toMatchObject({
       oldEmail: 'row.address@example.test',
-      passwordChangedAt: CHANGED_AT
+      passwordChangedAt: CHANGED_AT,
+      adminUpdatedAt: UPDATED_AT
     })
     expect(mail?.sent[0]).toEqual({ kind: 'notice', oldEmail: 'row.address@example.test', newEmail: NEW_EMAIL })
   })
@@ -148,7 +179,8 @@ describe('Mutation.requestEmailChange', () => {
 
     await request(app, NEW_EMAIL, CURRENT)
 
-    expect(app.fakeDb.statements.some((sql) => /update|delete/iu.test(sql))).toBe(false)
+    // The verb opens the statement: the select names the `updated_at` column, which is no write.
+    expect(app.fakeDb.statements.some((sql) => /^\s*(update|delete)\s/iu.test(sql))).toBe(false)
     expect(app.fakeDb.transactions).toEqual([])
   })
 
@@ -260,6 +292,31 @@ describe('Mutation.requestEmailChange', () => {
 
     expect(errorCode(response)).toEqual(['RATE_LIMITED'])
     expect(app.fakeDb.statements).toEqual([])
+    expect(mail?.sent).toEqual([])
+  })
+
+  // A thief who holds one access token spends that login's allowance and nobody else's.
+  it('counts the requests of a login on their own, not those of the admin or of another login', async () => {
+    const { app } = await start({
+      familyId: 'family-of-the-caller',
+      counters: {
+        [KEYS.rateLimit('email-change', '1')]: RATE_LIMITS.emailChange.limit,
+        [KEYS.rateLimit('email-change', 'family-of-another-device')]: RATE_LIMITS.emailChange.limit
+      }
+    })
+
+    expect((await request(app, NEW_EMAIL, CURRENT)).json()).toEqual({ data: { requestEmailChange: true } })
+    expect(app.redis.calls).toContain(`incr ${KEYS.rateLimit('email-change', 'family-of-the-caller')}`)
+    expect(app.redis.calls).not.toContain(`incr ${LIMITER_KEY}`)
+  })
+
+  it('refuses the request of a login whose own allowance is spent', async () => {
+    const { app, mail } = await start({
+      familyId: 'family-of-the-caller',
+      counters: { [KEYS.rateLimit('email-change', 'family-of-the-caller')]: RATE_LIMITS.emailChange.limit }
+    })
+
+    expect(errorCode(await request(app, NEW_EMAIL, CURRENT))).toEqual(['RATE_LIMITED'])
     expect(mail?.sent).toEqual([])
   })
 

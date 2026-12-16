@@ -42,6 +42,7 @@ describe('buildSchema', () => {
   it('has the Mutation root the account module extends', () => {
     expect(Object.keys(buildSchema(MODULES).getMutationType()?.getFields() ?? {})).toEqual([
       'changePassword',
+      'confirmPassword',
       'requestEmailChange',
       'createRegistrar',
       'updateRegistrar',
@@ -908,6 +909,7 @@ describe('the management account schema', () => {
     // are those of a way to log in and of an SSH key.
     expect(names.filter((name) => /password|plaintext|cipher|secret|dek|authTag|iv$/iu.test(name)).sort()).toEqual([
       'changePassword',
+      'confirmPassword',
       'hasPassword',
       'hasPassword',
       'hasPassword',

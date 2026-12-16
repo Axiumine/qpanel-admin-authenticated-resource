@@ -99,6 +99,23 @@ describe('main', () => {
     expect(opened()).toBe(0)
   })
 
+  it('prints the variable, and no part of its value, when SESSION_VERIFY_KEY is no key, and closes what it opened', async () => {
+    keyDir = createKeyDir()
+    const lines: string[] = []
+    const { open, opened } = openFake()
+
+    await expect(
+      main(
+        validEnv({ PORT: '0', QPANEL_MASTER_KEY_PATH: keyDir.valid(), SESSION_VERIFY_KEY: 'LEAKED-MARKER-7f3a', ...mailEnv() }),
+        open,
+        logTo(lines)
+      )
+    ).resolves.toBeUndefined()
+
+    expect(lines).toEqual(['error: SESSION_VERIFY_KEY is not base64 of 32 bytes'])
+    expect(opened()).toBe(1)
+  })
+
   it('prints a datastore failure as a name and a code, never the driver text', async () => {
     keyDir = createKeyDir()
     const lines: string[] = []

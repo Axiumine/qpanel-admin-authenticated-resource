@@ -156,3 +156,63 @@ describe('Mutation.changePassword', () => {
     expect(await auditEventsFor(db, userAgent)).toEqual([])
   })
 })
+
+const CONFIRM = 'mutation ($password: String!) { confirmPassword(password: $password) }'
+
+describe('Mutation.confirmPassword', () => {
+  it('stamps the login for ten minutes, answers true and audits nothing', async () => {
+    const userAgent = uniqueUserAgent('confirm-password')
+    const { authorization, familyId } = await service.login()
+    const check = service.keys.passwordCheck(familyId)
+
+    // the login stamped the check already: start from none, so that what is read back is this call's
+    await service.run.cluster.del(check)
+
+    const before = Date.now()
+    const response = await post(authorization, userAgent, CONFIRM, { password: CURRENT })
+    const at = Number(await service.run.cluster.hGet(check, 'at'))
+
+    expect(await response.json()).toEqual({ data: { confirmPassword: true } })
+    expect(at).toBeGreaterThanOrEqual(before)
+    expect(at).toBeLessThanOrEqual(Date.now())
+    expect(await service.run.cluster.ttl(check)).toBeGreaterThan(590)
+    expect(await service.run.cluster.ttl(check)).toBeLessThanOrEqual(600)
+    expect(await auditEventsFor(db, userAgent)).toEqual([])
+    expect(service.reported).toEqual([])
+  })
+
+  it('refuses a wrong password, audits the refusal with no password in it, and leaves no stamp', async () => {
+    const userAgent = uniqueUserAgent('confirm-password-refused')
+    const { authorization, familyId } = await service.login()
+    const check = service.keys.passwordCheck(familyId)
+
+    await service.run.cluster.del(check)
+
+    const response = await post(authorization, userAgent, CONFIRM, { password: 'Another-Passw0rd!' })
+
+    expect(await response.json()).toEqual({
+      data: null,
+      errors: [{ message: 'Invalid password', extensions: { code: 'INVALID_PASSWORD' } }]
+    })
+    expect(await service.run.cluster.hGet(check, 'at')).toBeNull()
+    expect((await auditEventsFor(db, userAgent)).map((event) => [event.action, event.detail])).toEqual([
+      ['password_confirm_refused', { reason: 'wrong_password' }]
+    ])
+  })
+
+  it('answers RATE_LIMITED past ten attempts an hour for the login, before it looks at the password', async () => {
+    const userAgent = uniqueUserAgent('confirm-password-limited')
+    const { authorization, familyId } = await service.login()
+    const key = service.keys.rateLimit('password-confirm', familyId)
+
+    await service.run.cluster.del(service.keys.passwordCheck(familyId))
+    await service.run.cluster.incrBy(key, 10)
+    await service.run.cluster.expire(key, 3600)
+
+    const response = await post(authorization, userAgent, CONFIRM, { password: CURRENT })
+
+    expect(await response.json()).toMatchObject({ data: null, errors: [{ extensions: { code: 'RATE_LIMITED' } }] })
+    expect(await service.run.cluster.hGet(service.keys.passwordCheck(familyId), 'at')).toBeNull()
+    expect(await auditEventsFor(db, userAgent)).toEqual([])
+  })
+})

@@ -22,6 +22,8 @@ import { readPassword } from '../secret/plaintext.mts'
 export const SSH_KEY_LABEL_MAX = 100
 export const SSH_KEY_LOCATION_MAX = 512
 export const SSH_PUBLIC_KEY_MAX = 16_384
+/** The comment at the end of a key line (`user@host`, a date, a name): a few words, not a place to keep text. */
+export const SSH_KEY_COMMENT_MAX = 256
 export const SSH_KEYS_PER_USER_CREATE_MAX = 16
 
 export const SSH_DEFAULT_PORT = 22
@@ -30,7 +32,8 @@ const PORT_MAX = 65_535
 // A key line of OpenSSH: the type, the base64 and, optionally, a comment. The base64 of a public key or of a certificate opens
 // with the length of its type's name, so with `AAAA`. A private key does not, on its own lines or flattened into one, so it
 // can never land in a column that is answered in clear.
-const KEY_LINE = /^[a-z][a-z0-9-]*(?:@[a-z0-9.-]+)? AAAA[A-Za-z0-9+/]*={0,2}(?: [^\u0000-\u001f\u007f]*)?$/u
+// The comment is capped at `SSH_KEY_COMMENT_MAX` (256) characters, which the pattern spells out and a test holds to the constant.
+const KEY_LINE = /^[a-z][a-z0-9-]*(?:@[a-z0-9.-]+)? AAAA[A-Za-z0-9+/]*={0,2}(?: [^\u0000-\u001f\u007f]{0,256})?$/u
 const CERTIFICATE_LINE = /^[a-z0-9-]+-cert-v01@openssh\.com /u
 
 // No control character (a second line), no `"` (it would end the quotes of an `IdentityFile`), and not read as an option.
