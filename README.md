@@ -675,7 +675,7 @@ Not in a transaction: the audit row is the only write, so there is nothing to ro
 `.github/workflows/gates.yml` runs on the owner's self-hosted runners only and runs every gate in full (documentation-only changes excepted, above): semgrep, trivy,
 lint, types, `yarn test:cov` (unit and integration) and `yarn test:mutation`. Qodana stays local (it needs a token).
 
-- **Redis**: a throwaway three-master Redis 8.10.3 cluster in Docker (`--network host`, ports derived from the run id), with the `qpanel_dev` ACL user
+- **Redis**: a throwaway three-master Redis 8.10.3 cluster in one Docker container (ports published on 127.0.0.1, derived from the run id), with the `qpanel_dev` ACL user
   created as qpanel-db-setup's `redis/bootstrap-acl.sh` does, and checked with `ACL DRYRUN` (prefix allowed, another key refused, `SCAN` refused).
 - **PostgreSQL**: a 18.7 `services:` container pinned by digest. The real schema is built from the public package
   `@axiumine/qpanel-db-setup` (a devDependency, `^0.9.0`; no token is needed): its
