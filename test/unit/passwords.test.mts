@@ -32,4 +32,13 @@ describe('the password hasher', () => {
 
     expect(await createPasswordHasher(6).verify('a password', stored)).toBe(true)
   })
+
+  it('verifies a hash that bcrypt 1.x made at 14 rounds: the passwords already stored stay valid', async () => {
+    // Made with @node-rs/bcrypt 1.10.9 before the upgrade to 2. Never regenerate it: that would test 2 against itself.
+    const stored = '$2b$14$D3Ux8LxVLMhwD3dK1.nCx.CLogU7PJm5S/6QsOyg89Yjc0.mVfixa'
+    const hasher = createPasswordHasher()
+
+    expect(await hasher.verify('xx-fixture-password-from-bcrypt-1', stored)).toBe(true)
+    expect(await hasher.verify('xx-fixture-password-from-bcrypt-2', stored)).toBe(false)
+  })
 })

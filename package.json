@@ -32,9 +32,9 @@
     "@as-integrations/koa": "^3.0.0",
     "@axiumine/koa-utils": "^12.0.0",
     "@axiumine/qpanel-common": "^0.16.0",
-    "@graphql-tools/schema": "^10.0.0",
-    "@graphql-tools/utils": "^12.1.0",
-    "@node-rs/bcrypt": "^1.10.7",
+    "@graphql-tools/schema": "^11.0.10",
+    "@graphql-tools/utils": "^13.2.3",
+    "@node-rs/bcrypt": "^2.0.0",
     "@sentry/node": "10.78.0",
     "graphql": "^16.15.0",
     "graphql-depth-limit": "^1.1.0",
@@ -79,6 +79,6 @@
     "minimatch@npm:~10.2.4": "npm:^11.0.9",
     "qs@npm:6.15.1": "npm:^6.17.1",
     "tar@npm:^7.5.7": "npm:^8.0.5",
-    "@graphql-tools/utils": "^12.1.0"
+    "@graphql-tools/utils": "^13.2.3"
   }
 }

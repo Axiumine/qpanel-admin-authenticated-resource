@@ -88,3 +88,8 @@ The reference project is the blueprint's `marketplace-dev-admin-authenticated-re
 ## qpanel-common
 
 ⚠️ **`qpanel-common` reaches this repo only by being published.** Never `yarn link`, `file:` or `portal:`. A missing helper is implemented locally and marked `// TODO(common):` (today: `src/http/client.mts` and `src/audit/writeAuditEvent.mts`). The email and password rules (`auth/credentials`) and `RATE_LIMITS.passwordChange` are qpanel-common's since 0.3.0: change them there, never here.
+
+## Dependencies
+
+- ⚠️ **`resolutions` holds `@graphql-tools/utils` at ^13 for the whole tree, and trivy is why.** `@apollo/server` 5.5.2 allows only `^10.9.1 || ^11.0.0 || >=12.0.0 <12.0.2`, and every version in that range has a HIGH advisory (fixed in 12.0.2). Drop the entry the day Apollo admits a patched version.
+- ⚠️ **`yarn install` warns that `@node-rs/bcrypt` 2 is outside `@axiumine/koa-utils`' peer range (`<2`).** The service imports none of koa-utils' password helpers, which call bcrypt 1's positional API and throw `TypeError` on 2: hash only through `src/modules/account/passwords.mts`.
