@@ -1,5 +1,3 @@
-import './test/support/gateEnv.mts'
-
 import { defineConfig } from 'vitest/config'
 
 // The config Stryker runs the suite under: both test folders of vitest.config.mts, with no coverage block and no

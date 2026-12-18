@@ -77,7 +77,7 @@ The reference project is the blueprint's `marketplace-dev-admin-authenticated-re
 
 ⚠️ **Integration tests**: Redis only as `qpanel_dev` under `qpanel_dev:test:<run id>:` (the helper refuses anything else and deletes exactly the keys it saw: the ACL has no `SCAN`); PostgreSQL only as `qpanel_test_app` on `qpanel_test`, never DDL, never a migrator. Stryker runs these suites once per mutant: a unique run id per file, explicit cleanup, tolerate leftovers.
 
-⚠️ **A linked worktree needs no env file of its own** (parent ADR-029): when it has no `.env`, the hooks, `qodana.sh` and the tests read the one of this repo's main working tree (`.githooks/env-file.sh`, `test/support/borrowedEnv.mts`). Nothing is copied, and a file in the worktree wins. Running the service by hand is not covered: it reads only the files at and above the checkout.
+⚠️ **A linked worktree needs no env file of its own** (parent ADR-029): when it has no `.env`, the hooks and the tests read the one of this repo's main working tree (`.githooks/env-file.sh`, `test/support/borrowedEnv.mts`). Nothing is copied, and a file in the worktree wins. Running the service by hand is not covered: it reads only the files at and above the checkout.
 
 ## Mutation gate
 

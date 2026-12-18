@@ -1,5 +1,3 @@
-import './test/support/gateEnv.mts'
-
 import { defineConfig } from 'vitest/config'
 
 // Two projects, one aggregated coverage report that must reach 100% on every metric:
