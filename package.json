@@ -34,7 +34,7 @@
     "@graphql-tools/schema": "^11.0.10",
     "@graphql-tools/utils": "^13.2.3",
     "@node-rs/bcrypt": "^2.0.0",
-    "@sentry/node": "10.78.0",
+    "@sentry/node": "11.20.0",
     "graphql": "^16.15.0",
     "graphql-depth-limit": "^1.1.0",
     "koa": "^3.3.0",
