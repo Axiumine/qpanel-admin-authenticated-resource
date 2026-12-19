@@ -633,7 +633,9 @@ score honest:
   file's pool 2, an advisory lock 1, the service 5. Every file at once held 37.
 - **Few workers.** The app role may hold 40 connections (`sql/bootstrap.sql` of `qpanel-db-setup`), shared by every suite on the
   database. Spare: 16 on a workstation, for the other repositories' suites, and 8 on CI, whose database belongs to the job. That
-  is **3 workers on a workstation and 4 on CI**, fewer on a machine short of cores (`stryker.config.mjs`).
+  is **3 workers on a workstation**. On CI the database is the job's own: `gates.yml` raises the role's limit and the server's
+  `max_connections` to 8 connections a worker plus 8 spare for every core of the runner, and tells `stryker.config.mjs`
+  (`MUTATION_ROLE_CONNECTION_LIMIT`): **one worker per core**. A machine short of cores gets fewer.
 - **A lock wait is not a statement to cancel.** The role's `statement_timeout` is 15 s; the connection that waits for the admin or
   the statistics lock, and only that one, sets it to 0. The wait is bounded by the test support (100 s), its hook and Stryker's
   `timeoutMS` are longer.
