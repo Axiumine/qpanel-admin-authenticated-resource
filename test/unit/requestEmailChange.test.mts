@@ -1,4 +1,5 @@
-import { readEmailChangeToken } from '@axiumine/qpanel-common/session/oneShotTokens'
+import { createHash } from 'node:crypto'
+
 import { RATE_LIMITS } from '@axiumine/qpanel-common/session/rateLimit'
 import { afterEach, beforeAll, describe, expect, it } from 'vitest'
 
@@ -22,6 +23,29 @@ const UPDATED_AT = new Date('2026-11-15T07:08:09.123Z')
 const AUDIT =
   'insert into "qpanel"."audit_event" ("action", "entity_type", "entity_id", "ip", "user_agent", "detail") values ($1, $2, $3, $4, $5, $6)'
 const LIMITER_KEY = KEYS.rateLimit('email-change', '1')
+const UPSERT = [
+  'insert into "qpanel"."email_change"',
+  '("token_digest", "old_email", "new_email", "password_changed_at", "admin_updated_at", "expires_at")',
+  'values ($1, $2, $3, $4, $5, now() + make_interval(secs => $6))',
+  'on conflict ("id_admin") do update set',
+  '"token_digest" = $7, "old_email" = $8, "new_email" = $9, "password_changed_at" = $10, "admin_updated_at" = $11,',
+  '"expires_at" = now() + make_interval(secs => $12), "created_at" = now()'
+].join(' ')
+const DELETE = 'delete from "qpanel"."email_change" where "token_digest" = $1'
+const sha = (value: string): string => createHash('sha256').update(value).digest('hex')
+
+/** The values the pending change was written with: the first half of the upsert's parameters, which the second half repeats. */
+function pendingValues(app: TestApp): readonly unknown[] {
+  const upsert = app.fakeDb.queries.find((query) => query.sql === UPSERT)
+
+  if (upsert === undefined) throw new Error('no pending change was written')
+  expect(upsert.parameters.slice(6)).toEqual(upsert.parameters.slice(0, 6))
+
+  return upsert.parameters.slice(0, 6)
+}
+
+/** Whether any statement reached the table of the pending change. */
+const touchedPending = (app: TestApp): boolean => app.fakeDb.statements.some((sql) => sql.includes('"email_change"'))
 
 const hasher = createPasswordHasher(4)
 let storedHash = ''
@@ -95,37 +119,27 @@ describe('Mutation.requestEmailChange', () => {
     ])
   })
 
-  it('stores the pending change under the token for 24 hours, one key, one set', async () => {
+  it('writes the pending change in PostgreSQL under the digest of the mailed token for 24 hours', async () => {
     const { app, mail } = await start()
 
     await request(app, NEW_EMAIL, CURRENT)
 
     const token = mailedToken(mail as FakeMailer)
-    const key = KEYS.emailChange(token)
 
-    expect(app.redis.string(key)?.expiresInSeconds).toBe(24 * 60 * 60)
-    expect(await readEmailChangeToken({ get: () => Promise.resolve(app.redis.string(key)?.value) }, KEYS, token)).toEqual({
-      newEmail: NEW_EMAIL,
-      oldEmail: OLD_EMAIL,
-      passwordChangedAt: CHANGED_AT,
-      adminUpdatedAt: UPDATED_AT
-    })
-    expect(app.redis.calls.filter((call) => call.startsWith('set '))).toEqual([`set ${key}`])
+    expect(pendingValues(app)).toEqual([sha(token), OLD_EMAIL, NEW_EMAIL, CHANGED_AT, UPDATED_AT, 24 * 60 * 60])
   })
 
   // S-17: the link is bound to the row as it was. An address that goes away and comes back still writes the row, so the time moves.
   it('binds the change to the time the admin row was last written, which is not the time of the password change', async () => {
-    const { app, mail } = await start()
+    const { app } = await start()
 
     await request(app, NEW_EMAIL, CURRENT)
 
-    const token = mailedToken(mail as FakeMailer)
-    const stored = JSON.parse(app.redis.string(KEYS.emailChange(token))?.value ?? '{}') as Record<string, unknown>
+    const [, , , passwordChangedAt, adminUpdatedAt] = pendingValues(app)
 
-    expect(stored['adminUpdatedAt']).toBe(UPDATED_AT.toISOString())
-    expect(stored['passwordChangedAt']).toBe(CHANGED_AT.toISOString())
-    expect(stored['adminUpdatedAt']).not.toBe(stored['passwordChangedAt'])
-    expect(Object.keys(stored).sort()).toEqual(['adminUpdatedAt', 'newEmail', 'oldEmail', 'passwordChangedAt'])
+    expect(passwordChangedAt).toEqual(CHANGED_AT)
+    expect(adminUpdatedAt).toEqual(UPDATED_AT)
+    expect(adminUpdatedAt).not.toEqual(passwordChangedAt)
   })
 
   it('binds the change to the address and the password time of the admin row, not to the session claim', async () => {
@@ -133,14 +147,7 @@ describe('Mutation.requestEmailChange', () => {
 
     await request(app, NEW_EMAIL, CURRENT)
 
-    const token = mailedToken(mail as FakeMailer)
-    const stored = app.redis.string(KEYS.emailChange(token))?.value
-
-    expect(await readEmailChangeToken({ get: () => Promise.resolve(stored) }, KEYS, token)).toMatchObject({
-      oldEmail: 'row.address@example.test',
-      passwordChangedAt: CHANGED_AT,
-      adminUpdatedAt: UPDATED_AT
-    })
+    expect(pendingValues(app).slice(1, 5)).toEqual(['row.address@example.test', NEW_EMAIL, CHANGED_AT, UPDATED_AT])
     expect(mail?.sent[0]).toEqual({ kind: 'notice', oldEmail: 'row.address@example.test', newEmail: NEW_EMAIL })
   })
 
@@ -162,7 +169,7 @@ describe('Mutation.requestEmailChange', () => {
 
     await request(app, NEW_EMAIL, CURRENT)
 
-    expect(app.fakeDb.queries.map((query) => query.sql)).toEqual([SELECT, AUDIT])
+    expect(app.fakeDb.queries.map((query) => query.sql)).toEqual([SELECT, AUDIT, UPSERT])
     expect(app.fakeDb.queries[1]?.parameters).toEqual([
       'email_change_requested',
       'admin',
@@ -214,7 +221,7 @@ describe('Mutation.requestEmailChange', () => {
     expect(errorCode(response)).toEqual(['BAD_USER_INPUT'])
     expect(app.fakeDb.statements).toEqual([])
     expect(mail?.sent).toEqual([])
-    expect(app.redis.calls.some((call) => call.startsWith('set '))).toBe(false)
+    expect(touchedPending(app)).toBe(false)
   })
 
   it('answers INVALID_PASSWORD for a wrong current password, audits the refusal, and sends nothing', async () => {
@@ -235,7 +242,7 @@ describe('Mutation.requestEmailChange', () => {
       '{"reason":"wrong_password"}'
     ])
     expect(mail?.sent).toEqual([])
-    expect(app.redis.calls.some((call) => call.startsWith('set '))).toBe(false)
+    expect(touchedPending(app)).toBe(false)
   })
 
   it('answers MAIL_UNAVAILABLE after the password check when mail is not set up, and stores no token', async () => {
@@ -247,7 +254,6 @@ describe('Mutation.requestEmailChange', () => {
       errors: [{ message: ERROR_DEFINITIONS.MAIL_UNAVAILABLE.message, extensions: { code: 'MAIL_UNAVAILABLE' } }]
     })
     expect(app.fakeDb.statements).toEqual([SELECT])
-    expect(app.redis.calls.some((call) => call.startsWith('set '))).toBe(false)
   })
 
   it('tells a stranger nothing about the mail setup: a wrong password still answers INVALID_PASSWORD', async () => {
@@ -269,13 +275,10 @@ describe('Mutation.requestEmailChange', () => {
     })
     expect(mail?.sent.map((entry) => entry.kind)).toEqual(kinds)
 
-    const setCall = app.redis.calls.find((call) => call.startsWith('set '))
-    const key = (setCall ?? '').slice('set '.length)
+    const [digest] = pendingValues(app)
 
-    expect(key).toMatch(/email-change:/u)
-    expect(app.redis.calls.filter((call) => call === `del ${key}`)).toHaveLength(1)
-    expect(app.redis.string(key)).toBeUndefined()
-    expect(app.fakeDb.statements).toEqual([SELECT, AUDIT])
+    expect(app.fakeDb.statements).toEqual([SELECT, AUDIT, UPSERT, DELETE])
+    expect(app.fakeDb.queries[3]?.parameters).toEqual([digest])
   })
 
   it('sends the link to the new address only after the notice to the old one was accepted', async () => {
@@ -351,7 +354,26 @@ describe('Mutation.requestEmailChange', () => {
     expect(errorCode(response)).toEqual(['INTERNAL_SERVER_ERROR'])
     expect(running.reported).toHaveLength(1)
     expect(mail.sent).toEqual([])
-    expect(running.redis.calls.some((call) => call.startsWith('set '))).toBe(false)
+    expect(touchedPending(running)).toBe(false)
+  })
+
+  it('answers 500 and sends no mail when the pending change cannot be stored', async () => {
+    const mail = createFakeMailer()
+
+    running = await startTestApp({
+      redis: liveSession(1800),
+      mail,
+      db: {
+        failsOn: /insert into "qpanel"."email_change"/u,
+        rows: (sql) => (sql.startsWith('select "password_hash"') ? [adminRow()] : [])
+      }
+    })
+
+    const response = await request(running, NEW_EMAIL, CURRENT)
+
+    expect(errorCode(response)).toEqual(['INTERNAL_SERVER_ERROR'])
+    expect(running.reported).toHaveLength(1)
+    expect(mail.sent).toEqual([])
   })
 
   it('never puts a password, a hash or a token in a response', async () => {

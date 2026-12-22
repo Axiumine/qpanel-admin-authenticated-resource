@@ -1,6 +1,6 @@
 import { normalizeEmail } from '@axiumine/qpanel-common/auth/credentials'
+import { deleteEmailChangeToken, issueEmailChangeToken } from '@axiumine/qpanel-common/db/emailChange'
 import { ADMIN_ID } from '@axiumine/qpanel-common/db/schema'
-import { deleteEmailChangeToken, issueEmailChangeToken } from '@axiumine/qpanel-common/session/oneShotTokens'
 import { assertUnderRateLimit, RATE_LIMITS } from '@axiumine/qpanel-common/session/rateLimit'
 
 import { writeAuditEvent } from '../../audit/writeAuditEvent.mts'
@@ -26,10 +26,12 @@ export interface RequestEmailChangeArgs {
  * 4. mail must be set up (`MAIL_UNAVAILABLE`), and this is after the password check, so a stranger learns nothing about the server;
  * 5. the `email_change_requested` audit row, with the new address, **before** anything leaves the server: a request that cannot be
  *    written down sends no mail and stores no token;
- * 6. the token, stored as a digest for 24 hours with the new address and with the address and the password time of the `admin` row
- *    step 3 read, so that a password change or another email change made meanwhile ends it; then the notice to the **old** address
- *    (the row's), with no link, and only then the link to the **new** one. If either mail is refused the token is deleted and the
- *    answer is `MAIL_FAILED`: a link nobody received must not stay valid. (The audit row stays: the request was made.)
+ * 6. the pending change, a row of `email_change` in PostgreSQL (never Redis, where whoever can write could invent one): the token's
+ *    digest for 24 hours with the new address and with the address, the password time and the last write of the `admin` row step 3
+ *    read, so that a password change or another email change made meanwhile ends it. It replaces any older pending change, whose
+ *    link stops working. Then the notice to the **old** address (the row's), with no link, and only then the link to the **new**
+ *    one. If either mail is refused the pending change is deleted and the answer is `MAIL_FAILED`: a link nobody received must not
+ *    stay valid. (The audit row stays: the request was made.)
  *
  * ⚠️ **The token is a credential**: it goes into the link and nowhere else. Not into the audit row, not into a log, not into an error,
  * not into the answer. The address changes only when the link is opened (`confirmEmailChange`, in qpanel-public-authorization).
@@ -60,7 +62,7 @@ export async function requestEmailChange(
     detail: { newEmail }
   })
 
-  const token = await issueEmailChangeToken(redis, keys, {
+  const token = await issueEmailChangeToken(db, {
     newEmail,
     oldEmail: admin.email,
     passwordChangedAt: admin.passwordChangedAt,
@@ -68,7 +70,7 @@ export async function requestEmailChange(
   })
 
   if (!((await mail.sendEmailChangeNotice(admin.email, newEmail)) && (await mail.sendEmailChangeLink(newEmail, token)))) {
-    await deleteEmailChangeToken(redis, keys, token)
+    await deleteEmailChangeToken(db, token)
 
     throw new AppError('MAIL_FAILED')
   }

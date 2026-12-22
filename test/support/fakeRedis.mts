@@ -20,8 +20,6 @@ export interface FakeRedis extends AppRedis {
   readonly calls: string[]
   /** The hash under `key` as it is now, or `undefined` when the key does not exist. Never logged. */
   hash(key: string): Record<string, string> | undefined
-  /** The string under `key` as it is now, or `undefined`, with the seconds it was given to live. Never logged. */
-  string(key: string): { readonly value: string; readonly expiresInSeconds: number } | undefined
   /** Adds the fields to the hash under `key`, as another service would while this one works. Not logged. */
   put(key: string, hash: Readonly<Record<string, string>>): void
   /** The seconds the last `expire` gave `key` to live, or `undefined` when none did. Never logged. */
@@ -33,7 +31,6 @@ export function createFakeRedis(options: FakeRedisOptions = {}): FakeRedis {
   const calls: string[] = []
   const hashes = new Map(Object.entries(options.hashes ?? {}).map(([key, hash]) => [key, { ...hash }]))
   const counters = new Map(Object.entries(options.counters ?? {}))
-  const strings = new Map<string, { value: string; expiresInSeconds: number }>()
   const expirations = new Map<string, number>()
 
   return {
@@ -43,7 +40,6 @@ export function createFakeRedis(options: FakeRedisOptions = {}): FakeRedis {
 
       return hash === undefined ? undefined : { ...hash }
     },
-    string: (key) => strings.get(key),
     put: (key, hash) => {
       hashes.set(key, { ...hashes.get(key), ...hash })
     },
@@ -89,13 +85,7 @@ export function createFakeRedis(options: FakeRedisOptions = {}): FakeRedis {
 
       if (options.failDeletes === true) return Promise.reject(new Error('redis is down'))
 
-      return Promise.resolve(hashes.delete(key) || strings.delete(key) ? 1 : 0)
-    },
-    set(key, value, setOptions) {
-      calls.push(`set ${key}`)
-      strings.set(key, { value, expiresInSeconds: setOptions.expiration.value })
-
-      return Promise.resolve('OK')
+      return Promise.resolve(hashes.delete(key) ? 1 : 0)
     },
     ttl(key) {
       calls.push(`ttl ${key}`)
