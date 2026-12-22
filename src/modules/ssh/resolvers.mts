@@ -11,6 +11,7 @@ import {
 } from './identityResolvers.mts'
 import { listSshJumpUsers } from './jumpResolvers.mts'
 import { createSshKey, deleteSshKey, updateSshKey } from './keyResolvers.mts'
+import { knockServer } from './knockResolver.mts'
 import {
   createSshUser,
   deleteSshUser,
@@ -38,7 +39,8 @@ export const resolvers = {
     createSshIdentity,
     updateSshIdentity,
     deleteSshIdentity,
-    setSshUserIdentities
+    setSshUserIdentities,
+    knockServer
   },
   Server: {
     sshEndpoint: getSshEndpoint,

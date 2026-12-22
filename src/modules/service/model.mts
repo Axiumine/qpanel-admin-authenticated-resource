@@ -13,6 +13,9 @@ export interface ServiceView {
   readonly idServer: string | null
   readonly server: ServerView | null
   readonly host: string | null
+  readonly url: string | null
+  readonly version: string | null
+  readonly repositoryUrl: string | null
   readonly priceCents: number | null
   readonly invoiceFrequency: Selectable<ServiceTable>['invoiceFrequency']
   readonly paymentTermsDays: number | null
@@ -33,6 +36,9 @@ export function toService(row: Selectable<ServiceTable>, servers: ReadonlyMap<st
     idServer: row.idServer,
     server: servers.get(row.idServer) ?? null,
     host: row.host,
+    url: row.url,
+    version: row.version,
+    repositoryUrl: row.repositoryUrl,
     priceCents: row.priceCents,
     invoiceFrequency: row.invoiceFrequency,
     paymentTermsDays: row.paymentTermsDays,

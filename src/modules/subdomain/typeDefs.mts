@@ -47,6 +47,9 @@ export const typeDefs = /* GraphQL */ `
     port: Int
     idServer: ID
     host: String
+    url: String
+    version: String
+    repositoryUrl: String
     priceCents: Int
     invoiceFrequency: InvoiceFrequency
     paymentTermsDays: Int

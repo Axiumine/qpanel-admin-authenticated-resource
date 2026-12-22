@@ -16,6 +16,7 @@ const USER_AGENT = 'qpanel-test/change-password'
 const SELECT = 'select "password_hash", "email", "password_changed_at", "updated_at" from "qpanel"."admin" where "id" = $1'
 const UPDATE =
   'update "qpanel"."admin" set "password_hash" = $1, "password_changed_at" = now() where "id" = $2 and "password_hash" = $3 returning "id"'
+const LOCK = 'lock table qpanel.admin in access exclusive mode'
 const AUDIT =
   'insert into "qpanel"."audit_event" ("action", "entity_type", "entity_id", "ip", "user_agent", "detail") values ($1, $2, $3, $4, $5, $6)'
 
@@ -77,18 +78,18 @@ describe('Mutation.changePassword', () => {
     expect(app.redis.hash(LOGINS.index)).toEqual({ 'made-up-field-of-the-caller': '1' })
   })
 
-  it('reads the row, writes the new hash with the time, then the audit row, in one transaction', async () => {
+  it('reads the row, locks the table, writes the new hash with the time, then the audit row, in one transaction', async () => {
     const app = await start()
 
     await change(app, CURRENT, NEW)
 
-    expect(app.fakeDb.queries.map((query) => query.sql)).toEqual([SELECT, UPDATE, AUDIT])
+    expect(app.fakeDb.queries.map((query) => query.sql)).toEqual([SELECT, LOCK, UPDATE, AUDIT])
     expect(app.fakeDb.queries[0]?.parameters).toEqual([1])
-    expect(app.fakeDb.queries[1]?.parameters).toHaveLength(3)
-    expect(app.fakeDb.queries[1]?.parameters[1]).toBe(1)
+    expect(app.fakeDb.queries[2]?.parameters).toHaveLength(3)
+    expect(app.fakeDb.queries[2]?.parameters[1]).toBe(1)
     // the row changes only while it still holds the hash the current password was checked against
-    expect(app.fakeDb.queries[1]?.parameters[2]).toBe(storedHash)
-    expect(app.fakeDb.queries[2]?.parameters).toEqual([
+    expect(app.fakeDb.queries[2]?.parameters[2]).toBe(storedHash)
+    expect(app.fakeDb.queries[3]?.parameters).toEqual([
       'password_changed',
       'admin',
       '1',
@@ -104,7 +105,7 @@ describe('Mutation.changePassword', () => {
 
     await change(app, CURRENT, NEW)
 
-    const stored = app.fakeDb.queries[1]?.parameters[0]
+    const stored = app.fakeDb.queries[2]?.parameters[0]
 
     expect(stored).toMatch(/^\$2[aby]\$04\$[./A-Za-z0-9]{53}$/)
     expect(await hasher.verify(NEW, stored as string)).toBe(true)
@@ -128,7 +129,7 @@ describe('Mutation.changePassword', () => {
 
     expect(response.json()).toEqual({ data: { changePassword: { endedSessions: 2, signedOut: true } } })
     for (const key of Object.values(LOGINS)) expect(app.redis.hash(key)).toBeUndefined()
-    expect(app.fakeDb.queries[2]?.parameters[5]).toBe('{"endedSessions":2}')
+    expect(app.fakeDb.queries[3]?.parameters[5]).toBe('{"endedSessions":2}')
   })
 
   it('answers INVALID_PASSWORD for a wrong current password, audits the refusal, and changes nothing', async () => {
@@ -251,7 +252,7 @@ describe('Mutation.changePassword', () => {
 
     expect(errorCode(response)).toEqual(['INTERNAL_SERVER_ERROR'])
     expect(app.fakeDb.transactions).toEqual(['begin', 'rollback'])
-    expect(app.fakeDb.statements).toEqual([SELECT, UPDATE])
+    expect(app.fakeDb.statements).toEqual([SELECT, LOCK, UPDATE])
   })
 
   it('refuses the change when the password was changed since it was checked: INVALID_PASSWORD, audited, no session ended', async () => {
@@ -262,8 +263,8 @@ describe('Mutation.changePassword', () => {
       data: null,
       errors: [{ message: ERROR_DEFINITIONS.INVALID_PASSWORD.message, extensions: { code: 'INVALID_PASSWORD' } }]
     })
-    expect(app.fakeDb.statements).toEqual([SELECT, UPDATE, AUDIT])
-    expect(app.fakeDb.queries[2]?.parameters).toEqual([
+    expect(app.fakeDb.statements).toEqual([SELECT, LOCK, UPDATE, AUDIT])
+    expect(app.fakeDb.queries[3]?.parameters).toEqual([
       'password_change_refused',
       'admin',
       '1',
@@ -298,7 +299,7 @@ describe('Mutation.changePassword', () => {
     expect(app.redis.hash(LOGINS.ownRefresh)).toBeDefined()
     expect(app.redis.hash(LOGINS.index)).toEqual({ 'made-up-field-of-the-caller': '1' })
     // the audit row is the transaction's: it counts what the transaction ended
-    expect(app.fakeDb.queries[2]?.parameters[5]).toBe('{"endedSessions":1}')
+    expect(app.fakeDb.queries[3]?.parameters[5]).toBe('{"endedSessions":1}')
     expect(app.reported).toEqual([])
   })
 
@@ -328,6 +329,36 @@ describe('Mutation.changePassword', () => {
     expect(app.fakeDb.transactions).toEqual(['begin', 'commit'])
     expect(app.reported).toHaveLength(1)
     expect((app.reported[0] as Error).message).toBe('redis is down')
+  })
+
+  // What "sign out everywhere" does to the session this request was authenticated with: its access hash is deleted.
+  const signOut = (app: TestApp) => void app.redis.del(LOGINS.ownAccess)
+
+  it.each([
+    ['while the password was being checked and hashed', 'select "password_hash"', 'with'],
+    ['after the other sessions were ended and before the commit', 'insert into "qpanel"."audit_event"', 'with'],
+    ['before its sessions were ended, for a caller with no login family', 'update "qpanel"."admin"', 'without']
+  ])('does not apply a change when the caller was signed out %s', async (_when, statement, family) => {
+    const app: TestApp = await startTestApp({
+      redis: twoLogins({ withFamily: family === 'with' }),
+      db: {
+        rows: (sql) => {
+          if (sql.startsWith(statement)) signOut(app)
+          if (sql.startsWith('select "password_hash"')) return [{ password_hash: storedHash, updated_at: UPDATED_AT }]
+
+          return sql.startsWith('update "qpanel"."admin"') ? [{ id: 1 }] : []
+        }
+      }
+    })
+    running = app
+
+    const response = await change(app, CURRENT, NEW)
+
+    expect(errorCode(response)).toEqual(['UNAUTHENTICATED'])
+    expect(app.fakeDb.transactions).toEqual(['begin', 'rollback'])
+    expect(app.reported).toEqual([])
+    // with no family to spare, the caller is looked at first and nothing else is ended
+    expect(app.redis.hash(LOGINS.otherAccess) === undefined).toBe(family === 'with')
   })
 
   it('never puts a password in a response, an error or the audit row', async () => {

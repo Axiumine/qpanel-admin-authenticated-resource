@@ -198,3 +198,58 @@ describe('the server and the host of a service', () => {
     expect(readServiceUpdate({ host: '10.0.0.1' })).toEqual({ host: '10.0.0.1' })
   })
 })
+
+describe('the address, the version and the repository of a service', () => {
+  const GIVEN = {
+    url: ' https://app.example.test/login ',
+    version: ' 2.4.1 ',
+    repositoryUrl: ' git@example.test:acme/app.git '
+  }
+  const STORED = {
+    url: 'https://app.example.test/login',
+    version: '2.4.1',
+    repositoryUrl: 'git@example.test:acme/app.git'
+  }
+
+  it('are written trimmed, on create and on update, and only when the input names them', () => {
+    expect(readServiceFields(GIVEN)).toStrictEqual(STORED)
+    expect(readServiceCreate({ ...GIVEN, name: 'app' })).toStrictEqual({ ...STORED, name: 'app' })
+    expect(readServiceUpdate(GIVEN)).toStrictEqual(STORED)
+    expect(readServiceFields({})).toStrictEqual({})
+  })
+
+  it.each([
+    ['null', null],
+    ['a blank text', '   ']
+  ])('are cleared with %s', (_what, value) => {
+    expect(readServiceFields({ url: value, version: value, repositoryUrl: value })).toStrictEqual({
+      url: null,
+      version: null,
+      repositoryUrl: null
+    })
+  })
+
+  it.each([
+    ['an address that is not http', { url: 'ftp://example.test' }],
+    ['an address with a user name', { url: 'https://admin@example.test' }],
+    ['a text that is no address', { url: 'not a url' }],
+    ['an address over 2048 characters', { url: `https://example.test/${'a'.repeat(2048)}` }],
+    ['a version over 100 characters', { version: 'x'.repeat(101) }],
+    ['a version with a control character', { version: '1.0\u0007' }],
+    ['a repository with a token as its user', { repositoryUrl: 'https://token@example.test/app.git' }],
+    ['an ssh repository with a password', { repositoryUrl: 'ssh://git:secret@example.test/app.git' }],
+    ['a repository that is not http, ssh or git', { repositoryUrl: 'ftp://example.test/app.git' }]
+  ])('refuses %s', (_what, input) => {
+    expect(() => readServiceFields(input)).toThrow(BAD_USER_INPUT)
+  })
+
+  it('takes what each of them allows at its edge', () => {
+    const url = `https://example.test/${'a'.repeat(2048 - 'https://example.test/'.length)}`
+
+    expect(readServiceFields({ url, version: 'x'.repeat(100), repositoryUrl: 'ssh://git@example.test/app.git' })).toStrictEqual({
+      url,
+      version: 'x'.repeat(100),
+      repositoryUrl: 'ssh://git@example.test/app.git'
+    })
+  })
+})

@@ -32,16 +32,22 @@ export interface PasswordChange {
  * 3. the current password against the `admin` row, one bcrypt comparison. A wrong one is audited (`password_change_refused`) and
  *    answers `INVALID_PASSWORD`;
  * 4. one bcrypt hash at 14 rounds, outside any transaction;
- * 5. one transaction: the row, then every session but the caller's, then the audit row. The change is only committed once the
- *    other sessions are gone, so a password that changed never leaves an old session alive. A failure of the revocation or of the
- *    audit write rolls the row back (and ends whatever sessions it had already ended, which is the safe side of the failure).
+ * 5. one transaction: the lock of the `admin` table, the row, then every session but the caller's, then the audit row. The
+ *    change is only committed once the other sessions are gone, so a password that changed never leaves an old session alive. A
+ *    failure of the revocation or of the audit write rolls the row back (and ends whatever sessions it had already ended, which
+ *    is the safe side of the failure).
+ *    ⚠️ **The lock is `ACCESS EXCLUSIVE`, which holds back even a plain `SELECT`** (ADR-031 left this open). A login stores its
+ *    session and then reads the row again: either that read came before the lock, and the revocation that follows ends the
+ *    session, or it waits for the commit, finds another password and ends the session itself. So no session of the old password
+ *    survives, whatever happens to the revocation of step 6.
  *    ⚠️ **The row changes only while it still holds the hash step 3 checked**: of two changes that both passed the check, the one
  *    that comes second waits for the first, finds another hash and is refused (`INVALID_PASSWORD`, audited with the reason
- *    `password_changed_meanwhile`) with nothing written and no session ended. It cannot undo the first;
- * 6. after the commit, the same revocation once more: until then a login with the old password still read the old hash and could
- *    open a session behind the revocation of step 5 (a login that finishes later re-reads the row and ends its own). The change is
- *    committed, so a failure here is reported and the answer is still the change. `endedSessions` counts both rounds, the audit
- *    row the first.
+ *    `password_changed_meanwhile`) with nothing written and no session ended. It cannot undo the first.
+ *    ⚠️ **The caller's own session is looked at again as the last thing before the commit** (`UNAUTHENTICATED`, rolled back): a
+ *    "sign out everywhere" or a logout pressed while the change ran ends it, and the change does not apply. A login that carries
+ *    no family is ended by the revocation itself, so it is looked at before it;
+ * 6. after the commit, the same revocation once more, for what was opened while step 5 ran. The change is committed, so a
+ *    failure here is reported and the answer is still the change. `endedSessions` counts both rounds, the audit row the first.
  *
  * The caller stays signed in on this device: `revokeOtherSessions` spares the login family its access hash names. An access hash
  * minted before `familyId` existed (qpanel-common 0.1.0, 90 minutes at most) cannot name one, so every session ends, the caller's
@@ -67,7 +73,15 @@ export async function changePassword(
     // Stryker disable next-line ConditionalExpression: qpanel-common's revokeOtherSessions with no family to spare is revokeAllSessions, so the branch only names the intent and no test can tell the two calls apart
     familyId === undefined ? revokeAllSessions(redis, keys, ADMIN_ID) : revokeOtherSessions(redis, keys, ADMIN_ID, familyId)
 
+  // No hash: the session this request was authenticated with was ended (or replaced by a refresh) meanwhile. The SPA answers
+  // 498 by refreshing and asking again, which a signed-out session cannot.
+  const assertStillSignedIn = async (): Promise<void> => {
+    if (!(await redis.hGet(session.accessKey, 'adminId'))) throw new AppError('UNAUTHENTICATED')
+  }
+
   const endedBeforeCommit = await db.transaction().execute(async (trx) => {
+    await sql`lock table qpanel.admin in access exclusive mode`.execute(trx)
+
     const changed = await trx
       .updateTable('admin')
       .set({ passwordHash, passwordChangedAt: sql`now()` })
@@ -78,6 +92,8 @@ export async function changePassword(
 
     if (changed === undefined) return undefined
 
+    if (familyId === undefined) await assertStillSignedIn()
+
     const endedSessions = await endOtherSessions()
 
     await writeAuditEvent(trx, {
@@ -87,6 +103,8 @@ export async function changePassword(
       client,
       detail: { endedSessions }
     })
+
+    if (familyId !== undefined) await assertStillSignedIn()
 
     return endedSessions
   })

@@ -6,7 +6,7 @@ import { createKeyspace, type SigningKeyspace } from '@axiumine/qpanel-common/se
 import { createSession } from '@axiumine/qpanel-common/session/lifecycle'
 
 import { readConfig } from '../../src/config.mts'
-import { openDatastores } from '../../src/datastores.mts'
+import { type OpenDatastores, openDatastores } from '../../src/datastores.mts'
 import type { SendMail } from '../../src/mail/mailer.mts'
 import { createPasswordHasher } from '../../src/modules/account/passwords.mts'
 import { type RunningServer, startServer } from '../../src/server.mts'
@@ -43,13 +43,14 @@ export interface LiveService {
  * - **No test reaches SocketLabs.** The mail variables are overwritten whatever the environment holds: made-up ones with a `sendMail`
  *   the test hands in, empty ones (mail not set up) without it.
  * - `now` replaces the clock (`Date.now`), for the test of a figure that depends on today's date.
+ * - `open` replaces the datastores' opening, for a test that acts in the middle of one of the service's commands.
  * - Nothing here reads, writes or counts rows of any table: a test that needs the `admin` row takes the admin lock (`test/support/db.mts`).
  *
  * `koa-utils`' Redis client is a singleton built from `REDIS_*` when it first loads, so a test file starts at most one of
  * these, and starts it only after `loadTestEnv()` ran (this function calls it first).
  */
 export async function startLiveService(
-  options: { seedNamespace?: boolean; sendMail?: SendMail; now?: () => number } = {}
+  options: { seedNamespace?: boolean; sendMail?: SendMail; now?: () => number; open?: OpenDatastores } = {}
 ): Promise<LiveService> {
   loadTestEnv()
 
@@ -77,7 +78,7 @@ export async function startLiveService(
     })
     const reported: unknown[] = []
     // bcrypt at 4 rounds, the cheapest it allows: the tests make the `admin` hash they sign in against with the same cost
-    const server = await startServer(config, openDatastores, (error) => reported.push(error), {
+    const server = await startServer(config, options.open ?? openDatastores, (error) => reported.push(error), {
       passwords: createPasswordHasher(4),
       ...(options.sendMail === undefined ? {} : { sendMail: options.sendMail }),
       ...(options.now === undefined ? {} : { now: options.now })

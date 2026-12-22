@@ -55,7 +55,8 @@ describe('main', () => {
     expect(running).toBeDefined()
     expect(lines).toEqual([
       `info: ${MAIL_NOT_SET_UP}`,
-      `info: qpanel-admin-authenticated-resource listening on port ${running?.port}`
+      `info: qpanel-admin-authenticated-resource listening on port ${running?.port}`,
+      'info: Master key versions loaded: 1 (current 1)'
     ])
   })
 
@@ -72,7 +73,10 @@ describe('main', () => {
 
     running = await main(validEnv({ PORT: '0', QPANEL_MASTER_KEY_PATH: keyDir.valid(), ...mailEnv() }), open, logTo(lines))
 
-    expect(lines).toEqual([`info: qpanel-admin-authenticated-resource listening on port ${running?.port}`])
+    expect(lines).toEqual([
+      `info: qpanel-admin-authenticated-resource listening on port ${running?.port}`,
+      'info: Master key versions loaded: 1 (current 1)'
+    ])
   })
 
   it('prints the variables at fault, and no value, when the configuration is wrong', async () => {
