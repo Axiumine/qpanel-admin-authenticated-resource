@@ -3,7 +3,7 @@
 [![OpenSSF Scorecard](https://api.scorecard.dev/projects/github.com/Axiumine/qpanel-admin-authenticated-resource/badge)](https://scorecard.dev/viewer/?uri=github.com/Axiumine/qpanel-admin-authenticated-resource)
 
 qPanel's domain service: **every domain query and mutation** (clients, domains, datacenters, secrets, statistics) behind one
-authenticated GraphQL endpoint, plus a health endpoint. Port **4143**. Koa 3 + Apollo Server 5 over PostgreSQL (Kysely, through
+authenticated GraphQL endpoint, plus a health endpoint. Port **4143**. Koa 3 + Apollo Server 6 over PostgreSQL (Kysely, through
 `@axiumine/qpanel-common`) and the Redis cluster. One tier, one admin, no roles (ADR-004, ADR-008).
 
 > **Status:** the wiring, the auth middleware, the error model, the health endpoint, the account operations (`session`, `me`, `changePassword`,

@@ -1,3 +1,4 @@
+import type { GraphQLArgument } from 'graphql'
 import { describe, expect, it } from 'vitest'
 
 import type { GraphQLModule } from '../../src/graphql/module.mts'
@@ -21,7 +22,11 @@ import { sessionModule } from '../../src/modules/session/index.mts'
 import { sshModule } from '../../src/modules/ssh/index.mts'
 import { statsModule } from '../../src/modules/stats/index.mts'
 import { subdomainModule } from '../../src/modules/subdomain/index.mts'
-import { graphql, GraphQLObjectType } from '../support/graphql.mts'
+import { graphql, GraphQLObjectType, valueFromAST } from '../support/graphql.mts'
+
+/** The default an argument of the SDL declares, as the value a resolver gets: graphql 17 keeps the literal. */
+const defaultOf = ({ default: declared, type }: GraphQLArgument): unknown =>
+  declared?.literal === undefined ? undefined : valueFromAST(declared.literal, type)
 
 describe('buildSchema', () => {
   it('merges the Query extensions of several modules into one Query type', () => {
@@ -209,7 +214,7 @@ describe('the registrar and client schema', () => {
     Object.fromEntries(
       (schema.getQueryType()?.getFields()[operation]?.args ?? []).map((argument) => [
         argument.name,
-        { type: argument.type.toString(), default: argument.defaultValue as unknown }
+        { type: argument.type.toString(), default: defaultOf(argument) }
       ])
     )
 
@@ -354,7 +359,7 @@ describe('the domain schema', () => {
     const args = Object.fromEntries(
       (schema.getQueryType()?.getFields()['domains']?.args ?? []).map((argument) => [
         argument.name,
-        { type: argument.type.toString(), default: argument.defaultValue as unknown }
+        { type: argument.type.toString(), default: defaultOf(argument) }
       ])
     )
 
@@ -555,7 +560,7 @@ describe('the server schema', () => {
   it('lists with the arguments every list has, the datacenter to narrow it and the sort of its own', () => {
     const servers = schema.getQueryType()?.getFields()['servers']
 
-    expect(servers?.args.map((arg) => [arg.name, arg.type.toString(), arg.defaultValue])).toEqual([
+    expect(servers?.args.map((arg) => [arg.name, arg.type.toString(), defaultOf(arg)])).toEqual([
       ['idDatacenter', 'ID', undefined],
       ['search', 'String', undefined],
       ['sort', '[ServerSort!]', undefined],
@@ -754,7 +759,7 @@ describe('the datacenter schema', () => {
     const args = Object.fromEntries(
       (schema.getQueryType()?.getFields()['datacenters']?.args ?? []).map((argument) => [
         argument.name,
-        { type: argument.type.toString(), default: argument.defaultValue as unknown }
+        { type: argument.type.toString(), default: defaultOf(argument) }
       ])
     )
 
@@ -846,7 +851,7 @@ describe('the database instance schema', () => {
     const args = Object.fromEntries(
       (schema.getQueryType()?.getFields()['dbInstances']?.args ?? []).map((argument) => [
         argument.name,
-        { type: argument.type.toString(), default: argument.defaultValue as unknown }
+        { type: argument.type.toString(), default: defaultOf(argument) }
       ])
     )
 
@@ -1104,7 +1109,7 @@ describe('the audit log schema', () => {
     expect(queries['auditEvents']?.type.toString()).toBe('AuditEventPage!')
     expect(
       queries['auditEvents']?.args.map(
-        (argument) => `${argument.name}: ${argument.type.toString()} = ${String(argument.defaultValue)}`
+        (argument) => `${argument.name}: ${argument.type.toString()} = ${String(defaultOf(argument))}`
       )
     ).toEqual([
       'filter: AuditEventFilter = undefined',

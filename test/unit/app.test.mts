@@ -265,6 +265,18 @@ describe('the shape of every failure', () => {
     expect(response.text).not.toMatch(/Did you mean|sessio/)
   })
 
+  it.each([
+    ['a scalar', 'query ($given: String!) { boom(kind: $given) }', 4242],
+    ['an enum', 'query ($given: AuditEventSortField!) { auditEvents(sort: [{ field: $given }]) { total } }', 'action'],
+    ['a missing variable', 'query ($given: String!) { boom(kind: $given) }', undefined]
+  ])('answers %s that does not coerce with 400 BAD_USER_INPUT, without the value or the type', async (_what, query, given) => {
+    const app = await start()
+    const response = await app.post({ query, variables: { given } })
+
+    expect(response.status).toBe(400)
+    expect(response.json()).toEqual({ errors: [{ message: 'Invalid input', extensions: { code: 'BAD_USER_INPUT' } }] })
+  })
+
   it('answers a resolver AppError in the errors array of a 200, with its code, its message, no path and no location', async () => {
     const app = await start()
     const response = await app.post({ query: '{ boom(kind: "conflict") }' })

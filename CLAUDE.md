@@ -1,6 +1,6 @@
 # qpanel-admin-authenticated-resource
 
-qPanel's domain service (port 4143): every domain query and mutation, `revealSecret`, statistics. Koa 3 + Apollo Server 5, Kysely over PostgreSQL, Redis cluster. Not published, not imported by anyone.
+qPanel's domain service (port 4143): every domain query and mutation, `revealSecret`, statistics. Koa 3 + Apollo Server 6, Kysely over PostgreSQL, Redis cluster. Not published, not imported by anyone.
 Reference: the blueprint's `marketplace-dev-admin-authenticated-resource`; when this repo is silent, do what it does.
 Workspace rules (git flow, secrets, gates, CI): `../../CLAUDE.md`, not repeated here.
 

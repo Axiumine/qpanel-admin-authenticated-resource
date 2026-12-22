@@ -57,6 +57,10 @@ updates:
       # The same for qpanel-db-setup, the package that builds `qpanel_test` in CI: a new migration reaches this repository's CI by a
       # release of that package and a hand-driven range bump here, after its migration is applied to the servers.
       - dependency-name: '@axiumine/qpanel-db-setup'
+      # The services stay on Sentry 10 (parent ADR-059: the licence of 11; the owner confirmed it on 2026-12-22).
+      - dependency-name: '@sentry/node'
+        update-types:
+          - 'version-update:semver-major'
 
   - package-ecosystem: 'github-actions'
     directory: '/'
