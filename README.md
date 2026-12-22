@@ -160,11 +160,13 @@ Starts an email change (ADR-009). In this order, cheapest and least revealing fi
 3. the current password against the `admin` row (`INVALID_PASSWORD`, audited as `email_change_refused`), the same check `changePassword` makes;
 4. mail must be set up, else `MAIL_UNAVAILABLE` (503). This comes **after** the password check, so a stranger learns nothing about the server;
 5. the `email_change_requested` audit row, **before** anything leaves the server: a request that cannot be written down sends no mail and stores no token;
-6. the token (`issueEmailChangeToken`: 32 random bytes, stored as a digest under `email-change:<digest>` for 24 hours, holding the new address and the address
-   and `password_changed_at` of the `admin` row step 3 read: the change applies only while the row still says both, so a password change or another email change
-   ends it), then the notice to the **old** address (the row's; no link: it confirms nothing), and only then the link
-   `<APP_DOMAIN origin>/confirm-email?token=<token>` to the **new** one. If either mail is refused, the token is deleted and the answer is
-   `MAIL_FAILED` (502): a link nobody received must not stay valid. The audit row stays: the request was made.
+6. the pending change (`issueEmailChangeToken`: a row of the `email_change` table in PostgreSQL, never a Redis record, holding the
+   digest of 32 random bytes for 24 hours, the new address, and the address, `password_changed_at` and `updated_at` of the `admin`
+   row step 3 read: the change applies only while the row still says so, and a password change or another email change ends it).
+   There is one pending change at most: a newer request replaces it, and the older link stops working. Then the notice to the
+   **old** address (the row's; no link: it confirms nothing), and only then the link
+   `<APP_DOMAIN origin>/confirm-email?token=<token>` to the **new** one. If either mail is refused, the pending change is deleted and
+   the answer is `MAIL_FAILED` (502): a link nobody received must not stay valid. The audit row stays: the request was made.
 
 Nothing changes in the `admin` row. The address changes when the link is opened (`confirmEmailChange` in qpanel-public-authorization), and every session then
 ends. ⚠️ The token goes into the link and nowhere else: not into the audit row, a log, an error or the answer. Mail failures are reported as SocketLabs' result

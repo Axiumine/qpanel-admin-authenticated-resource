@@ -1,6 +1,6 @@
 import { domainToUnicode } from 'node:url'
 
-import { EMAIL_CHANGE_TTL_SECONDS } from '@axiumine/qpanel-common/session/oneShotTokens'
+import { EMAIL_CHANGE_TTL_SECONDS } from '@axiumine/qpanel-common/db/emailChange'
 
 import type { DueDomain } from '../reminders/reminders.mts'
 

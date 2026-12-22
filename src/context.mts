@@ -2,7 +2,6 @@ import type { Database } from '@axiumine/qpanel-common/db/schema'
 import type { MasterKeyRing } from '@axiumine/qpanel-common/encryption/masterKeyRing'
 import type { ClientInfo } from '@axiumine/qpanel-common/http/client'
 import type { Keyspace } from '@axiumine/qpanel-common/session/keyspace'
-import type { OneShotStore } from '@axiumine/qpanel-common/session/oneShotTokens'
 import type { SessionStore } from '@axiumine/qpanel-common/session/sessionData'
 import type { Kysely } from 'kysely'
 
@@ -15,8 +14,9 @@ import type { PasswordHasher } from './modules/account/passwords.mts'
  * passes a stub with these members. `ping` is the health probe. The rest is what qpanel-common's session, revocation and
  * rate-limit helpers take. Never a multi-key command: on a cluster it fails with CROSSSLOT.
  */
-export type AppRedis = Pick<SessionStore, 'hSet' | 'hGetAll' | 'hGet' | 'hKeys' | 'hDel' | 'del' | 'ttl' | 'incr' | 'expire'> &
-  Pick<OneShotStore, 'set'> & { ping(): Promise<unknown> }
+export type AppRedis = Pick<SessionStore, 'hSet' | 'hGetAll' | 'hGet' | 'hKeys' | 'hDel' | 'del' | 'ttl' | 'incr' | 'expire'> & {
+  ping(): Promise<unknown>
+}
 
 /** What the service holds for its whole life, built once at boot and shared by every request. */
 export interface AppDeps {
