@@ -1,5 +1,12 @@
 import { KNOCK_PROTOCOLS, SSH_AUTH_METHODS } from '@axiumine/qpanel-common/catalogues/ssh'
-import { DB_ENGINES, DB_TOPOLOGIES, ENVIRONMENTS, INVOICE_FREQUENCIES, SSH_KEY_KINDS } from '@axiumine/qpanel-common/db/schema'
+import {
+  DB_ENGINES,
+  DB_TOPOLOGIES,
+  ENVIRONMENTS,
+  INVOICE_FREQUENCIES,
+  SERVICE_CREDENTIAL_KINDS,
+  SSH_KEY_KINDS
+} from '@axiumine/qpanel-common/db/schema'
 import { SECRET_PURPOSES } from '@axiumine/qpanel-common/encryption/secretCipher'
 
 /**
@@ -10,7 +17,7 @@ import { SECRET_PURPOSES } from '@axiumine/qpanel-common/encryption/secretCipher
  * underscore in the name.
  */
 function enumValues<Value extends string>(values: readonly Value[]): Record<string, Value> {
-  return Object.fromEntries(values.map((value) => [value.replace(/[.-]/u, '_').toUpperCase(), value]))
+  return Object.fromEntries(values.map((value) => [value.replace(/[.-]/gu, '_').toUpperCase(), value]))
 }
 
 /** The resolver map of the enums of `base.mts`. */
@@ -22,5 +29,6 @@ export const ENUM_RESOLVERS = {
   SecretPurpose: enumValues(SECRET_PURPOSES),
   SshAuthMethod: enumValues(SSH_AUTH_METHODS),
   SshKeyKind: enumValues(SSH_KEY_KINDS),
+  ServiceCredentialKind: enumValues(SERVICE_CREDENTIAL_KINDS),
   KnockProtocol: enumValues(KNOCK_PROTOCOLS)
 }

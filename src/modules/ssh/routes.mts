@@ -57,9 +57,12 @@ async function readHop(db: Kysely<Database>, idUser: string) {
     .executeTakeFirst()
 }
 
-/** Where this user's key files are, for the keys that say it, by label (ignoring case), then id. */
+/**
+ * Where this user's key files are, for the keys and shared identities that say it: their own keys by label (ignoring case), then
+ * id, then their identities in the same order. A file named twice is named once.
+ */
 async function keyLocations(db: Kysely<Database>, idSshUser: string): Promise<string[]> {
-  const rows = await db
+  const own = await db
     .selectFrom('sshKey')
     .select('location')
     .where('idSshUser', '=', idSshUser)
@@ -68,12 +71,22 @@ async function keyLocations(db: Kysely<Database>, idSshUser: string): Promise<st
     .orderBy('id')
     .$narrowType<{ location: string }>()
     .execute()
+  const shared = await db
+    .selectFrom('sshUserIdentity')
+    .innerJoin('sshIdentity', 'sshIdentity.id', 'sshUserIdentity.idSshIdentity')
+    .select('sshIdentity.location')
+    .where('sshUserIdentity.idSshUser', '=', idSshUser)
+    .where('sshIdentity.location', 'is not', null)
+    .orderBy((eb) => eb.fn('lower', ['sshIdentity.label']))
+    .orderBy('sshIdentity.id')
+    .$narrowType<{ location: string }>()
+    .execute()
 
-  return rows.map(({ location }) => location)
+  return [...new Set([...own, ...shared].map(({ location }) => location))]
 }
 
 /**
- * The hosts passed through to reach a server whose endpoint jumps through `idJumpUser`, the one reached directly first. Two
+ * The hosts passed through to reach a server whose endpoint jumps through `idJumpUser`, the one reached directly first. Three
  * statements a hop. A hop with no endpoint, or a server already passed, ends the walk: this service writes neither.
  */
 export async function jumpRoute(db: Kysely<Database>, idJumpUser: string | null): Promise<SshHopView[]> {

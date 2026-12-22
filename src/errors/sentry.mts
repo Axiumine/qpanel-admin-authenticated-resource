@@ -1,6 +1,6 @@
 import type { EventEmitter } from 'node:events'
 
-import { buildSentryOptions } from '@axiumine/qpanel-common/observability/sentry'
+import { buildSentryOptions, withholdText, withoutSessionIntegrations } from '@axiumine/qpanel-common/observability/sentry'
 import type * as Sentry from '@sentry/node'
 
 import { logError } from './report.mts'
@@ -11,38 +11,14 @@ export const FLUSH_TIMEOUT_MS = 2000
 /** What starting Sentry takes of `@sentry/node`: `index.mts` hands in the SDK, a test its own. */
 export type SentryApi = Pick<typeof Sentry, 'init' | 'httpIntegration' | 'onUnhandledRejectionIntegration'>
 
-/** What replaces the message of every exception that is sent. */
-export const WITHHELD = '[Filtered]'
-
-// TODO(common): move `withholdText` into qpanel-common (`observability/sentry`), in place of every service's copy.
-/**
- * An event without anything an error or a library said in words, and without the request and the user: no message of an
- * exception, no message, extra or breadcrumb. What is left says what kind of failure it was and where: the exception's class, the
- * stack frames, the runtime (parent ADR-028).
- *
- * ⚠️ **This service is the vault, so no text leaves it** (`report.mts`: never the message in a log, for the same reason). A
- * driver's message quotes the value that broke a constraint, a mail failure can name its recipient, and qpanel-common's scrubber
- * removes only what has a name or a shape it knows: a stored password in the middle of a sentence has neither.
- */
-export function withholdText(event: Sentry.ErrorEvent): Sentry.ErrorEvent {
-  const sent: Sentry.ErrorEvent = { ...event }
-  const values = event.exception?.values
-
-  delete sent.message
-  delete sent.logentry
-  delete sent.extra
-  delete sent.breadcrumbs
-  delete sent.request
-  delete sent.user
-  if (values !== undefined) sent.exception = { values: values.map((exception) => ({ ...exception, value: WITHHELD })) }
-
-  return sent
-}
-
 /**
  * Starts Sentry when the environment names a `DSN`, and does nothing otherwise. The options and the scrubber are
- * qpanel-common's, and `withholdText` runs before the scrubber on every error event, whoever captured it (this service,
+ * qpanel-common's, and its `withholdText` runs before the scrubber on every error event, whoever captured it (this service,
  * koa-utils' Redis client, the SDK's own process handlers).
+ *
+ * ⚠️ **This service is the vault, so no text leaves it** (`report.mts`: never the message in a log, for the same reason). A
+ * driver's message quotes the value that broke a constraint, a mail failure can name its recipient, and a scrubber removes
+ * only what has a name or a shape it knows: a stored password in the middle of a sentence has neither (parent ADR-028).
  *
  * ⚠️ **The SDK prints nothing of what nothing caught.** Its rejection handler is told `mode: 'none'` (the other modes write the
  * reason, with its message and stack, to stderr), and its exception handler stays quiet because `watchUncaught` listens too. Ending
@@ -57,7 +33,8 @@ export function startSentry(env: NodeJS.ProcessEnv, sentry: SentryApi): void {
 
   sentry.init({
     ...options,
-    integrations: [...options.integrations, quietRejections],
+    // The SDK's own session integration counts requests by client: it goes, with the defaults left as they are.
+    integrations: (defaults) => [...withoutSessionIntegrations(defaults), ...options.integrations, quietRejections],
     beforeSend: (event) => options.beforeSend(withholdText(event)),
     // No tracing: `SENTRY_TRACES_SAMPLE_RATE` alone would turn it on, and `withholdText` never reads a transaction.
     beforeSendTransaction: () => null

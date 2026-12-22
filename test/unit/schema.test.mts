@@ -16,6 +16,7 @@ import { registrarModule } from '../../src/modules/registrar/index.mts'
 import { secretModule } from '../../src/modules/secret/index.mts'
 import { serverModule } from '../../src/modules/server/index.mts'
 import { serviceModule } from '../../src/modules/service/index.mts'
+import { serviceCredentialModule } from '../../src/modules/serviceCredential/index.mts'
 import { sessionModule } from '../../src/modules/session/index.mts'
 import { sshModule } from '../../src/modules/ssh/index.mts'
 import { statsModule } from '../../src/modules/stats/index.mts'
@@ -72,6 +73,13 @@ describe('buildSchema', () => {
       'deleteServer',
       'setSshEndpoint',
       'deleteSshEndpoint',
+      'setSshAddresses',
+      'addSshHostKey',
+      'deleteSshHostKey',
+      'createSshIdentity',
+      'updateSshIdentity',
+      'deleteSshIdentity',
+      'setSshUserIdentities',
       'createSshUser',
       'updateSshUser',
       'deleteSshUser',
@@ -92,7 +100,10 @@ describe('buildSchema', () => {
       'deleteAppDatabaseUser',
       'linkSubdomainDatabaseUser',
       'unlinkSubdomainDatabaseUser',
-      'revealSecret'
+      'revealSecret',
+      'createServiceCredential',
+      'updateServiceCredential',
+      'deleteServiceCredential'
     ])
   })
 
@@ -103,7 +114,7 @@ describe('buildSchema', () => {
     expect(result.errors?.map((error) => error.message)).toEqual(['Type Mutation must define one or more fields.'])
   })
 
-  it('registers the session, account, registrar, client, domain, subdomain, service, datacenter, server, SSH access, database instance, management account, application database, secret, audit and statistics modules', () => {
+  it('registers every module of the service, in the order their type definitions are merged', () => {
     expect(MODULES).toEqual([
       sessionModule,
       accountModule,
@@ -120,7 +131,8 @@ describe('buildSchema', () => {
       appDatabaseModule,
       secretModule,
       auditModule,
-      statsModule
+      statsModule,
+      serviceCredentialModule
     ])
     expect(sessionModule.name).toBe('session')
     expect(accountModule.name).toBe('account')
@@ -129,6 +141,7 @@ describe('buildSchema', () => {
     expect(domainModule.name).toBe('domain')
     expect(subdomainModule.name).toBe('subdomain')
     expect(serviceModule.name).toBe('service')
+    expect(serviceCredentialModule.name).toBe('serviceCredential')
     expect(datacenterModule.name).toBe('datacenter')
     expect(serverModule.name).toBe('server')
     expect(sshModule.name).toBe('ssh')
@@ -152,6 +165,8 @@ describe('buildSchema', () => {
       'servers',
       'server',
       'sshJumpUsers',
+      'sshIdentities',
+      'sshIdentity',
       'dbInstances',
       'dbInstance',
       'dbAccount',
@@ -450,7 +465,8 @@ describe('the subdomain and service schema', () => {
       paymentTermsDays: 'Int',
       notes: 'String',
       createdAt: 'String!',
-      updatedAt: 'String!'
+      updatedAt: 'String!',
+      credentials: '[ServiceCredential!]!'
     })
   })
 
@@ -527,7 +543,9 @@ describe('the server schema', () => {
       createdAt: 'String!',
       updatedAt: 'String!',
       sshEndpoint: 'SshEndpoint',
-      sshUsers: '[SshUser!]!'
+      sshUsers: '[SshUser!]!',
+      sshAddresses: '[SshAddress!]!',
+      sshHostKeys: '[SshHostKey!]!'
     })
     expect(typesOf('ServerInput')).toEqual({ idDatacenter: 'ID!', name: 'String!', notes: 'String' })
     expect(typesOf('ServerUpdateInput')).toEqual({ name: 'String', notes: 'String' })
@@ -602,6 +620,24 @@ describe('the SSH schema', () => {
     })
   })
 
+  it('answers the other addresses, the host keys and the shared identities of the SSH side', () => {
+    expect(typesOf('SshAddress')).toEqual({ id: 'ID!', label: 'String!', host: 'String!', port: 'Int!' })
+    expect(typesOf('SshAddressInput')).toEqual({ label: 'String!', host: 'String!', port: 'Int' })
+    expect(typesOf('SshHostKey')).toEqual({
+      id: 'ID!',
+      publicKey: 'String!',
+      keyType: 'String!',
+      fingerprint: 'String!',
+      createdAt: 'String!'
+    })
+
+    const { idSshUser, ...ofKey } = typesOf('SshKey')
+
+    expect(idSshUser).toBe('ID!')
+    expect(typesOf('SshIdentity')).toEqual({ ...ofKey, userCount: 'Int!' })
+    expect(typesOf('SshIdentityPage')).toEqual({ items: '[SshIdentity!]!', total: 'Int!' })
+  })
+
   it('answers users and keys with the ids of their secrets and no secret', () => {
     expect(typesOf('SshUser')).toEqual({
       id: 'ID!',
@@ -609,6 +645,7 @@ describe('the SSH schema', () => {
       username: 'String!',
       logins: '[SshLogin!]!',
       keys: '[SshKey!]!',
+      identities: '[SshIdentity!]!',
       ...timestamps
     })
     expect(typesOf('SshLogin')).toEqual({
@@ -674,7 +711,9 @@ describe('the SSH schema', () => {
     expect(values('SshAuthMethod')).toEqual([
       ['PUBLICKEY', 'publickey'],
       ['PASSWORD', 'password'],
-      ['KEYBOARD_INTERACTIVE', 'keyboard-interactive']
+      ['KEYBOARD_INTERACTIVE', 'keyboard-interactive'],
+      ['GSSAPI_WITH_MIC', 'gssapi-with-mic'],
+      ['HOSTBASED', 'hostbased']
     ])
     expect(values('SshKeyKind')).toEqual([
       ['KEY', 'key'],
@@ -915,10 +954,14 @@ describe('the management account schema', () => {
       'hasPassword',
       'otpSecretId',
       'passphraseSecretId',
+      'passphraseSecretId',
       'passwordSecretId',
       'pinSecretId',
+      'pinSecretId',
+      'privateKeySecretId',
       'privateKeySecretId',
       'revealSecret',
+      'secretId',
       'secretId',
       'secretId'
     ])
@@ -1134,7 +1177,11 @@ describe('the statistics schema', () => {
       ['SSH_USER_OTP', 'ssh_user.otp'],
       ['SSH_KEY_PRIVATE_KEY', 'ssh_key.private_key'],
       ['SSH_KEY_PASSPHRASE', 'ssh_key.passphrase'],
-      ['SSH_KEY_PIN', 'ssh_key.pin']
+      ['SSH_KEY_PIN', 'ssh_key.pin'],
+      ['SERVICE_CREDENTIAL_SECRET', 'service_credential.secret'],
+      ['SSH_IDENTITY_PRIVATE_KEY', 'ssh_identity.private_key'],
+      ['SSH_IDENTITY_PASSPHRASE', 'ssh_identity.passphrase'],
+      ['SSH_IDENTITY_PIN', 'ssh_identity.pin']
     ])
   })
 

@@ -1,5 +1,6 @@
 import type { ApolloServer } from '@apollo/server'
 import { koaMiddleware } from '@as-integrations/koa'
+import { type ClientInfo, describeClient } from '@axiumine/qpanel-common/http/client'
 import type Koa from 'koa'
 import koaBodyparser from 'koa-bodyparser'
 import compose from 'koa-compose'
@@ -7,7 +8,6 @@ import compose from 'koa-compose'
 import { type AppState, createAuthMiddleware } from '../auth/middleware.mts'
 import type { AppDeps, RequestContext } from '../context.mts'
 import { AppError } from '../errors/appError.mts'
-import { type ClientInfo, describeClient } from './client.mts'
 
 /** Where the GraphQL endpoint answers. nginx maps the SPA's path onto it (parent `docs/architecture.md`, Phase 11). */
 export const GRAPHQL_PATH = '/admin-authenticated-resource'

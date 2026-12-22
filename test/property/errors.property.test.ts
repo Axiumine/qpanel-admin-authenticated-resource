@@ -1,3 +1,4 @@
+import { withholdText } from '@axiumine/qpanel-common/observability/sentry'
 import type { ErrorEvent } from '@sentry/node'
 import fc from 'fast-check'
 import { describe, expect, it } from 'vitest'
@@ -8,7 +9,6 @@ import { ERROR_DEFINITIONS, type ErrorCode, toErrorBody, toFormattedError } from
 import { createFormatError } from '../../src/errors/format.mts'
 import { createErrorHandler } from '../../src/errors/handler.mts'
 import { summarizeError } from '../../src/errors/report.mts'
-import { withholdText } from '../../src/errors/sentry.mts'
 
 /** Marks every text that must stay inside: it is in none of the service's own messages. */
 const CANARY = 'canary~7f3a'

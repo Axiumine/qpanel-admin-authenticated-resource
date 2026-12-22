@@ -20,6 +20,8 @@ authenticated GraphQL endpoint, plus a health endpoint. Port **4143**. Koa 3 + A
 ```text
 src/
   index.mts              process entry: env files, main(), signal handlers (wiring only, exempt from coverage)
+  cli/                   domainReminders.mts, the entry of the reminder command
+  reminders/             the domain expiry reminder: what is due, the run, the command
   main.mts               config + startServer, or one fixed line saying why not
   server.mts             boot order, port binding, stop()
   boot.mts               BootError and describeBootFailure (the one line a failed boot prints)
@@ -33,12 +35,11 @@ src/
   audit/                 writeAuditEvent: one append-only `audit_event` row, inside the caller's transaction when it has one
   health/health.mts      checkHealth and the /health middleware
   http/graphqlRoute.mts  POST-only route: method check, auth, JSON body, Apollo, and buildContext
-  http/client.mts        who is calling (`ctx.ip` and the `User-Agent`), as the audit trail keeps them
   graphql/               GraphQLModule, the base root types and the enums every module shares (`SortDirection`, `Environment`, `InvoiceFrequency`), buildSchema, MODULES (the registry)
   input/                 what every module reads its arguments with: text (trim, blank is null, caps, no NUL), ids (a UUID or NOT_FOUND / BAD_USER_INPUT), IBAN,
                          DNS names (IDN, FQDN), calendar dates and the clock's dates, billing (price, payment terms)
   lists/                 what every list shares: paging (limit 1-100, offset), the escaped ILIKE pattern, the `sort` argument
-  modules/<domain>/      one folder per domain: typeDefs.mts, resolvers.mts, index.mts   (today: session, account, registrar, client, domain, subdomain, service, datacenter, server, ssh, dbInstance, dbAccount, appDatabase, secret, audit, stats)
+  modules/<domain>/      one folder per domain: typeDefs.mts, resolvers.mts, index.mts   (today: session, account, registrar, client, domain, subdomain, service, serviceCredential, datacenter, server, ssh, dbInstance, dbAccount, appDatabase, secret, audit, stats)
 test/
   unit/                  the whole Koa + Apollo stack over small fakes of Redis and PostgreSQL, on an ephemeral port
   integration/           the real service against `qpanel_test` and the Redis cluster
@@ -106,11 +107,13 @@ Authentication runs before the body is read. A Redis failure is a 500 `INTERNAL_
 | `domains`, `domain`, `createDomain`, `updateDomain`, `deleteDomain`, `Client.domains` | `domain` | [Domains](#domains) |
 | `createSubdomain`, `updateSubdomain`, `deleteSubdomain`, `Domain.subdomains` | `subdomain` | [Subdomains and services](#subdomains-and-services) |
 | `createService`, `updateService`, `deleteService`, `Subdomain.services` | `service` | [Subdomains and services](#subdomains-and-services) |
+| `createServiceCredential`, `updateServiceCredential`, `deleteServiceCredential`, `Service.credentials` | `serviceCredential` | [Service credentials](#service-credentials) |
 | `datacenters`, `datacenter`, `createDatacenter`, `updateDatacenter`, `deleteDatacenter` | `datacenter` | [Datacenters, database instances and accounts](#datacenters-database-instances-and-accounts) |
 | `servers`, `server`, `createServer`, `updateServer`, `deleteServer` | `server` | [Datacenters, database instances and accounts](#datacenters-database-instances-and-accounts) |
 | `dbInstances`, `dbInstance`, `createDbInstance`, `updateDbInstance`, `deleteDbInstance`, `DbInstance.accounts`, `DbInstance.appDatabases` | `dbInstance` | [Datacenters, database instances and accounts](#datacenters-database-instances-and-accounts) |
 | `dbAccount`, `createDbAccount`, `updateDbAccount`, `deleteDbAccount`, `DbAccount.instance` | `dbAccount` | [Datacenters, database instances and accounts](#datacenters-database-instances-and-accounts) |
 | `appDatabaseUser`, `createAppDatabase`, `updateAppDatabase`, `deleteAppDatabase`, `createAppDatabaseUser`, `updateAppDatabaseUser`, `deleteAppDatabaseUser`, `linkSubdomainDatabaseUser`, `unlinkSubdomainDatabaseUser`, `AppDatabase.users`, `AppDatabase.instance`, `AppDatabase.subdomains`, `AppDatabaseUser.appDatabase`, `AppDatabaseUser.subdomains`, `Subdomain.databaseUsers` | `appDatabase` | [Application databases, their users and the connection data](#application-databases-their-users-and-the-connection-data) |
+| `sshJumpUsers`, `sshIdentities`, `sshIdentity`, the SSH mutations, `Server.sshEndpoint`, `sshUsers`, `sshAddresses`, `sshHostKeys` | `ssh` | [SSH access](#ssh-access) |
 | `revealSecret(id)` | `secret` | [Secrets and `revealSecret`](#secrets-and-revealsecret) |
 | `auditEvents`, `auditActions` | `audit` | [Audit trail](#audit-trail) |
 | `globalStats`, `clientStats(id)`, `engineStats(engine)` | `stats` | [Statistics](#statistics) |
@@ -261,8 +264,8 @@ gains `domains`: the holder's domains by name, a field resolver, read only when 
 
 The rules of [Domains](#domains) hold here too. The SDL: `src/modules/subdomain/typeDefs.mts`, `src/modules/service/typeDefs.mts`.
 
-**The tree.** `domain(id)` answers `subdomains` (by label), each with its `services` (by name, case-insensitive): **one statement per level**, so a domain costs four statements however many subdomains and services it has
-(the domain, its subdomains, the services of all of them with one `IN` list, then the servers those name with another; none of the last when no service names a server). `Domain.subdomains` is a field resolver, read only when the query asks for it, and it carries the services and their servers with it;
+**The tree.** `domain(id)` answers `subdomains` (by label), each with its `services` (by name, case-insensitive): **one statement per level**, so a domain costs at most five statements however many subdomains and services it has
+(the domain, its subdomains, the services of all of them with one `IN` list, then, with one more each, the servers those name, skipped when none names a server, and the credentials of those services, skipped when there is no service). `Domain.subdomains` is a field resolver, read only when the query asks for it, and it carries the services, their servers and their credentials with it;
 `Subdomain.services` reads its own only for a subdomain that did not come out of a tree (a mutation's answer). There is no `subdomain(id)` or `service(id)` query: the tree is how both are read.
 
 **Subdomains.** `createSubdomain(input)`, `updateSubdomain(id, input)`, `deleteSubdomain(id)`. `label` is one or more DNS labels joined by dots (`staging`, `api.staging`), lower case,
@@ -293,6 +296,16 @@ server**: `BAD_USER_INPUT`, which on an update that names only one of the two is
 datacenter name. **The three billing fields are one group** (ADR-019: `service_billing_all_or_none`): all `null`, a service that is not invoiced on its own, or all set
 (`priceCents` at least 0, `invoiceFrequency`, `paymentTermsDays` 0 to 365). On a create, name none of them or all three. On an update, **name none and nothing changes; name any and the three are written together**, an
 absent one counting as `null`, so `priceCents: null` alone clears the group, and a price with no frequency is `BAD_USER_INPUT` (never the database's check, which would be a masked failure). `notes` as for a domain.
+
+### Service credentials
+
+The ways into a service: a control panel, SFTP, FTP, an API key. SDL: `src/modules/serviceCredential/typeDefs.mts`.
+`createServiceCredential(idService, input: { kind, label, url, username, secret, notes })`, `updateServiceCredential(id, input)`,
+`deleteServiceCredential(id)`; `Service.credentials` lists them by label. `kind` is `CONTROL_PANEL`, `SFTP`, `FTP`, `API_KEY` or `OTHER`.
+`label` is 1 to 100 characters, unique on its service (`CONFLICT`). `url` is an `http`, `https`, `ftp`, `ftps` or `sftp` address of at most
+2048 characters with **no user or password in it** (`BAD_USER_INPUT`), so a password never lands in a column answered in clear.
+`secret` is required on a create, never `null`, stored by `src/modules/secret/` under `service_credential.secret` and answered as
+`secretId`. A deleted credential, service, subdomain or domain takes the secret with it.
 
 ## Datacenters, database instances and accounts
 
@@ -361,8 +374,8 @@ and a password that is **write-only**.
 ## SSH access
 
 How a server is reached over SSH (parent ADR-039 and ADR-043), in `src/modules/ssh/`. `Server.sshEndpoint` and `Server.sshUsers`
-are read when asked for (one statement for the endpoint, one for the users, one for all their ways to log in and one for all their
-keys); the SDL is `src/modules/ssh/typeDefs.mts`.
+are read when asked for (one statement for the endpoint, one for the users, and one each for all their ways to log in, their
+keys and their identities); so are `Server.sshAddresses` and `Server.sshHostKeys`, one each. The SDL is `src/modules/ssh/typeDefs.mts`.
 
 | Operation | Does | Refusals |
 |---|---|---|
@@ -375,6 +388,13 @@ keys); the SDL is `src/modules/ssh/typeDefs.mts`.
 | `createSshKey(idSshUser, input)` | one key of a user | `NOT_FOUND` (the user), `CONFLICT` (the label), `BAD_USER_INPUT` |
 | `updateSshKey(id, input)` | changes what the input names; the kind does not change | `NOT_FOUND`, `CONFLICT`, `BAD_USER_INPUT` |
 | `deleteSshKey(id)` | the key and its secrets | `NOT_FOUND` |
+| `setSshAddresses(idServer, addresses)` | replaces the whole list of other addresses | `NOT_FOUND` (no endpoint), `CONFLICT` (a label), `BAD_USER_INPUT` |
+| `addSshHostKey(idServer, publicKey)` | one host key of a server | `NOT_FOUND` (the server), `CONFLICT` (the key), `BAD_USER_INPUT` |
+| `deleteSshHostKey(id)` | that host key | `NOT_FOUND` |
+| `sshIdentities(search, limit, offset)`, `sshIdentity(id)` | the shared identities, by label | `NOT_FOUND`, `BAD_USER_INPUT` |
+| `createSshIdentity(input)`, `updateSshIdentity(id, input)` | a shared identity, with the fields of a key | `NOT_FOUND`, `CONFLICT` (the label), `BAD_USER_INPUT` |
+| `deleteSshIdentity(id)` | the identity and its secrets | `NOT_FOUND`, `CONFLICT` (a user has it) |
+| `setSshUserIdentities(idSshUser, idIdentities)` | replaces the identities of a user | `NOT_FOUND` (the user), `BAD_USER_INPUT` (an identity) |
 
 - **Endpoint.** `host` as a database node's (`readHost`), `port` 1 to 65535, default 22. `knockSequence` and `knockCloseSequence`
   are up to 16 ordered `{ port, protocol }` (`TCP` by default); `knockDelayMs` 0 to 60000 and `knockOpenSeconds` 1 to 86400. A
@@ -393,9 +413,16 @@ keys); the SDL is `src/modules/ssh/typeDefs.mts`.
   one, so it never lands in a column answered in clear); `location` one line, no quote, not starting with `-`. Only a
   `CERTIFICATE` key has a certificate, only a `SECURITY_KEY` a PIN. A private key is stored with LF line ends and a final one.
 - **Secrets.** `password` and `otp` of a way, and `privateKey`, `passphrase` and `pin` of a key, are write-only, stored by `src/modules/secret/` under the
-  purposes `ssh_user.password`, `ssh_user.otp`, `ssh_key.private_key`, `ssh_key.passphrase` and `ssh_key.pin`, and answered as
-  `has…` and a secret id. As for a database account's password: absent leaves it alone, `null` removes it, and
+  purposes `ssh_user.password`, `ssh_user.otp`, `ssh_key.private_key`, `ssh_key.passphrase` and `ssh_key.pin` (an identity's three:
+  `ssh_identity.…`), and answered as `has…` and a secret id. As for a database account's password: absent leaves it alone, `null` removes it, and
   `revealSecret` is the only plaintext.
+- **Other addresses.** At most 8 `{ label, host, port }` per server, kept in the order given (`label` 1 to 100 and unique, `host` as
+  the endpoint's, `port` default 22). They belong to the endpoint and go with it.
+- **Host keys.** One `type base64` line of at most 2048 characters, whose type is the one inside the key; a comment is dropped. They
+  are answered oldest first with `keyType` and `fingerprint` (`SHA256:…`, as `ssh` prints it).
+- **Shared identities.** A key that several users share, kept once, with the rules of a key; its label is unique among all
+  identities. A user has at most 16. `SshEndpoint.jumps[].keyLocations` are the locations of a hop user's own keys, then those of
+  their identities, each once.
 
 ## Application databases, their users and the connection data
 
@@ -467,7 +494,7 @@ a name and a code, never the message or the stack, then the flush. `watchUncaugh
 
 ## Audit trail
 
-The app role appends to `audit_event` and cannot update or delete it. Every row carries the caller's `ip` and `user_agent` (`src/http/client.mts`). **Never a
+The app role appends to `audit_event` and cannot update or delete it. Every row carries the caller's `ip` and `user_agent` (`describeClient` of qpanel-common). **Never a
 password, a hash or a token in `detail`.** A rate-limited request writes no row, and neither does the CRUD of the domain modules: the only action of a domain operation is `secret_revealed`. The root `docs/data-model.md` lists every action.
 
 | Action | Written by | `entity_type` / `entity_id` | `detail` |
@@ -549,6 +576,20 @@ changed password shows here.
 6. Apollo starts and the port is bound.
 
 A failure after step 3 closes the datastores first. SIGINT and SIGTERM stop the server, Apollo and the datastores, then exit 0.
+
+## Domain reminders
+
+`node src/cli/domainReminders.mts` mails the admin the domains close to their date, and is run once a day by a timer (systemd).
+It serves no port and needs no Redis and no master key.
+
+- **What is due.** Every domain that expires from today (UTC) to 30 days ahead is reported when 30, 7 and 1 day are left. What was
+  reported is a row of `domain_reminder` per domain, date and threshold, written **only after the mail was accepted**, so a failed
+  run is repeated by the next one and a renewed domain starts over. A run that was skipped reports every threshold passed, once.
+- **One mail** lists all that is due: the domain, its date, the days left, the registrar and whether it renews.
+- **Environment.** `DATABASE_URL`, `SOCKETLABS_SERVER_ID`, `SOCKETLABS_SERVER_APIKEY`, `EMAIL_FROM` and `APP_DOMAIN` are required;
+  `PLATFORM_NAME`, `DSN` and `NODE_ENV` optional. The env files and Infisical are read as by the service, for these names only.
+- **Exit codes.** `0` nothing to send, or sent and recorded; `1` the mail was not accepted, nothing recorded; `2` the run could not
+  be done (configuration, PostgreSQL, no admin account, anything unexpected), with one line that holds no value.
 
 ## Environment
 
@@ -652,7 +693,7 @@ a test as `INTERNAL_SERVER_ERROR`, and a mutant that timed out has no reason. Th
 
 ## Secrets and `revealSecret`
 
-`revealSecret(id: ID!): String!` is a **mutation** (never cached; a query for it fails validation), and the one operation of the service that answers a plaintext. `id` is the `secretId` of an account, an application database user, an SSH user or an SSH key. Everything that
+`revealSecret(id: ID!): String!` is a **mutation** (never cached; a query for it fails validation), and the one operation of the service that answers a plaintext. `id` is the `secretId` of an account, an application database user, an SSH user, key or shared identity, or a service credential. Everything that
 encrypts or decrypts lives in `src/modules/secret/` (semgrep rule `qpanel-decrypt-only-in-secret-module`; `plaintext.mts` the password check, `store.mts` the writes, `resolvers.mts` the reveal). The order is the
 security content, and nothing is answered until the last step has succeeded:
 
@@ -677,7 +718,7 @@ lint, types, `yarn test:cov` (unit and integration) and `yarn test:mutation`. Qo
 - **Redis**: a throwaway three-master Redis 8.10.3 cluster in one Docker container (ports published on 127.0.0.1, derived from the run id), with the `qpanel_dev` ACL user
   created as qpanel-db-setup's `redis/bootstrap-acl.sh` does, and checked with `ACL DRYRUN` (prefix allowed, another key refused, `SCAN` refused).
 - **PostgreSQL**: a 18.7 `services:` container pinned by digest. The real schema is built from the public package
-  `@axiumine/qpanel-db-setup` (a devDependency, `^0.9.0`; no token is needed): its
+  `@axiumine/qpanel-db-setup` (a devDependency, `^0.11.0`; no token is needed): its
   `sql/bootstrap.sql -v env=test` runs through `docker exec` as the container's superuser with throwaway passwords, then `yarn qpanel-db-setup migrate up --test`
   applies every migration as `qpanel_test_migrator`. The tests connect as `qpanel_test_app`. There is no hand copy of a table or a role here, and the tests that
   write the `admin` row and `audit_event` run in CI exactly as on the workstation. A new migration reaches this job after a release of the package and a range
@@ -687,7 +728,7 @@ lint, types, `yarn test:cov` (unit and integration) and `yarn test:mutation`. Qo
 
 - `session { expiresAt }` has no `rememberMe`: that value lives on the refresh hash, which this service does not read, and the access hash holds only `adminId` and
   the claims the login service chose.
-- `TODO(common)` copies, to move into a later qpanel-common: `src/http/client.mts` and `src/audit/writeAuditEvent.mts` (copies of public-authorization's). The password policy and the
+- Who is calling, the audit row and the Sentry options come from qpanel-common 0.17.0. The password policy and the
   email normal form (`auth/credentials`) and the `passwordChange` rate limit (`RATE_LIMITS.passwordChange`) come from qpanel-common 0.3.0 since Phase 10.
 - The mailer (`src/mail/`) is this service's own: it is the only one that sends mail today. If a second service sends, the two messages and `createMailer` are
   candidates for qpanel-common.

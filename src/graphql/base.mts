@@ -44,7 +44,8 @@ export const BASE_TYPE_DEFS = /* GraphQL */ `
 
   """
   What a stored secret is: the password of a management account or of a user of an application database; an SSH user's password
-  or one-time-code secret; an SSH key's private key, passphrase or security-key PIN.
+  or one-time-code secret; the private key, passphrase or security-key PIN of an SSH key or of a shared SSH identity; the secret
+  of a service credential.
   """
   enum SecretPurpose {
     DB_ACCOUNT_PASSWORD
@@ -54,16 +55,22 @@ export const BASE_TYPE_DEFS = /* GraphQL */ `
     SSH_KEY_PRIVATE_KEY
     SSH_KEY_PASSPHRASE
     SSH_KEY_PIN
+    SERVICE_CREDENTIAL_SECRET
+    SSH_IDENTITY_PRIVATE_KEY
+    SSH_IDENTITY_PASSPHRASE
+    SSH_IDENTITY_PIN
   }
 
   """
-  One step of an SSH login, as sshd's AuthenticationMethods names it: PUBLICKEY, PASSWORD, or KEYBOARD_INTERACTIVE (the prompt a
-  one-time code or a push approval answers).
+  One step of an SSH login, as sshd's AuthenticationMethods names it: PUBLICKEY, PASSWORD, KEYBOARD_INTERACTIVE (the prompt a
+  one-time code or a push approval answers), GSSAPI_WITH_MIC (a Kerberos ticket) or HOSTBASED (the key of the client machine).
   """
   enum SshAuthMethod {
     PUBLICKEY
     PASSWORD
     KEYBOARD_INTERACTIVE
+    GSSAPI_WITH_MIC
+    HOSTBASED
   }
 
   """
@@ -74,6 +81,17 @@ export const BASE_TYPE_DEFS = /* GraphQL */ `
     KEY
     SECURITY_KEY
     CERTIFICATE
+  }
+
+  """
+  What a credential of a service is for.
+  """
+  enum ServiceCredentialKind {
+    CONTROL_PANEL
+    SFTP
+    FTP
+    API_KEY
+    OTHER
   }
 
   """

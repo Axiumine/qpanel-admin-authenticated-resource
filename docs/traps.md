@@ -14,6 +14,7 @@ Contents:
 - [Secrets](#secrets)
 - [Running the sources and the tests](#running-the-sources-and-the-tests)
 - [Mutation gate](#mutation-gate)
+- [Domain reminders](#domain-reminders)
 - [qpanel-common](#qpanel-common)
 
 The reference project is the blueprint's `marketplace-dev-admin-authenticated-resource`; when this file and the README are silent, do what it does.
@@ -22,7 +23,7 @@ The reference project is the blueprint's `marketplace-dev-admin-authenticated-re
 
 ⚠️ **The error codes are a contract with the SPA** (`src/errors/codes.mts`, README table). Never rename one; add one in the file and the table together. Every error that leaves the service is a code and its fixed message. `AppError` takes a code and nothing else, so no data can ride in a message. Never put `error.message`, a stack, a SQL fragment or a value in a response, a log line or a thrown message. `src/errors/report.mts` logs a name and a code, nothing more.
 
-⚠️ **Sentry gets no error text, and a process error is one line.** `logError` is the one report point. `src/errors/sentry.mts` starts Sentry (only with a `DSN`); `withholdText` drops exception messages, extra data, breadcrumbs, the request and the user before qpanel-common's scrubber, so a bare stored secret cannot leave, and every transaction is dropped. Uncaught errors belong to `watchUncaught`, installed first: one line with name and code, events flushed, exit 1. The SDK's rejection mode stays `'none'`, and Apollo keeps `stopOnTerminationSignals: false`.
+⚠️ **Sentry gets no error text, and a process error is one line.** `logError` is the one report point. `src/errors/sentry.mts` starts Sentry (only with a `DSN`); qpanel-common's `withholdText` drops exception messages, extra data, breadcrumbs, the request and the user before its scrubber, so a bare stored secret cannot leave, and every transaction is dropped. Uncaught errors belong to `watchUncaught`, installed first: one line with name and code, events flushed, exit 1. The SDK's rejection mode stays `'none'`, and Apollo keeps `stopOnTerminationSignals: false`.
 
 ## Auth, Redis and the datastore singletons
 
@@ -85,9 +86,13 @@ The reference project is the blueprint's `marketplace-dev-admin-authenticated-re
 
 ⚠️ **A mutation score is only as good as the datastores under it** (README, "Mutation gate"). A test that fails because PostgreSQL refused a connection or cancelled a statement counts as a kill. `stryker.config.mjs` bounds the workers by the app role's 40 connections (the worker count is worked out there, one number for a workstation and one for CI), from 8 per worker: the pool of `DATABASE_POOL_SIZE` 5, the test file's 2 and one lock, with the integration files run one at a time. Redo the arithmetic when a pool grows, a test opens one more or files run in parallel, and never raise a number because "it still scores 100". `scripts/mutation-infra-check.mjs` fails the gate on such a death: never delete a pattern from `scripts/mutation-infra.mjs` to get a push through. The connection that takes an advisory lock alone has `statement_timeout = 0`; a hook that takes a lock is given `LOCK_HOOK_MS`.
 
+## Domain reminders
+
+⚠️ **A reminder is recorded only after its mail was accepted, and the command reads every domain.** `sendDomainReminders` (`src/reminders/`) writes `domain_reminder` after the send, never before: a crash in between repeats a mail, the other order loses one. Its integration test runs with the clock in the year 1100, under the admin lock, because a domain of any other test would otherwise be in the list. The command prints counts and codes only: no domain name and no address reaches the journal.
+
 ## qpanel-common
 
-⚠️ **`qpanel-common` reaches this repo only by being published.** Never `yarn link`, `file:` or `portal:`. A missing helper is implemented locally and marked `// TODO(common):` (today: `src/http/client.mts` and `src/audit/writeAuditEvent.mts`). The email and password rules (`auth/credentials`) and `RATE_LIMITS.passwordChange` are qpanel-common's since 0.3.0: change them there, never here.
+⚠️ **`qpanel-common` reaches this repo only by being published.** Never `yarn link`, `file:` or `portal:`. A missing helper is implemented locally and marked `// TODO(common):`. The email and password rules (`auth/credentials`) and `RATE_LIMITS.passwordChange` are qpanel-common's since 0.3.0: change them there, never here.
 
 ## Dependencies
 

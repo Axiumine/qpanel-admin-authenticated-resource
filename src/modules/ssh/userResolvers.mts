@@ -13,12 +13,12 @@ import {
 } from './input.mts'
 import { insertSshKey } from './keyResolvers.mts'
 import { insertSshLogin, writeSshLogins } from './logins.mts'
-import { type SshKeyView, type SshLoginView, type SshUserView, toSshUser } from './model.mts'
-import { keysOfUsers, loginsOfUsers } from './query.mts'
+import { type SshIdentityView, type SshKeyView, type SshLoginView, type SshUserView, toSshUser } from './model.mts'
+import { identitiesOfUsers, keysOfUsers, loginsOfUsers } from './query.mts'
 
 /**
- * `Server.sshUsers`: the server's users, by username (ignoring case), then id, each with its ways to log in and its keys. Three
- * statements for any number of users, one for a server with none (`in ()` is not SQL).
+ * `Server.sshUsers`: the server's users, by username (ignoring case), then id, each with its ways to log in, its keys and its
+ * shared identities. Four statements for any number of users, one for a server with none (`in ()` is not SQL).
  */
 export async function listSshUsers(server: { id: string }, _args: unknown, { db }: RequestContext): Promise<SshUserView[]> {
   const rows = await db
@@ -34,12 +34,14 @@ export async function listSshUsers(server: { id: string }, _args: unknown, { db 
   const ids = rows.map((row) => row.id)
   const logins = await loginsOfUsers(db, ids)
   const keys = await keysOfUsers(db, ids)
+  const shared = await identitiesOfUsers(db, ids)
 
   return rows.map((row) =>
     toSshUser(
       row,
       logins.filter((login) => login.idSshUser === row.id),
-      keys.filter((key) => key.idSshUser === row.id)
+      keys.filter((key) => key.idSshUser === row.id),
+      shared.filter((link) => link.idSshUser === row.id).map((link) => link.identity)
     )
   )
 }
@@ -60,6 +62,15 @@ export async function listSshKeys(
   { db }: RequestContext
 ): Promise<readonly SshKeyView[]> {
   return user.keys ?? keysOfUsers(db, [user.id])
+}
+
+/** `SshUser.identities`, as `SshUser.logins`. */
+export async function listUserIdentities(
+  user: { id: string; identities?: readonly SshIdentityView[] },
+  _args: unknown,
+  { db }: RequestContext
+): Promise<readonly SshIdentityView[]> {
+  return user.identities ?? (await identitiesOfUsers(db, [user.id])).map((link) => link.identity)
 }
 
 /** The user's row with their ways to log in, their keys and the secrets of both, in the caller's transaction. */

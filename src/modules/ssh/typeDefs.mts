@@ -72,7 +72,8 @@ export const typeDefs = /* GraphQL */ `
     port: Int!
 
     """
-    The file locations of the user's keys that have one, by label.
+    The file locations of the user's keys that have one, by label, then those of their shared identities, by label. A location
+    named twice appears once.
     """
     keyLocations: [String!]!
     knockSequence: [KnockPort!]!
@@ -177,6 +178,11 @@ export const typeDefs = /* GraphQL */ `
     keys: [SshKey!]!
 
     """
+    The shared identities the user logs in with besides their own keys, by label, ignoring case.
+    """
+    identities: [SshIdentity!]!
+
+    """
     ISO 8601, UTC.
     """
     createdAt: String!
@@ -187,7 +193,120 @@ export const typeDefs = /* GraphQL */ `
     updatedAt: String!
   }
 
+  """
+  A key that several SSH users share, kept once. It has the fields of SshKey. No operation answers a private key, a passphrase or a
+  PIN: the secret ids are what revealSecret takes.
+  """
+  type SshIdentity {
+    id: ID!
+    kind: SshKeyKind!
+
+    """
+    1 to 100 characters, unique among the identities.
+    """
+    label: String!
+
+    """
+    One line: type, base64 and an optional comment. Or null.
+    """
+    publicKey: String
+
+    """
+    The certificate line of a CERTIFICATE key, or null.
+    """
+    certificate: String
+
+    """
+    Where the private key file is on the computer that connects (~/.ssh/id_ed25519), or null.
+    """
+    location: String
+    hasPrivateKey: Boolean!
+    privateKeySecretId: ID
+    hasPassphrase: Boolean!
+    passphraseSecretId: ID
+    hasPin: Boolean!
+    pinSecretId: ID
+
+    """
+    How many SSH users have it.
+    """
+    userCount: Int!
+
+    """
+    ISO 8601, UTC.
+    """
+    createdAt: String!
+
+    """
+    ISO 8601, UTC.
+    """
+    updatedAt: String!
+  }
+
+  """
+  One page of shared identities and how many match in all.
+  """
+  type SshIdentityPage {
+    items: [SshIdentity!]!
+    total: Int!
+  }
+
+  """
+  Another address of a server, besides the host of its SSH endpoint: a private network, a VPN, an IPv6 address.
+  """
+  type SshAddress {
+    id: ID!
+
+    """
+    1 to 100 characters, unique among the server's addresses.
+    """
+    label: String!
+
+    """
+    A host name, an IPv4 or an IPv6 address, lower case.
+    """
+    host: String!
+    port: Int!
+  }
+
+  """
+  A host key a server answers with, as known_hosts holds it.
+  """
+  type SshHostKey {
+    id: ID!
+
+    """
+    One line: the type and the base64, with no comment.
+    """
+    publicKey: String!
+
+    """
+    The type the line starts with (ssh-ed25519, ssh-rsa, ecdsa-sha2-nistp256...).
+    """
+    keyType: String!
+
+    """
+    SHA256:..., as ssh-keygen -l prints it.
+    """
+    fingerprint: String!
+
+    """
+    ISO 8601, UTC.
+    """
+    createdAt: String!
+  }
+
   extend type Server {
+    """
+    The other addresses of the server, in the order they were given.
+    """
+    sshAddresses: [SshAddress!]!
+
+    """
+    The host keys recorded for it, the oldest first.
+    """
+    sshHostKeys: [SshHostKey!]!
+
     """
     Where its SSH daemon answers, or null when none is recorded.
     """
@@ -221,7 +340,17 @@ export const typeDefs = /* GraphQL */ `
   }
 
   """
-  A new key. publicKey and certificate are one line each ("type base64 comment", up to 16384 characters); certificate is for
+  One other address of a server. label is 1 to 100 characters; host is a host name or an address, as an endpoint's; port 1 to
+  65535.
+  """
+  input SshAddressInput {
+    label: String!
+    host: String!
+    port: Int = 22
+  }
+
+  """
+  A new key of a user, or a new shared identity. publicKey and certificate are one line each ("type base64 comment", up to 16384 characters); certificate is for
   CERTIFICATE keys only and its type ends in -cert-v01@openssh.com. location is up to 512 characters, with no double quote, not
   starting with a hyphen. privateKey, passphrase and pin are written, never read, and stored encrypted (1 byte to 64 KB); pin is
   for SECURITY_KEY keys only. A private key's line ends become LF and it ends with one.
@@ -238,7 +367,8 @@ export const typeDefs = /* GraphQL */ `
   }
 
   """
-  A patch: a field left out is unchanged; null clears it (label takes none). The kind of a key does not change.
+  A patch of a key or of a shared identity: a field left out is unchanged; null clears it (label takes none). The kind does not
+  change.
   """
   input SshKeyUpdateInput {
     label: String
@@ -251,7 +381,7 @@ export const typeDefs = /* GraphQL */ `
   }
 
   """
-  A way to log in of a new user. methods is 1 to 4 steps, PASSWORD and KEYBOARD_INTERACTIVE at most once. password and otp are
+  A way to log in of a new user. methods is 1 to 4 steps, each but PUBLICKEY at most once. password and otp are
   written, never read, and stored encrypted (1 byte to 64 KB, kept exactly as typed). notes is up to 10000 characters.
   """
   input SshLoginInput {
@@ -300,6 +430,16 @@ export const typeDefs = /* GraphQL */ `
     not pass this server, by server name, then username. Errors: NOT_FOUND (no id).
     """
     sshJumpUsers(idServer: ID!): [SshJumpUser!]!
+
+    """
+    The shared identities by label, ignoring case. search matches the label. limit is 1 to 100.
+    """
+    sshIdentities(search: String, limit: Int = 25, offset: Int = 0): SshIdentityPage!
+
+    """
+    One shared identity. Errors: NOT_FOUND.
+    """
+    sshIdentity(id: ID!): SshIdentity!
   }
 
   extend type Mutation {
@@ -313,6 +453,45 @@ export const typeDefs = /* GraphQL */ `
     Answers true. Errors: NOT_FOUND (no endpoint), CONFLICT (the route to another server jumps through a user of this one).
     """
     deleteSshEndpoint(idServer: ID!): Boolean!
+
+    """
+    Writes the whole list of the server's other addresses, at most 8, in the order given; an empty list removes them all. The ids
+    are new ones. The addresses go with the SSH endpoint, so a server needs one first. Errors: NOT_FOUND (no SSH endpoint: no
+    such server, or none recorded), BAD_USER_INPUT, CONFLICT (two addresses share a label).
+    """
+    setSshAddresses(idServer: ID!, addresses: [SshAddressInput!]!): [SshAddress!]!
+
+    """
+    publicKey is one host key line, "type base64"; a comment after it is not kept, and what is kept is up to 2048 characters.
+    Errors: NOT_FOUND (no such server), BAD_USER_INPUT, CONFLICT (the server already has this key).
+    """
+    addSshHostKey(idServer: ID!, publicKey: String!): SshHostKey!
+
+    """
+    Answers true. Errors: NOT_FOUND.
+    """
+    deleteSshHostKey(id: ID!): Boolean!
+
+    """
+    A key many users can share, with the rules of SshKeyInput. Errors: BAD_USER_INPUT, CONFLICT (the label is taken).
+    """
+    createSshIdentity(input: SshKeyInput!): SshIdentity!
+
+    """
+    Errors: NOT_FOUND, BAD_USER_INPUT, CONFLICT (the label is taken).
+    """
+    updateSshIdentity(id: ID!, input: SshKeyUpdateInput!): SshIdentity!
+
+    """
+    Its secrets go with it. Answers true. Errors: NOT_FOUND, CONFLICT (a user has it: take it from them first).
+    """
+    deleteSshIdentity(id: ID!): Boolean!
+
+    """
+    Replaces the shared identities of the user, at most 16; an id named twice counts once, and an empty list takes them all away.
+    Errors: NOT_FOUND (no such user), BAD_USER_INPUT (an id that names no identity, or too many).
+    """
+    setSshUserIdentities(idSshUser: ID!, idIdentities: [ID!]!): SshUser!
 
     """
     Errors: NOT_FOUND (no such server), BAD_USER_INPUT, CONFLICT (the username is taken on the server, or two keys share a label).

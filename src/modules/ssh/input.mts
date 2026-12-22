@@ -25,6 +25,12 @@ export const SSH_PUBLIC_KEY_MAX = 16_384
 /** The comment at the end of a key line (`user@host`, a date, a name): a few words, not a place to keep text. */
 export const SSH_KEY_COMMENT_MAX = 256
 export const SSH_KEYS_PER_USER_CREATE_MAX = 16
+export const SSH_IDENTITIES_PER_USER_MAX = 16
+/** `ssh_address_position_range`: places 0 to 7. */
+export const SSH_ADDRESSES_MAX = 8
+export const SSH_ADDRESS_LABEL_MAX = 100
+/** `ssh_host_key_public_key`: the line without its comment. */
+export const SSH_HOST_KEY_MAX = 2048
 
 export const SSH_DEFAULT_PORT = 22
 const PORT_MAX = 65_535
@@ -58,6 +64,19 @@ export interface SshEndpointValues {
   readonly knockDelayMs: number | null
   readonly knockOpenSeconds: number | null
   readonly idJumpUser: string | null
+}
+
+export interface SshAddressInput {
+  readonly label: string
+  readonly host: string
+  readonly port?: number | null
+}
+
+/** The columns of `ssh_address` besides the server and the place. */
+export interface SshAddressValues {
+  readonly label: string
+  readonly host: string
+  readonly port: number
 }
 
 export interface SshLoginInput {
@@ -339,4 +358,42 @@ export function readSshUserUpdate(input: SshUserFieldsInput): SshUserUpdate {
     values: readSshUserValues(input),
     logins: input.logins === undefined ? undefined : readLoginUpdates(input.logins)
   }
+}
+
+/** The other addresses of a server, in order: at most eight. Two with one label are the database's to refuse (`CONFLICT`). */
+export function readSshAddresses(input: readonly SshAddressInput[]): SshAddressValues[] {
+  if (input.length > SSH_ADDRESSES_MAX) throw new AppError('BAD_USER_INPUT')
+
+  return input.map((address) => ({
+    label: readRequiredText(address.label, SSH_ADDRESS_LABEL_MAX),
+    host: readHost(address.host),
+    port: readRange(address.port, 1, PORT_MAX) ?? SSH_DEFAULT_PORT
+  }))
+}
+
+/**
+ * One host key line as it is stored: the type and the base64, the comment dropped. The base64 is the key itself, which opens
+ * with the length and the name of its type: a line that names one type and holds another is refused, as `ssh` would refuse it.
+ */
+export function readHostKey(raw: string): string {
+  const line = orInvalid(readLine(raw, SSH_PUBLIC_KEY_MAX, KEY_LINE))
+  const [type, blob] = line.split(' ') as [string, string]
+  const bytes = Buffer.from(blob, 'base64')
+  const named = bytes.length < 4 ? '' : bytes.toString('latin1', 4, 4 + bytes.readUInt32BE(0))
+  const key = `${type} ${blob}`
+
+  if (named !== type || bytes.toString('base64') !== blob || key.length > SSH_HOST_KEY_MAX) {
+    throw new AppError('BAD_USER_INPUT')
+  }
+
+  return key
+}
+
+/** The identities a user is to have, each once, lower case as the database answers ids: at most sixteen. */
+export function readIdentityIds(raw: readonly string[]): string[] {
+  const ids = [...new Set(raw.map((id) => readReferenceId(id).toLowerCase()))]
+
+  if (ids.length > SSH_IDENTITIES_PER_USER_MAX) throw new AppError('BAD_USER_INPUT')
+
+  return ids
 }

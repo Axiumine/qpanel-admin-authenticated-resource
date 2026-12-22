@@ -1,4 +1,4 @@
-import { randomBytes } from 'node:crypto'
+import { randomBytes, randomInt } from 'node:crypto'
 
 import type { Database } from '@axiumine/qpanel-common/db/schema'
 import { type Kysely, sql } from 'kysely'
@@ -383,7 +383,7 @@ describe('the sort of auditEvents', () => {
 
   it('orders by the entity type and then the entity id, ignoring case, no value last in both directions', async () => {
     // rows of several types, so the test's own filter is a day nobody else writes in, and the page is cut to its own ids
-    const day = new Date(Date.UTC(1100, 0, 1) + (randomBytes(4).readUInt32BE() % 290_000) * 86_400_000)
+    const day = new Date(Date.UTC(1100, 0, 1) + randomInt(290_000) * 86_400_000)
     const row = async (entityType: string | null, entityId: string | null) =>
       (
         await db

@@ -1,10 +1,28 @@
+import { listSshAddresses, setSshAddresses } from './addressResolvers.mts'
 import { deleteSshEndpoint, getSshEndpoint, listSshJumps, setSshEndpoint } from './endpointResolvers.mts'
+import { addSshHostKey, deleteSshHostKey, listSshHostKeys } from './hostKeyResolvers.mts'
+import {
+  createSshIdentity,
+  deleteSshIdentity,
+  getSshIdentity,
+  listSshIdentities,
+  setSshUserIdentities,
+  updateSshIdentity
+} from './identityResolvers.mts'
 import { listSshJumpUsers } from './jumpResolvers.mts'
 import { createSshKey, deleteSshKey, updateSshKey } from './keyResolvers.mts'
-import { createSshUser, deleteSshUser, listSshKeys, listSshLogins, listSshUsers, updateSshUser } from './userResolvers.mts'
+import {
+  createSshUser,
+  deleteSshUser,
+  listSshKeys,
+  listSshLogins,
+  listSshUsers,
+  listUserIdentities,
+  updateSshUser
+} from './userResolvers.mts'
 
 export const resolvers = {
-  Query: { sshJumpUsers: listSshJumpUsers },
+  Query: { sshJumpUsers: listSshJumpUsers, sshIdentities: listSshIdentities, sshIdentity: getSshIdentity },
   Mutation: {
     setSshEndpoint,
     deleteSshEndpoint,
@@ -13,9 +31,21 @@ export const resolvers = {
     deleteSshUser,
     createSshKey,
     updateSshKey,
-    deleteSshKey
+    deleteSshKey,
+    setSshAddresses,
+    addSshHostKey,
+    deleteSshHostKey,
+    createSshIdentity,
+    updateSshIdentity,
+    deleteSshIdentity,
+    setSshUserIdentities
   },
-  Server: { sshEndpoint: getSshEndpoint, sshUsers: listSshUsers },
+  Server: {
+    sshEndpoint: getSshEndpoint,
+    sshUsers: listSshUsers,
+    sshAddresses: listSshAddresses,
+    sshHostKeys: listSshHostKeys
+  },
   SshEndpoint: { jumps: listSshJumps },
-  SshUser: { logins: listSshLogins, keys: listSshKeys }
+  SshUser: { logins: listSshLogins, keys: listSshKeys, identities: listUserIdentities }
 }
