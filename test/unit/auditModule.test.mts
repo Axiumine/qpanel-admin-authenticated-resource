@@ -339,7 +339,8 @@ describe('auditActions', () => {
           'secret_created',
           'secret_removed',
           'secret_replaced',
-          'secret_revealed'
+          'secret_revealed',
+          'ssh_knock_sent'
         ]
       }
     })
@@ -351,6 +352,6 @@ describe('auditActions', () => {
 
     first.length = 0
 
-    expect(listAuditActions()).toHaveLength(16)
+    expect(listAuditActions()).toHaveLength(17)
   })
 })

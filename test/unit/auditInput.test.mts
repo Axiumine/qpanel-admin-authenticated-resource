@@ -24,7 +24,8 @@ describe('AUDIT_ACTIONS', () => {
       'secret_created',
       'secret_removed',
       'secret_replaced',
-      'secret_revealed'
+      'secret_revealed',
+      'ssh_knock_sent'
     ])
     expect([...AUDIT_ACTIONS].sort()).toStrictEqual([...AUDIT_ACTIONS])
     expect(new Set(AUDIT_ACTIONS).size).toBe(AUDIT_ACTIONS.length)

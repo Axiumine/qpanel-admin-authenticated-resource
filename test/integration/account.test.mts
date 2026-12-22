@@ -1,9 +1,11 @@
 import { setTimeout as sleep } from 'node:timers/promises'
 
 import type { Database } from '@axiumine/qpanel-common/db/schema'
+import { revokeAllSessions } from '@axiumine/qpanel-common/session/revoke'
 import type { Kysely } from 'kysely'
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest'
 
+import { type OpenDatastores, openDatastores } from '../../src/datastores.mts'
 import { createPasswordHasher } from '../../src/modules/account/passwords.mts'
 import { auditEventsFor, uniqueUserAgent } from '../support/audit.mts'
 import { openTestDatabase, useEmptyAdminTable } from '../support/db.mts'
@@ -21,10 +23,32 @@ const hasher = createPasswordHasher(4)
 
 let service: LiveService
 let db: Kysely<Database>
+/** What happens before the service reads its session index, which a password change does inside its transaction and after it. */
+let beforeIndexRead: (() => Promise<void>) | undefined
+
+/** The real datastores, with the test acting before the index is read. */
+const open: OpenDatastores = async (config, report) => {
+  const stores = await openDatastores(config, report)
+  const redis = new Proxy(stores.redis, {
+    get(target, property) {
+      const member: unknown = Reflect.get(target, property)
+
+      if (typeof member !== 'function') return member
+
+      return async (...args: unknown[]) => {
+        if (property === 'hKeys') await beforeIndexRead?.()
+
+        return (member as (...a: unknown[]) => unknown).apply(target, args)
+      }
+    }
+  })
+
+  return { ...stores, redis }
+}
 
 beforeAll(async () => {
   db = openTestDatabase()
-  service = await startLiveService()
+  service = await startLiveService({ open })
 })
 
 afterAll(async () => {
@@ -35,6 +59,7 @@ afterAll(async () => {
 useEmptyAdminTable(() => db)
 
 beforeEach(async () => {
+  beforeIndexRead = undefined
   // Sessions of an earlier test are not this test's "other sessions".
   await service.run.cluster.del(service.keys.sessionIndex('1'))
   await db
@@ -158,6 +183,75 @@ describe('Mutation.changePassword', () => {
 })
 
 const CONFIRM = 'mutation ($password: String!) { confirmPassword(password: $password) }'
+
+describe('Mutation.changePassword and what runs at the same time', () => {
+  // ADR-031 left both open. The change is stopped at its first read of the session index: inside its transaction, after the
+  // lock of the `admin` table and before anything is revoked.
+  it('lets no login confirm the old password once it has begun to end sessions, even when the second sweep fails', async () => {
+    const userAgent = uniqueUserAgent('change-password-login')
+    const here = await service.login()
+    await service.login()
+    const before = await db.selectFrom('admin').select('passwordHash').executeTakeFirstOrThrow()
+    let reads = 0
+    let confirmation: Promise<unknown[]> | undefined
+    let confirmedEarly: boolean | undefined
+
+    beforeIndexRead = async () => {
+      reads += 1
+      // The first sweep reads the index twice: from the third read on it is the second sweep, which fails here.
+      if (reads > 2) throw new Error('made-up failure of the second sweep')
+      if (reads > 1) return
+
+      // A login that compared the old password stores its session now, then reads the row again, as public authorization does.
+      let done = false
+
+      await service.login()
+      confirmation = db
+        .selectFrom('admin')
+        .select('id')
+        .where('passwordHash', '=', before.passwordHash)
+        .execute()
+        .then((rows) => {
+          done = true
+
+          return rows
+        })
+      await sleep(500)
+      confirmedEarly = done
+    }
+
+    const response = await post(here.authorization, userAgent, CHANGE, { currentPassword: CURRENT, newPassword: NEW })
+
+    // the other device, and the login above: the first sweep saw it, as it may not
+    expect(await response.json()).toEqual({ data: { changePassword: { endedSessions: 2, signedOut: false } } })
+    expect(confirmedEarly).toBe(false)
+    // no row: a login whose session no sweep saw ends it itself
+    await expect(confirmation).resolves.toEqual([])
+    expect(service.reported.splice(0)).toHaveLength(1)
+  })
+
+  it('does not apply a change when everything was signed out while it ran', async () => {
+    const userAgent = uniqueUserAgent('change-password-signed-out')
+    const here = await service.login()
+    const before = await db.selectFrom('admin').select('passwordHash').executeTakeFirstOrThrow()
+
+    // What the logout service does for "sign out everywhere".
+    beforeIndexRead = async () => {
+      beforeIndexRead = undefined
+      await service.run.cluster.del(here.accessKey)
+      await revokeAllSessions(service.run.cluster, service.keys, '1')
+    }
+
+    const response = await post(here.authorization, userAgent, CHANGE, { currentPassword: CURRENT, newPassword: NEW })
+    const answer = (await response.json()) as { errors: { extensions: { code: string } }[] }
+    const after = await db.selectFrom('admin').select('passwordHash').executeTakeFirstOrThrow()
+
+    expect(answer.errors.map((error) => error.extensions.code)).toEqual(['UNAUTHENTICATED'])
+    expect(after.passwordHash).toBe(before.passwordHash)
+    expect(await auditEventsFor(db, userAgent)).toEqual([])
+    expect(service.reported).toEqual([])
+  })
+})
 
 describe('Mutation.confirmPassword', () => {
   it('stamps the login for ten minutes, answers true and audits nothing', async () => {

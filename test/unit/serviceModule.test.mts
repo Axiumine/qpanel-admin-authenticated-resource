@@ -29,6 +29,9 @@ const SERVICE_ROW = {
   port: 443,
   id_server: null,
   host: null,
+  url: 'https://app.example.test',
+  version: '2.4.1',
+  repository_url: 'git@example.test:acme/app.git',
   price_cents: 1000,
   invoice_frequency: 'monthly',
   payment_terms_days: 30,
@@ -48,13 +51,17 @@ const SERVER_ROW = {
   datacenter_name: 'Hetzner'
 }
 
-const FIELDS = 'id idSubdomain name port priceCents invoiceFrequency paymentTermsDays notes createdAt updatedAt'
+const FIELDS =
+  'id idSubdomain name port url version repositoryUrl priceCents invoiceFrequency paymentTermsDays notes createdAt updatedAt'
 const HOSTED = `idServer host server { id idDatacenter datacenterName name notes createdAt updatedAt }`
 const EXPECTED = {
   id: ID,
   idSubdomain: SUBDOMAIN_ID,
   name: 'nginx',
   port: 443,
+  url: 'https://app.example.test',
+  version: '2.4.1',
+  repositoryUrl: 'git@example.test:acme/app.git',
   priceCents: 1000,
   invoiceFrequency: 'MONTHLY',
   paymentTermsDays: 30,

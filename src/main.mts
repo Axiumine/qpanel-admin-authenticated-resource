@@ -28,6 +28,8 @@ export async function main(
     const running = await startServer(config, open)
 
     log.info(`qpanel-admin-authenticated-resource listening on port ${running.port}`)
+    // For the operator, beside `master-key status` of qpanel-db-setup: a ring is read once, so a new version needs a restart.
+    log.info(`Master key versions loaded: ${running.keyVersions.loaded.join(', ')} (current ${running.keyVersions.current})`)
 
     return running
   } catch (error) {

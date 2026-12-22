@@ -10,7 +10,8 @@ import type { Kysely } from 'kysely'
  * `password_changed`: the admin changed the password (`detail` holds how many other sessions ended). `password_change_refused`: the
  * current password was wrong. `email_change_requested`: the confirmation link went out. `email_change_refused`: the current password
  * was wrong. `password_confirm_refused`: the password typed again for a reveal was wrong. `secret_revealed`: `revealSecret` answered the
- * plaintext of one secret (`detail` is empty: never the value).
+ * plaintext of one secret (`detail` is empty: never the value). `ssh_knock_sent`: `knockServer` sent a server's knock sequence
+ * (`detail` holds which one, `open` or `close`: never the host or a port).
  */
 export type AuditAction =
   | 'password_changed'
@@ -19,10 +20,11 @@ export type AuditAction =
   | 'email_change_requested'
   | 'email_change_refused'
   | 'secret_revealed'
+  | 'ssh_knock_sent'
 
-/** A row of this service: what it is about is the admin, or the secret that was revealed (`entityId` is the secret's id). */
+/** A row of this service: what it is about is the admin, the secret that was revealed or the server that was knocked. */
 export type AuditEvent = LibraryAuditEvent<AuditAction> & {
-  readonly entityType: 'admin' | 'secret'
+  readonly entityType: 'admin' | 'secret' | 'server'
   readonly entityId: string
 }
 

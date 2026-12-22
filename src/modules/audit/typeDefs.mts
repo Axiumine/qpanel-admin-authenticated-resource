@@ -20,7 +20,7 @@ export const typeDefs = /* GraphQL */ `
     action: String!
 
     """
-    What the row is about: admin, secret, session_family. Null when it is about nothing in particular.
+    What the row is about: admin, secret, server, session_family. Null when it is about nothing in particular.
     """
     entityType: String
     entityId: String

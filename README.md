@@ -128,14 +128,23 @@ In this order, cheapest and least revealing first (`src/modules/account/changePa
    classes, not the name part of the email). The error carries the code and nothing else: the SPA checks the same policy before it sends, and says its own words;
 3. the current password against the `admin` row, one bcrypt comparison. A wrong one is audited (`password_change_refused`) and answers `INVALID_PASSWORD`;
 4. one bcrypt hash at 14 rounds, outside any transaction;
-5. **one transaction**: `UPDATE admin SET password_hash, password_changed_at = now()`, then every other session ends (`revokeOtherSessions`, which spares the login
+5. **one transaction**: `LOCK TABLE qpanel.admin IN ACCESS EXCLUSIVE MODE`, `UPDATE admin SET password_hash, password_changed_at = now()`, then every other session ends (`revokeOtherSessions`, which spares the login
    family the access hash names), then the `password_changed` audit row. It commits only once the other sessions are gone, so a password that changed never
    leaves an old session alive; a failure of the revocation or of the audit write rolls the row back. The `UPDATE` matches the row **only while it still holds the
    hash step 3 checked**: of two changes that both passed the check, the second one is refused (`INVALID_PASSWORD`, audited `password_change_refused` with the
    reason `password_changed_meanwhile`), writes nothing and ends no session;
-6. **after the commit, the same revocation once more**: until then a login with the old password could read the old hash and open a session behind step 5 (a
-   login that stores its session later re-reads the row and ends it, in qpanel-public-authorization). The password is changed by then, so a failure of this round
+6. **after the commit, the same revocation once more**, for what was opened while step 5 ran. The password is changed by then, so a failure of this round
    is reported to the log and the answer is still the change.
+
+**What runs at the same time** (parent ADR-031 left both open):
+
+- **A login with the old password.** The table lock holds back even a plain `SELECT`. A login stores its session and then reads the row again (qpanel-public-authorization):
+  either it read before the lock, and the revocation of step 5 ends the session, or it waits for the commit, finds another password and ends the session itself. So no
+  session of the old password survives, also when step 6 fails. The price: a login, a refresh and `setupStatus` wait while a change is in step 5 (milliseconds; the app
+  role's `statement_timeout` bounds it).
+- **"Sign out everywhere", or a logout.** The last thing before the commit looks whether the caller's access session still exists. When it does not, the transaction rolls
+  back and the answer is `UNAUTHENTICATED`: the SPA answers it by refreshing, which a signed-out session cannot, and an access token a refresh merely replaced meanwhile
+  gets its change on the second try. What is left is the commit itself.
 
 The caller stays signed in on this device. An access hash minted before `familyId` existed (qpanel-common 0.1.0, at most 90 minutes ago) cannot name a family to
 spare: `revokeAllSessions` runs, the caller's session ends too, and the answer says `signedOut: true`. `endedSessions` is the number of other sessions it ended
@@ -286,8 +295,13 @@ subdomain to another domain. Deleting a subdomain deletes its services and its l
 an endpoint already taken, by a stored row or by another entry of the same call, is `CONFLICT`. The code does not say which entry failed. Two new users cannot share one `newDatabase` (the second insert of its name is
 `CONFLICT`): create the database with the first, and add the second user to it afterwards. `updateSubdomain` takes none of the three lists.
 
-**Services.** `createService(input: { idSubdomain, name, port, idServer, host, priceCents, invoiceFrequency, paymentTermsDays, notes })`, `updateService(id, input)`, `deleteService(id)`. `name` is 1 to 100 characters, unique within
+**Services.** `createService(input: { idSubdomain, name, port, idServer, host, url, version, repositoryUrl, priceCents, invoiceFrequency, paymentTermsDays, notes })`, `updateService(id, input)`, `deleteService(id)`. `name` is 1 to 100 characters, unique within
 the subdomain (`CONFLICT`). `port` is 1 to 65535 or `null`.
+
+**The software a service runs.** `url` (where it is reached), `version` and `repositoryUrl` (where its source is) are trimmed, blank or `null` for none, and checked with qpanel-common's `isServiceUrl`,
+`isServiceVersion` and `isRepositoryUrl` (`catalogues/service`), which `qpanel-db-setup`'s checks take too: an `http` or `https` URL of at most 2048 characters with no user name or password; 1 to 100
+characters with no control character; an `http` or `https` URL with no user name or password (a user name there is as often a token), an `ssh` URL with no password, or `git@host:path`. No answer says that
+the address or the repository exists: the service never calls them.
 
 **Where a service runs.** `idServer` names a [server](#datacenters-database-instances-and-accounts) (`BAD_USER_INPUT` for one that is not there) and `host` is the address the service listens on there: `localhost`, an IPv4
 address or an IPv6 address, without brackets, a zone id or a netmask, stored and answered in canonical form (lower case, IPv6 zeros compressed; `normalizeAddress`, `src/input/dns.mts`); a blank one is `null`. **A host needs a
@@ -381,6 +395,7 @@ keys and their identities); so are `Server.sshAddresses` and `Server.sshHostKeys
 |---|---|---|
 | `setSshEndpoint(idServer, input)` | writes the endpoint whole, new or over the one there is | `NOT_FOUND` (the server), `BAD_USER_INPUT` |
 | `deleteSshEndpoint(idServer)` | deletes it; the users stay | `NOT_FOUND`, `CONFLICT` (a server is reached through this one) |
+| `knockServer(idServer, sequence)` | sends the stored knock sequence to the endpoint's host | `NOT_FOUND`, `BAD_USER_INPUT`, `RATE_LIMITED` |
 | `sshJumpUsers(idServer)` | the users the server can be reached through | `NOT_FOUND` (no id) |
 | `createSshUser(input)` | a user with their ways to log in, up to 16 keys and the secrets of both, in one transaction | `NOT_FOUND` (the server), `CONFLICT` (the name), `BAD_USER_INPUT` |
 | `updateSshUser(id, input)` | changes what the input names; `logins` is the whole list of the ways | `NOT_FOUND`, `CONFLICT`, `BAD_USER_INPUT` |
@@ -399,6 +414,13 @@ keys and their identities); so are `Server.sshAddresses` and `Server.sshHostKeys
 - **Endpoint.** `host` as a database node's (`readHost`), `port` 1 to 65535, default 22. `knockSequence` and `knockCloseSequence`
   are up to 16 ordered `{ port, protocol }` (`TCP` by default); `knockDelayMs` 0 to 60000 and `knockOpenSeconds` 1 to 86400. A
   closing sequence, a delay or an open time without a knock sequence is `BAD_USER_INPUT`.
+- **Knock sent by qPanel.** `knockServer(idServer, sequence = OPEN)` sends the stored sequence (`OPEN` or `CLOSE`) from the machine this service runs on to the endpoint's `host`
+  (`src/modules/ssh/knockResolver.mts`, `knockSender.mts`): a TCP port as a connection attempt dropped after 500 ms, a UDP port as one empty datagram, `knockDelayMs` between two
+  (none when `null`). The caller names a server and a sequence, never a host or a port. `true` when every packet left, which does not prove that the port opened; `false` when the
+  name has no address or there is no route to it. `BAD_USER_INPUT` for a server behind a jump user, an empty sequence, and one whose pauses and timeouts add up to more than 25 s
+  (with at most 5 s for the lookup a call ends within 30 s, under nginx's 60 s). `NOT_FOUND` without an endpoint. At most 10 calls a minute per login (`RATE_LIMITS.sshKnock`,
+  counted first). The audit row is written before the first packet, and without it nothing is sent. No address reaches an error, the log or Sentry. fwknop's encrypted packet is
+  not sent.
 - **Routes.** `idJumpUser` is an SSH user of another server that has an endpoint, and whose own route does not pass this server
   (`BAD_USER_INPUT`). A loop is something no constraint can see, so `setSshEndpoint` and `deleteSshEndpoint` run in a
   transaction that first takes a PostgreSQL advisory lock (`SSH_ROUTE_LOCK_KEY`, 4143000001). `SshEndpoint.jumps` walks the
@@ -418,7 +440,8 @@ keys and their identities); so are `Server.sshAddresses` and `Server.sshHostKeys
   `revealSecret` is the only plaintext.
 - **Other addresses.** At most 8 `{ label, host, port }` per server, kept in the order given (`label` 1 to 100 and unique, `host` as
   the endpoint's, `port` default 22). They belong to the endpoint and go with it.
-- **Host keys.** One `type base64` line of at most 2048 characters, whose type is the one inside the key; a comment is dropped. They
+- **Host keys.** One `type base64` line of at most 2048 characters, whose type is the one inside the key; a comment is dropped. The key is read field by field: its name,
+  then as many fields as its type has (at least one for a type not listed in `input.mts`), each whole, nothing left over, so a line a paste cut off is refused; a certificate type (`*-cert-v01@openssh.com`) is refused. They
   are answered oldest first with `keyType` and `fingerprint` (`SHA256:…`, as `ssh` prints it).
 - **Shared identities.** A key that several users share, kept once, with the rules of a key; its label is unique among all
   identities. A user has at most 16. `SshEndpoint.jumps[].keyLocations` are the locations of a hop user's own keys, then those of
@@ -495,7 +518,7 @@ a name and a code, never the message or the stack, then the flush. `watchUncaugh
 ## Audit trail
 
 The app role appends to `audit_event` and cannot update or delete it. Every row carries the caller's `ip` and `user_agent` (`describeClient` of qpanel-common). **Never a
-password, a hash or a token in `detail`.** A rate-limited request writes no row, and neither does the CRUD of the domain modules: the only action of a domain operation is `secret_revealed`. The root `docs/data-model.md` lists every action.
+password, a hash or a token in `detail`.** A rate-limited request writes no row, and neither does the CRUD of the domain modules: the only actions of the domain operations are `secret_revealed` and `ssh_knock_sent`. The root `docs/data-model.md` lists every action.
 
 | Action | Written by | `entity_type` / `entity_id` | `detail` |
 |---|---|---|---|
@@ -504,6 +527,7 @@ password, a hash or a token in `detail`.** A rate-limited request writes no row,
 | `email_change_requested` | `requestEmailChange`, once the password is right and mail is set up, before any mail | `admin` / `1` | `{ newEmail }` |
 | `email_change_refused` | `requestEmailChange`, for a wrong current password | `admin` / `1` | `{ reason: 'wrong_password' }` |
 | `secret_revealed` | `revealSecret`, after the decryption and before the plaintext is answered | `secret` / the secret's id | `{}` (never the value) |
+| `ssh_knock_sent` | `knockServer`, before the first packet | `server` / the server's id | `{ sequence: 'open' }` or `{ sequence: 'close' }` |
 
 **Reading it** (`src/modules/audit/`, reads only; `src/audit/writeAuditEvent.mts` stays the one writer here). Reading the log writes no row, and no operation changes it (the app role could not).
 
@@ -515,7 +539,7 @@ password, a hash or a token in `detail`.** A rate-limited request writes no row,
   the rows from midnight UTC of `from` to before midnight UTC of the day after `to` (both sent as parameters of type `Date`, so a time zone cannot move them). `from` after `to` is `BAD_USER_INPUT`. Every condition is a parameter.
 - `AuditEvent { id occurredAt action entityType entityId ip userAgent detail }`: `id` is the identity as text, `occurredAt` ISO 8601 UTC, `ip` the `inet` as text (`null` when the writer had none), `detail` the `jsonb` **as stored** (a
   `JSONObject`; its keys keep their case). No writer puts a secret in it (the table above), and this module adds nothing and filters nothing.
-- `auditActions: [String!]!` answers the sorted list the filter takes (`src/modules/audit/actions.mts`, the eleven actions of the root `docs/data-model.md`, written by this service and by public-authorization, authorization and `qpanel-db-setup`).
+- `auditActions: [String!]!` answers the sorted list the filter takes (`src/modules/audit/actions.mts`, the actions of the root `docs/data-model.md`, written by this service and by public-authorization, authorization and `qpanel-db-setup`).
   The column is free text, so **a new action is added there in the same change as its writer**, or the log cannot be filtered by it.
 
 Apollo runs with `csrfPrevention: true`, stack traces off, introspection on only when `NODE_ENV` is `development` or `test`, **one root field per operation** (an alias runs a field again, so a thousand aliases would be a thousand runs), a query depth limit of 10, at most 1000 selections in an operation (a fragment's
@@ -575,6 +599,10 @@ changed password shows here.
 5. PostgreSQL answers `SELECT 1` as the app role;
 6. Apollo starts and the port is bound.
 
+The line after *listening on port* says which master key versions the process read, and which one wraps new secrets: `Master key versions loaded: 1, 2 (current 2)`.
+Numbers only, in the log and not on `/health`, which asks for no token. The ring is read once: a version added to the file is loaded by a restart, and an operator
+compares this line with `master-key status` of qpanel-db-setup before a rewrap or before an old version is removed.
+
 A failure after step 3 closes the datastores first. SIGINT and SIGTERM stop the server, Apollo and the datastores, then exit 0.
 
 ## Domain reminders
@@ -584,7 +612,8 @@ It serves no port and needs no Redis and no master key.
 
 - **What is due.** Every domain that expires from today (UTC) to 30 days ahead is reported when 30, 7 and 1 day are left. What was
   reported is a row of `domain_reminder` per domain, date and threshold, written **only after the mail was accepted**, so a failed
-  run is repeated by the next one and a renewed domain starts over. A run that was skipped reports every threshold passed, once.
+  run is repeated by the next one and a renewed domain starts over. A run that was skipped reports every threshold passed, once. A domain deleted while
+  the mail goes out is left out of the record; the others are recorded in the same statement.
 - **One mail** lists all that is due: the domain, its date, the days left, the registrar and whether it renews.
 - **Environment.** `DATABASE_URL`, `SOCKETLABS_SERVER_ID`, `SOCKETLABS_SERVER_APIKEY`, `EMAIL_FROM` and `APP_DOMAIN` are required;
   `PLATFORM_NAME`, `DSN` and `NODE_ENV` optional. The env files and Infisical are read as by the service, for these names only.

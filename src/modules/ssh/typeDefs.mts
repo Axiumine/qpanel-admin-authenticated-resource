@@ -1,5 +1,13 @@
 export const typeDefs = /* GraphQL */ `
   """
+  Which of a server's two stored knock sequences: the one that opens the port, or the one that closes it.
+  """
+  enum KnockSequenceKind {
+    OPEN
+    CLOSE
+  }
+
+  """
   One port of a knock sequence.
   """
   type KnockPort {
@@ -453,6 +461,17 @@ export const typeDefs = /* GraphQL */ `
     Answers true. Errors: NOT_FOUND (no endpoint), CONFLICT (the route to another server jumps through a user of this one).
     """
     deleteSshEndpoint(idServer: ID!): Boolean!
+
+    """
+    Sends the server's stored knock sequence (OPEN) or closing sequence (CLOSE) from the machine qPanel runs on to the host of its
+    SSH endpoint: each TCP port as a connection attempt, each UDP port as one empty datagram, in the stored order with the stored
+    pause between two knocks. Nothing but the server and which of its two sequences comes from the caller. Answers true when the
+    packets were sent, which does not prove that the port opened, and false when they could not be sent (the host name does not
+    resolve, or this machine has no route to it). At most 10 calls a minute per login (RATE_LIMITED); every call that sends is
+    audited. Errors: NOT_FOUND (no SSH endpoint: no such server, or a server with none), BAD_USER_INPUT (the server is reached
+    through a jump user, the sequence is empty, or its pauses are too long to send within 30 seconds), RATE_LIMITED.
+    """
+    knockServer(idServer: ID!, sequence: KnockSequenceKind! = OPEN): Boolean!
 
     """
     Writes the whole list of the server's other addresses, at most 8, in the order given; an empty list removes them all. The ids

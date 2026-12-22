@@ -1,3 +1,4 @@
+import { isRepositoryUrl, isServiceUrl, isServiceVersion } from '@axiumine/qpanel-common/catalogues/service'
 import type { InvoiceFrequency } from '@axiumine/qpanel-common/db/schema'
 
 import { AppError } from '../../errors/appError.mts'
@@ -17,13 +18,16 @@ export const SERVICE_HOST_MAX = 45
 
 /**
  * The fields of a service as an operation receives them: every one may be absent. `name` takes no `null`; `port`, `idServer`,
- * `host` and `notes` do (which clear them). The three billing fields are one group (see `readServiceBilling`).
+ * `host`, `url`, `version`, `repositoryUrl` and `notes` do (which clear them). The three billing fields are one group (see `readServiceBilling`).
  */
 export interface ServiceFieldsInput {
   readonly name?: string | null
   readonly port?: number | null
   readonly idServer?: string | null
   readonly host?: string | null
+  readonly url?: string | null
+  readonly version?: string | null
+  readonly repositoryUrl?: string | null
   readonly priceCents?: number | null
   readonly invoiceFrequency?: InvoiceFrequency | null
   readonly paymentTermsDays?: number | null
@@ -49,6 +53,9 @@ export interface ServiceValues extends Partial<ServiceBillingValues> {
   port?: number | null
   idServer?: string | null
   host?: string | null
+  url?: string | null
+  version?: string | null
+  repositoryUrl?: string | null
   notes?: string | null
 }
 
@@ -98,10 +105,24 @@ export function readServiceHost(raw: string): string | null {
 }
 
 /**
+ * The address, the version or the repository of the software a service runs, trimmed, `null` for a blank one. What is not blank
+ * is what `accepts` takes (qpanel-common's rules, the length included); a URL with a password in it is one it does not.
+ */
+export function readSoftwareValue(raw: string, accepts: (value: string) => boolean): string | null {
+  const text = raw.trim()
+
+  if (text === '') return null
+
+  if (!accepts(text)) throw new AppError('BAD_USER_INPUT')
+
+  return text
+}
+
+/**
  * The columns the input names besides the name, each validated: the port 1 to 65535 or `null`, the server's id (whether it names a
  * server is the resolver's question) or `null`, the host, the billing group, the notes trimmed with a blank as `null`. A host that
  * comes with a `null` server is `BAD_USER_INPUT`; one that comes with no server named is checked against the service's row by the
- * database (`service_host_needs_server`). A field the input does not name is not in the answer, so it is not written.
+ * database (`service_host_needs_server`); the URL, the version and the repository (`readSoftwareValue`). A field the input does not name is not in the answer, so it is not written.
  */
 export function readServiceFields(input: ServiceFieldsInput): ServiceValues {
   const values: ServiceValues = { ...readServiceBilling(input) }
@@ -109,6 +130,11 @@ export function readServiceFields(input: ServiceFieldsInput): ServiceValues {
   if (input.port !== undefined) values.port = input.port === null ? null : readPort(input.port)
   if (input.idServer !== undefined) values.idServer = input.idServer === null ? null : readReferenceId(input.idServer)
   if (input.host !== undefined) values.host = input.host === null ? null : readServiceHost(input.host)
+  if (input.url !== undefined) values.url = input.url === null ? null : readSoftwareValue(input.url, isServiceUrl)
+  if (input.version !== undefined)
+    values.version = input.version === null ? null : readSoftwareValue(input.version, isServiceVersion)
+  if (input.repositoryUrl !== undefined)
+    values.repositoryUrl = input.repositoryUrl === null ? null : readSoftwareValue(input.repositoryUrl, isRepositoryUrl)
   if (input.notes !== undefined) values.notes = readNotes(input.notes)
 
   if (values.idServer === null && typeof values.host === 'string') throw new AppError('BAD_USER_INPUT')

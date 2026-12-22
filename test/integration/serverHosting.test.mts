@@ -93,7 +93,7 @@ const LIST_SERVERS = `query ($idDatacenter: ID, $search: String, $sort: [ServerS
   servers(idDatacenter: $idDatacenter, search: $search, sort: $sort) { total items { name datacenterName } }
 }`
 const DELETE_DATACENTER = 'mutation ($id: ID!) { deleteDatacenter(id: $id) }'
-const SERVICE_FIELDS = 'id name port idServer host server { name datacenterName }'
+const SERVICE_FIELDS = 'id name port idServer host url version repositoryUrl server { name datacenterName }'
 const CREATE_SERVICE = `mutation ($input: ServiceInput!) { createService(input: $input) { ${SERVICE_FIELDS} } }`
 const UPDATE_SERVICE = `mutation ($id: ID!, $input: ServiceUpdateInput!) { updateService(id: $id, input: $input) { ${SERVICE_FIELDS} } }`
 const DELETE_SERVICE = 'mutation ($id: ID!) { deleteService(id: $id) }'
@@ -330,6 +330,34 @@ describe('a service on a server', () => {
     }
 
     expect(service.reported).toEqual([])
+  })
+
+  it('keeps the address, the version and the repository through a create, an update and a tree read, and clears them', async () => {
+    const { idSubdomain, domain } = await scene()
+    const given = {
+      url: ' https://app.example.test:8443/login?next=%2F ',
+      version: '2.4.1',
+      repositoryUrl: 'ssh://git@example.test:2222/acme/app.git'
+    }
+    const stored = { ...given, url: given.url.trim() }
+    const made = await createService({ idSubdomain, name: 'app', ...given })
+
+    expect(made.errors).toBeUndefined()
+    expect(made.data?.['createService']).toMatchObject(stored)
+
+    const tree = await gql(service, authorization, TREE, { id: domain.id })
+
+    expect(tree.data).toMatchObject({ domain: { subdomains: [{ services: [stored] }] } })
+
+    const { id } = made.data?.['createService'] as { id: string }
+    const moved = await updateService(id, { repositoryUrl: 'git@example.test:acme/app.git', version: null })
+
+    expect(moved.data?.['updateService']).toMatchObject({
+      url: stored.url,
+      version: null,
+      repositoryUrl: 'git@example.test:acme/app.git'
+    })
+    expect(codesOf(await updateService(id, { url: 'https://admin@example.test' }))).toEqual(['BAD_USER_INPUT'])
   })
 
   it('takes a host only with a server, also when only the row can tell', async () => {

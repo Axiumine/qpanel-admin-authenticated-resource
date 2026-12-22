@@ -24,6 +24,8 @@ export interface RunningServer {
   readonly app: App
   /** The port it listens on (the real one when the config asked for 0). */
   readonly port: number
+  /** The versions of the master key this process read at boot, and the one that wraps new secrets. Numbers, never a key. */
+  readonly keyVersions: { readonly current: number; readonly loaded: readonly number[] }
   /** Stops accepting requests, finishes Apollo, closes both datastores. */
   stop(): Promise<void>
 }
@@ -125,6 +127,7 @@ export async function startServer(
     return {
       app,
       port: (server.address() as AddressInfo).port,
+      keyVersions: { current: masterKeyRing.current, loaded: [...masterKeyRing.keys.keys()] },
       async stop() {
         await close(server)
         await app.apollo.stop()
