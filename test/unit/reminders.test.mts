@@ -141,10 +141,14 @@ describe('sendDomainReminders', () => {
       },
       { sql: 'select "email" from "qpanel"."admin"', parameters: [] },
       {
-        sql: 'insert into "qpanel"."domain_reminder" ("id_domain", "expires_on", "days_before") values ($1, $2, $3), ($4, $5, $6), ($7, $8, $9) on conflict do nothing',
+        sql: expect.any(String) as string,
         parameters: ['a', '2026-12-28', 30, 'a', '2026-12-28', 7, 'b', '2027-01-20', 30]
       }
     ])
+    // One statement, from the domains that are still there, which it holds.
+    expect(fake.queries.at(-1)?.sql.trim().replaceAll(/\s+/g, ' ')).toBe(
+      'insert into qpanel.domain_reminder (id_domain, expires_on, days_before) select d.id, r.expires_on, r.days_before from (values ($1::uuid, $2::date, $3::smallint), ($4::uuid, $5::date, $6::smallint), ($7::uuid, $8::date, $9::smallint)) as r (id_domain, expires_on, days_before) join qpanel.domain as d on d.id = r.id_domain for key share of d on conflict do nothing'
+    )
   })
 
   it('records nothing when the mail is refused', async () => {
@@ -154,7 +158,7 @@ describe('sendDomainReminders', () => {
       outcome: 'refused',
       domains: 2
     })
-    expect(fake.statements.some((sql) => sql.startsWith('insert'))).toBe(false)
+    expect(fake.statements.some((sql) => sql.trim().startsWith('insert'))).toBe(false)
   })
 
   it('does nothing more when no domain is close to its date', async () => {
@@ -188,6 +192,6 @@ describe('sendDomainReminders', () => {
       message: 'No admin account: the first-run setup has not been done.'
     })
     expect(mailer.reminders).toStrictEqual([])
-    expect(fake.statements.some((sql) => sql.startsWith('insert'))).toBe(false)
+    expect(fake.statements.some((sql) => sql.trim().startsWith('insert'))).toBe(false)
   })
 })

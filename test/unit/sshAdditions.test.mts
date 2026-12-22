@@ -86,11 +86,15 @@ const IDENTITY_FIELDS =
 
 /** A host key line that is what it says: the base64 opens with the length and the name of its type. */
 function hostKeyBlob(type: string, rest = 'made-up key bytes'): string {
-  const length = Buffer.alloc(4)
+  const fields = [type, rest].map((text) => {
+    const length = Buffer.alloc(4)
 
-  length.writeUInt32BE(type.length)
+    length.writeUInt32BE(text.length)
 
-  return Buffer.concat([length, Buffer.from(type), Buffer.from(rest)]).toString('base64')
+    return Buffer.concat([length, Buffer.from(text)])
+  })
+
+  return Buffer.concat(fields).toString('base64')
 }
 
 const BLOB = hostKeyBlob('ssh-ed25519')
