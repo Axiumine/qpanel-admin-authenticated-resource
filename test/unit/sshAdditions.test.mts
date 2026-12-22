@@ -508,10 +508,12 @@ describe('setSshUserIdentities', () => {
   it('takes them all away for an empty list, and asks for no identity', async () => {
     const app = await start(answering)
 
-    await app.post({ query: setIdentities([]) })
+    const response = await app.post({ query: setIdentities([]) })
 
+    expect(errorCodes(response)).toEqual([])
     expect(steps(app).slice(0, 2)).toEqual(['update ssh_user', 'delete ssh_user_identity'])
     expect(app.fakeDb.statements.some((sql) => sql.startsWith('insert'))).toBe(false)
+    expect(app.fakeDb.transactions).toEqual(['begin', 'commit'])
   })
 
   it('answers NOT_FOUND for a user that is not there, and writes no link', async () => {

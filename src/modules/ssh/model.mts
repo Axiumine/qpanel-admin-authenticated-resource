@@ -159,7 +159,7 @@ export function toSshIdentity(row: Selectable<SshIdentityTable> & { readonly use
 
 /** The fingerprint `ssh-keygen -l` prints: SHA-256 of the decoded key, base64 without its padding. */
 export function sshFingerprint(blob: string): string {
-  return `SHA256:${createHash('sha256').update(Buffer.from(blob, 'base64')).digest('base64').replace(/=+$/u, '')}`
+  return `SHA256:${createHash('sha256').update(Buffer.from(blob, 'base64')).digest('base64').replaceAll('=', '')}`
 }
 
 export function toSshHostKey(row: Pick<Selectable<SshHostKeyTable>, 'id' | 'publicKey' | 'createdAt'>): SshHostKeyView {

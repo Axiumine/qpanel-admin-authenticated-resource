@@ -56,6 +56,12 @@ describe('readHostKey', () => {
     expect(() => readHostKey(line(type, []))).toThrow('Invalid input')
   })
 
+  it('refuses a certificate by the end of its type, so a type that only holds that mark is a key', () => {
+    const type = 'made-up-cert-v01@openssh.com.example.test'
+
+    expect(readHostKey(line(type, [part]))).toBe(line(type, [part]))
+  })
+
   it('drops the comment and the space around the line', () => {
     expect(readHostKey(`\n ssh-ed25519 ${blob('ssh-ed25519')} root@web1 2026 \n`)).toBe(`ssh-ed25519 ${blob('ssh-ed25519')}`)
   })
