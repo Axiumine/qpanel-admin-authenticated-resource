@@ -5,7 +5,7 @@ __metadata:
   version: 10
   cacheKey: 10c0
 
-"@apollo/cache-control-types@npm:^1.0.3":
+"@apollo/cache-control-types@npm:^1.1.0":
   version: 1.1.0
   resolution: "@apollo/cache-control-types@npm:1.1.0"
   peerDependencies:
@@ -37,7 +37,7 @@ __metadata:
   languageName: node
   linkType: hard
 
-"@apollo/server-gateway-interface@npm:^2.0.0":
+"@apollo/server-gateway-interface@npm:^2.1.0":
   version: 2.2.0
   resolution: "@apollo/server-gateway-interface@npm:2.2.0"
   dependencies:
@@ -51,35 +51,33 @@ __metadata:
   languageName: node
   linkType: hard
 
-"@apollo/server@npm:^5.5.1":
-  version: 5.5.2
-  resolution: "@apollo/server@npm:5.5.2"
+"@apollo/server@npm:^6.0.1":
+  version: 6.0.1
+  resolution: "@apollo/server@npm:6.0.1"
   dependencies:
-    "@apollo/cache-control-types": "npm:^1.0.3"
-    "@apollo/server-gateway-interface": "npm:^2.0.0"
+    "@apollo/cache-control-types": "npm:^1.1.0"
+    "@apollo/server-gateway-interface": "npm:^2.1.0"
     "@apollo/usage-reporting-protobuf": "npm:^4.1.1"
     "@apollo/utils.createhash": "npm:^3.0.0"
     "@apollo/utils.fetcher": "npm:^3.0.0"
     "@apollo/utils.isnodelike": "npm:^3.0.0"
     "@apollo/utils.keyvaluecache": "npm:^4.0.0"
     "@apollo/utils.logger": "npm:^3.0.0"
-    "@apollo/utils.usagereporting": "npm:^2.1.0"
+    "@apollo/utils.usagereporting": "npm:^3.2.0"
     "@apollo/utils.withrequired": "npm:^3.0.0"
-    "@graphql-tools/merge": "npm:^9.1.1 <9.2.5"
-    "@graphql-tools/schema": "npm:^10.0.0 <10.1.2"
-    "@graphql-tools/utils": "npm:^10.9.1 || ^11.0.0 || >=12.0.0 <12.0.2"
+    "@graphql-tools/schema": "npm:^11.0.0"
     async-retry: "npm:^1.2.1"
-    body-parser: "npm:^2.2.2"
-    content-type: "npm:^1.0.5"
+    body-parser: "npm:^2.4.0"
+    content-type: "npm:^2.0.0"
     cors: "npm:^2.8.5"
     finalhandler: "npm:^2.1.0"
     loglevel: "npm:^1.6.8"
     lru-cache: "npm:^11.1.0"
     negotiator: "npm:^1.0.0"
-    whatwg-mimetype: "npm:^4.0.0"
+    whatwg-mimetype: "npm:^5.0.0"
   peerDependencies:
-    graphql: ^16.11.0
-  checksum: 10c0/0cfb746bb654b1716ec9f9bab88c14665def6269cd0715bda953cb650f33363c70c80c0a251fdc602c72a9d28ad532a5ffe80b30517b74ead22f94a897dbed37
+    graphql: ^17.1.0
+  checksum: 10c0/3b553ddb935332aa5db7ffab5dbb461900d3166fe14ae78420ce623d4c1410b5fe9f4c470373737dd25d43a6a73810c46f82bfb249007b232cb65541fd6c0c5f
   languageName: node
   linkType: hard
 
@@ -102,12 +100,12 @@ __metadata:
   languageName: node
   linkType: hard
 
-"@apollo/utils.dropunuseddefinitions@npm:^2.0.1":
-  version: 2.0.1
-  resolution: "@apollo/utils.dropunuseddefinitions@npm:2.0.1"
+"@apollo/utils.dropunuseddefinitions@npm:^3.1.0":
+  version: 3.1.0
+  resolution: "@apollo/utils.dropunuseddefinitions@npm:3.1.0"
   peerDependencies:
-    graphql: 14.x || 15.x || 16.x
-  checksum: 10c0/4f646ac18219c16b77ffacf25cd18be4f0dfe7b4bd1fa4d57de7e0105c6f2daa71e30a9ba3266a322d4adb6fbbb2494b053748f3fbe7ed035683cf490b6abf38
+    graphql: 14.x || 15.x || 16.x || 17.x
+  checksum: 10c0/b6994378ce51b22194ed15a0f7007c9a9a51241e80888eb2819714b7c13c1e64e5ddf766694cc7b663e7bccce1c8007af9cb3c7774fb034572231375620eb4f9
   languageName: node
   linkType: hard
 
@@ -142,57 +140,57 @@ __metadata:
   languageName: node
   linkType: hard
 
-"@apollo/utils.printwithreducedwhitespace@npm:^2.0.1":
-  version: 2.0.1
-  resolution: "@apollo/utils.printwithreducedwhitespace@npm:2.0.1"
+"@apollo/utils.printwithreducedwhitespace@npm:^3.1.0":
+  version: 3.1.0
+  resolution: "@apollo/utils.printwithreducedwhitespace@npm:3.1.0"
   peerDependencies:
-    graphql: 14.x || 15.x || 16.x
-  checksum: 10c0/e4af07f8608bff93970574f891c98cb34c960faa3036d467180bb8964684c5d89357311269f78113e1871fc670a2be7672096f6de06180eb170a3219571a7881
+    graphql: 14.x || 15.x || 16.x || 17.x
+  checksum: 10c0/2ab11d38f797b7fbfe38c4e38e73255ec1bd80a44368903cfeb823584d8b81bf32800ca814af4900b17b30fe94dad6bf4c5afcbf9343ffad6d59d93db7c92e4c
   languageName: node
   linkType: hard
 
-"@apollo/utils.removealiases@npm:2.0.1":
-  version: 2.0.1
-  resolution: "@apollo/utils.removealiases@npm:2.0.1"
+"@apollo/utils.removealiases@npm:^3.1.0":
+  version: 3.1.0
+  resolution: "@apollo/utils.removealiases@npm:3.1.0"
   peerDependencies:
-    graphql: 14.x || 15.x || 16.x
-  checksum: 10c0/8783fc0cfc04a3127d6537bef950c500c2ddf50206847e691b630dde9e7f3a402ed540800e19e69405e7421bdcc05fba84ce45cba9a824e550b405900efffcae
+    graphql: 14.x || 15.x || 16.x || 17.x
+  checksum: 10c0/429bf810561b6f1dc270dd00ba8509b5afdc54a1ff71ef6d937136940a714b63a02d4e0088b3b0a0d05d0e0a66fe8992bc661f55c1d43e8da78b92a5a5a9cd18
   languageName: node
   linkType: hard
 
-"@apollo/utils.sortast@npm:^2.0.1":
-  version: 2.0.1
-  resolution: "@apollo/utils.sortast@npm:2.0.1"
+"@apollo/utils.sortast@npm:^3.1.0":
+  version: 3.1.0
+  resolution: "@apollo/utils.sortast@npm:3.1.0"
   dependencies:
     lodash.sortby: "npm:^4.7.0"
   peerDependencies:
-    graphql: 14.x || 15.x || 16.x
-  checksum: 10c0/5b8ccabfa4e86c31ab5108f72bcea8968fdc63f1a9306707365ddf77f7d8bd406dea494b269e4dee210c97a681ee031c60f9a34368dcee4692ec462d076a0bd9
+    graphql: 14.x || 15.x || 16.x || 17.x
+  checksum: 10c0/a3a52e915949ec19d0ffa709ba6506b1b7c79f6afaf60c7dc701c4e0fdaced2f04c519a2c3fb2ab7678b1d49e1b4d1c4146e0ae2bb00e8c5257bbbc77cf36cad
   languageName: node
   linkType: hard
 
-"@apollo/utils.stripsensitiveliterals@npm:^2.0.1":
-  version: 2.0.1
-  resolution: "@apollo/utils.stripsensitiveliterals@npm:2.0.1"
+"@apollo/utils.stripsensitiveliterals@npm:^3.1.0":
+  version: 3.1.0
+  resolution: "@apollo/utils.stripsensitiveliterals@npm:3.1.0"
   peerDependencies:
-    graphql: 14.x || 15.x || 16.x
-  checksum: 10c0/eb6b22e5a140be574e526da044a48ac0f8949b6f87dccb0c4224c02a5a3df4db82873ab128177476765f1091edde4f3dcae5cb73077827b2cb91489c1c7a8130
+    graphql: 14.x || 15.x || 16.x || 17.x
+  checksum: 10c0/28c4e888b33bbdf2305de17e077d9516ef82220450b263043e4d6f4977e5dc842f33f67ae823312ce5d0999e8b224300535d4b5d9d3ffab9391c4684d0aefa87
   languageName: node
   linkType: hard
 
-"@apollo/utils.usagereporting@npm:^2.1.0":
-  version: 2.1.0
-  resolution: "@apollo/utils.usagereporting@npm:2.1.0"
+"@apollo/utils.usagereporting@npm:^3.2.0":
+  version: 3.2.0
+  resolution: "@apollo/utils.usagereporting@npm:3.2.0"
   dependencies:
     "@apollo/usage-reporting-protobuf": "npm:^4.1.0"
-    "@apollo/utils.dropunuseddefinitions": "npm:^2.0.1"
-    "@apollo/utils.printwithreducedwhitespace": "npm:^2.0.1"
-    "@apollo/utils.removealiases": "npm:2.0.1"
-    "@apollo/utils.sortast": "npm:^2.0.1"
-    "@apollo/utils.stripsensitiveliterals": "npm:^2.0.1"
+    "@apollo/utils.dropunuseddefinitions": "npm:^3.1.0"
+    "@apollo/utils.printwithreducedwhitespace": "npm:^3.1.0"
+    "@apollo/utils.removealiases": "npm:^3.1.0"
+    "@apollo/utils.sortast": "npm:^3.1.0"
+    "@apollo/utils.stripsensitiveliterals": "npm:^3.1.0"
   peerDependencies:
-    graphql: 14.x || 15.x || 16.x
-  checksum: 10c0/5c2b06a14c5094d0ee8eab7ff78449da1efff3bb4c82ef311b2bb90190437c6c59f2783702a428775f394f12455a53a9723e625e53e18e47b423df8cb9eb26d8
+    graphql: 14.x || 15.x || 16.x || 17.x
+  checksum: 10c0/9ea5062fdc8ef2d2093cc78037d2347efe3692dc895d233f7fb5e28c992c25f2fba49c22f571f6c5a70a474de614c0dd577bd185783e85df85ead5c53bafdbd0
   languageName: node
   linkType: hard
 
@@ -980,78 +978,41 @@ __metadata:
   languageName: node
   linkType: hard
 
-"@graphql-tools/merge@npm:^10.0.10":
-  version: 10.0.10
-  resolution: "@graphql-tools/merge@npm:10.0.10"
+"@graphql-tools/merge@npm:^10.0.11":
+  version: 10.0.11
+  resolution: "@graphql-tools/merge@npm:10.0.11"
   dependencies:
-    "@graphql-tools/utils": "npm:^13.2.3"
+    "@graphql-tools/utils": "npm:^13.2.4"
     tslib: "npm:^2.4.0"
   peerDependencies:
     graphql: ^16.0.0 || ^17.0.0
-  checksum: 10c0/6e4921d6b9e2e688ed6ac4cfc7ee568a45726458fd5e86e5b360c5c3c2b4c9da983b7bf7363554f809cf09f2cd4da527722a6f95368c6988d15ab5336a636970
+  checksum: 10c0/055f1c0210a7d459910db14ac62334b015a4893f52a9e1cab20a1f2bcb06fcc270429a39c84476ff8a1ae3447a839d0873055fdb324d9d5fd0c96d0b8438543d
   languageName: node
   linkType: hard
 
-"@graphql-tools/merge@npm:^9.1.1 <9.2.5":
-  version: 9.2.4
-  resolution: "@graphql-tools/merge@npm:9.2.4"
+"@graphql-tools/schema@npm:^11.0.0, @graphql-tools/schema@npm:^11.0.11":
+  version: 11.0.11
+  resolution: "@graphql-tools/schema@npm:11.0.11"
   dependencies:
-    "@graphql-tools/utils": "npm:^12.0.1"
-    tslib: "npm:^2.4.0"
-  peerDependencies:
-    graphql: ^14.0.0 || ^15.0.0 || ^16.0.0 || ^17.0.0
-  checksum: 10c0/92b90adcbe22768fe1672813d06cf850dd46e7bcf9559d0105bfe4f97b404044a3c5d52910d63ae1b5d0b1a7206c230bac0b74c91503996cc9d5085ed93d7f54
-  languageName: node
-  linkType: hard
-
-"@graphql-tools/merge@npm:^9.2.4":
-  version: 9.2.8
-  resolution: "@graphql-tools/merge@npm:9.2.8"
-  dependencies:
-    "@graphql-tools/utils": "npm:^12.1.0"
-    tslib: "npm:^2.4.0"
-  peerDependencies:
-    graphql: ^14.0.0 || ^15.0.0 || ^16.0.0 || ^17.0.0
-  checksum: 10c0/fb12426620f5455b53e01d1c1518f27f869f33b12c985dcb4af774c3f3d2c81eab2888cae03ca599f8a2d221c24affc1d294d6e0c47ee4dae223324ad33eea34
-  languageName: node
-  linkType: hard
-
-"@graphql-tools/schema@npm:^10.0.0 <10.1.2":
-  version: 10.1.1
-  resolution: "@graphql-tools/schema@npm:10.1.1"
-  dependencies:
-    "@graphql-tools/merge": "npm:^9.2.4"
-    "@graphql-tools/utils": "npm:^12.0.1"
-    tslib: "npm:^2.4.0"
-  peerDependencies:
-    graphql: ^14.0.0 || ^15.0.0 || ^16.0.0 || ^17.0.0
-  checksum: 10c0/ccbfcba82cdcd20049981a229933df43bb927a0502287eb1c5e4d75619c69aa08b4b0960df7155b88cb78211153a9589d49a313ebfde2e7bc2db9fafb306da14
-  languageName: node
-  linkType: hard
-
-"@graphql-tools/schema@npm:^11.0.10":
-  version: 11.0.10
-  resolution: "@graphql-tools/schema@npm:11.0.10"
-  dependencies:
-    "@graphql-tools/merge": "npm:^10.0.10"
-    "@graphql-tools/utils": "npm:^13.2.3"
+    "@graphql-tools/merge": "npm:^10.0.11"
+    "@graphql-tools/utils": "npm:^13.2.4"
     tslib: "npm:^2.4.0"
   peerDependencies:
     graphql: ^16.0.0 || ^17.0.0
-  checksum: 10c0/6184a5f9ae964df7ee4dcabdfcf4504690761ebfeffa3c6aa7cf20980276e5323eb2b70f431184afd745345ee554cab33ddebc1b01ece697fed01a9712adf071
+  checksum: 10c0/119cbf0b85c0dd53a11fd23e28207a10ad3f6d08f806a67e186f98a1b3470ac772564537f867497bed34e73e0ad5512e11dbcb3bd22b3ca660b5a5e71a472afe
   languageName: node
   linkType: hard
 
-"@graphql-tools/utils@npm:^13.2.3":
-  version: 13.2.3
-  resolution: "@graphql-tools/utils@npm:13.2.3"
+"@graphql-tools/utils@npm:^13.2.4":
+  version: 13.2.4
+  resolution: "@graphql-tools/utils@npm:13.2.4"
   dependencies:
     "@graphql-typed-document-node/core": "npm:^3.2.0"
     "@whatwg-node/promise-helpers": "npm:^2.0.2"
     tslib: "npm:^2.4.0"
   peerDependencies:
     graphql: ^16.0.0 || ^17.0.0
-  checksum: 10c0/49245e09ca0de735daf017b3ac66abe420c86ea0d8686ddf660aa8901a93a0f989622b0a2d34a4a3cf256f6e5aa76ba7b0d064c89bf101af051b047b5d070d23
+  checksum: 10c0/6c01f2dc02f21c5fe9daf13612a1e6fed6c9d6f737b065daeb5cfa39fca33794fc43e594353506bb781516d5f9708b2c999389fbc05c68df1d0771a339f1eef1
   languageName: node
   linkType: hard
 
@@ -1921,22 +1882,22 @@ __metadata:
   languageName: node
   linkType: hard
 
-"@sentry/core@npm:10.78.0":
-  version: 10.78.0
-  resolution: "@sentry/core@npm:10.78.0"
+"@sentry/core@npm:10.78.1":
+  version: 10.78.1
+  resolution: "@sentry/core@npm:10.78.1"
   dependencies:
     "@sentry/conventions": "npm:^0.16.0"
-  checksum: 10c0/3e6bb2fa8e6860c0e07606bd586eeadf95674c4b610fbcd99efbba437da8a99a1d0c06b0fe4197479eced97a4159ff8e11e6f38db5cdba1b33052695477b8065
+  checksum: 10c0/38fe04405a84f4249dd40240a91ea0473596a4d1a1e37d6cb7bb40e22215f01ac530d35c5a132be913a9819634e35984745eb960259f4183e6e57c75e7197191
   languageName: node
   linkType: hard
 
-"@sentry/node-core@npm:10.78.0":
-  version: 10.78.0
-  resolution: "@sentry/node-core@npm:10.78.0"
+"@sentry/node-core@npm:10.78.1":
+  version: 10.78.1
+  resolution: "@sentry/node-core@npm:10.78.1"
   dependencies:
     "@sentry/conventions": "npm:^0.16.0"
-    "@sentry/core": "npm:10.78.0"
-    "@sentry/opentelemetry": "npm:10.78.0"
+    "@sentry/core": "npm:10.78.1"
+    "@sentry/opentelemetry": "npm:10.78.1"
     import-in-the-middle: "npm:^3.0.0"
   peerDependencies:
     "@opentelemetry/api": ">=1.9.0 <1.10.0"
@@ -1955,48 +1916,48 @@ __metadata:
       optional: true
     "@opentelemetry/sdk-trace-base":
       optional: true
-  checksum: 10c0/86a9c0608ab0f503343f1dba5e7fef27667c079c43a2e26d612b1af58d63416f51731784d5cf7be01a54ee7f4a3a83681ed090584bf43be93445d79633adce8b
+  checksum: 10c0/99937f3316e2d8d3206491f7da6eb919909fa3e7c6bf4d42cfa636da81ac874bb6b1361b28c316e4868355ed51e73e2078a0566863586332f4b0b675398271f9
   languageName: node
   linkType: hard
 
-"@sentry/node@npm:10.78.0":
-  version: 10.78.0
-  resolution: "@sentry/node@npm:10.78.0"
+"@sentry/node@npm:10.78.1":
+  version: 10.78.1
+  resolution: "@sentry/node@npm:10.78.1"
   dependencies:
     "@opentelemetry/api": "npm:>=1.9.1 <1.10.0"
     "@opentelemetry/instrumentation": "npm:^0.220.0"
     "@opentelemetry/sdk-trace-base": "npm:^2.9.0"
     "@sentry/conventions": "npm:^0.16.0"
-    "@sentry/core": "npm:10.78.0"
-    "@sentry/node-core": "npm:10.78.0"
-    "@sentry/opentelemetry": "npm:10.78.0"
-    "@sentry/server-utils": "npm:10.78.0"
+    "@sentry/core": "npm:10.78.1"
+    "@sentry/node-core": "npm:10.78.1"
+    "@sentry/opentelemetry": "npm:10.78.1"
+    "@sentry/server-utils": "npm:10.78.1"
     import-in-the-middle: "npm:^3.0.0"
-  checksum: 10c0/2bdf6c1127153260c120847bf9c6353cc078db5398e659bc9545c2d3c5baf99320beaea4ae050ec55b8eb59522c6f3a9d7fab9dae021d1d59d9876d5fce31ad8
+  checksum: 10c0/2c38fae442002d43a2bffcc4dee203485f266bb3fd5932cfd6b26076ef4bfea0330e01b34228bf73feab928cc63006331ccbad470d7f508b1c54cc761e224410
   languageName: node
   linkType: hard
 
-"@sentry/opentelemetry@npm:10.78.0":
-  version: 10.78.0
-  resolution: "@sentry/opentelemetry@npm:10.78.0"
+"@sentry/opentelemetry@npm:10.78.1":
+  version: 10.78.1
+  resolution: "@sentry/opentelemetry@npm:10.78.1"
   dependencies:
     "@sentry/conventions": "npm:^0.16.0"
-    "@sentry/core": "npm:10.78.0"
+    "@sentry/core": "npm:10.78.1"
   peerDependencies:
     "@opentelemetry/api": ">=1.9.0 <1.10.0"
     "@opentelemetry/core": ^1.30.1 || ^2.1.0
     "@opentelemetry/sdk-trace-base": ^1.30.1 || ^2.1.0
-  checksum: 10c0/f11713a42463725c1ff04cbf086c8e76e30fa43584ac2bd6e50c0e1633b81bad76d4cd61a59e1c4ddfe0852a30a38db632c84dfd37a29bb633cd354a4dfd39ff
+  checksum: 10c0/bce6353bc5552e7ea5ae3f8840e061887d8c608ccf828d017e78946a4e3c049c43aa130a5fa85c1a0082541174782f6874e1c2dd3810376e185eec017693d12c
   languageName: node
   linkType: hard
 
-"@sentry/server-utils@npm:10.78.0":
-  version: 10.78.0
-  resolution: "@sentry/server-utils@npm:10.78.0"
+"@sentry/server-utils@npm:10.78.1":
+  version: 10.78.1
+  resolution: "@sentry/server-utils@npm:10.78.1"
   dependencies:
     "@sentry/conventions": "npm:^0.16.0"
-    "@sentry/core": "npm:10.78.0"
-  checksum: 10c0/32eb5bd27c5744ab8f190a9672f5b66011d098f61130c81b829d4771b15b55b4ca6d6864870fcafdb22a0389db8e92f2dfbedc7d6d92d60a692c00f28b0bb8eb
+    "@sentry/core": "npm:10.78.1"
+  checksum: 10c0/017b0ea60fce2aa6e43d65e607d4b694fc06bf6700ee4629fab7ad92322908be21bd786d2c2a8e14c16c7bc74cbb624e9ce7a98d31410cd1c8c59630a6e3ac2a
   languageName: node
   linkType: hard
 
@@ -2181,13 +2142,6 @@ __metadata:
   version: 4.0.2
   resolution: "@types/deep-eql@npm:4.0.2"
   checksum: 10c0/bf3f811843117900d7084b9d0c852da9a044d12eb40e6de73b552598a6843c21291a8a381b0532644574beecd5e3491c5ff3a0365ab86b15d59862c025384844
-  languageName: node
-  linkType: hard
-
-"@types/esrecurse@npm:^4.3.1":
-  version: 4.3.1
-  resolution: "@types/esrecurse@npm:4.3.1"
-  checksum: 10c0/90dad74d5da3ad27606d8e8e757322f33171cfeaa15ad558b615cf71bb2a516492d18f55f4816384685a3eb2412142e732bbae9a4a7cd2cf3deb7572aa4ebe03
   languageName: node
   linkType: hard
 
@@ -2913,7 +2867,7 @@ __metadata:
   languageName: node
   linkType: hard
 
-"body-parser@npm:^2.2.2":
+"body-parser@npm:^2.4.0":
   version: 2.4.0
   resolution: "body-parser@npm:2.4.0"
   dependencies:
@@ -3505,15 +3459,13 @@ __metadata:
   languageName: node
   linkType: hard
 
-"eslint-scope@npm:^9.1.2":
-  version: 9.1.2
-  resolution: "eslint-scope@npm:9.1.2"
+"eslint-scope@npm:^9.1.3":
+  version: 9.1.3
+  resolution: "eslint-scope@npm:9.1.3"
   dependencies:
-    "@types/esrecurse": "npm:^4.3.1"
     "@types/estree": "npm:^1.0.8"
-    esrecurse: "npm:^4.3.0"
     estraverse: "npm:^5.2.0"
-  checksum: 10c0/9fb8bca5a73e5741efb6cec84467027b6cb6f4203ff9b43a938e272c5cd30800bde46a5c20dfd1609f840225f0b62b7673be391b20acadf8658ca9fa4729b3dd
+  checksum: 10c0/37ff8b55e639e9e53a23999ba5264c491750c3897f8b1bd83d82ec06b57ecd007f83038c7fc4c65d175cea33842c2e92e5acd5d586360dfc61183b231f358825
   languageName: node
   linkType: hard
 
@@ -3538,9 +3490,9 @@ __metadata:
   languageName: node
   linkType: hard
 
-"eslint@npm:^10.15.0":
-  version: 10.16.0
-  resolution: "eslint@npm:10.16.0"
+"eslint@npm:^10.17.0":
+  version: 10.17.0
+  resolution: "eslint@npm:10.17.0"
   dependencies:
     "@eslint-community/eslint-utils": "npm:^4.8.0"
     "@eslint-community/regexpp": "npm:^4.12.2"
@@ -3556,7 +3508,7 @@ __metadata:
     cross-spawn: "npm:^7.0.6"
     debug: "npm:^4.3.2"
     escape-string-regexp: "npm:^4.0.0"
-    eslint-scope: "npm:^9.1.2"
+    eslint-scope: "npm:^9.1.3"
     eslint-visitor-keys: "npm:^5.0.1"
     espree: "npm:^11.2.0"
     esquery: "npm:^1.7.0"
@@ -3579,7 +3531,7 @@ __metadata:
       optional: true
   bin:
     eslint: bin/eslint.js
-  checksum: 10c0/64e67dc2e943a596987f4f7ed721b0de5fdc3dcbfbeef64866c6415bf3d21d0a69a0b0d9e26b4092e295a5020f6f3ddd8e98d074e25e6528e53288e5dc48f771
+  checksum: 10c0/82e8ff51ed4b36f98a80b337bf20995fccfe66b612aedf88e381204806429ce129460e34a0c0c7049ab61b9eb00bf76ae9a649f5ecc5c7632c01014361a8b327
   languageName: node
   linkType: hard
 
@@ -3611,15 +3563,6 @@ __metadata:
   dependencies:
     estraverse: "npm:^5.1.0"
   checksum: 10c0/77d5173db450b66f3bc685d11af4c90cffeedb340f34a39af96d43509a335ce39c894fd79233df32d38f5e4e219fa0f7076f6ec90bae8320170ba082c0db4793
-  languageName: node
-  linkType: hard
-
-"esrecurse@npm:^4.3.0":
-  version: 4.3.0
-  resolution: "esrecurse@npm:4.3.0"
-  dependencies:
-    estraverse: "npm:^5.2.0"
-  checksum: 10c0/81a37116d1408ded88ada45b9fb16dbd26fba3aadc369ce50fcaf82a0bac12772ebd7b24cd7b91fc66786bf2c1ac7b5f196bc990a473efff972f5cb338877cf5
   languageName: node
   linkType: hard
 
@@ -3991,10 +3934,10 @@ __metadata:
   languageName: node
   linkType: hard
 
-"graphql@npm:^16.15.0":
-  version: 16.15.0
-  resolution: "graphql@npm:16.15.0"
-  checksum: 10c0/b97c78a02dab6392cdc492e78290bca479b5881dbeeefaed79cc88128b0e9a810feea043da61c5cd086f1af645dc9c46d61ed5297995031d8542a11c94f7cd0f
+"graphql@npm:^17.1.0":
+  version: 17.1.0
+  resolution: "graphql@npm:17.1.0"
+  checksum: 10c0/7bebb1c13c352577c14e10accd38ce51c642bf8e7bfb474c49790c893636f8abf7d61802c47f3ce413703b0a669220c142de9aed67b3e961da3c00d005c9cfd3
   languageName: node
   linkType: hard
 
@@ -5158,7 +5101,7 @@ __metadata:
   version: 0.0.0-use.local
   resolution: "qpanel-admin-authenticated-resource@workspace:."
   dependencies:
-    "@apollo/server": "npm:^5.5.1"
+    "@apollo/server": "npm:^6.0.1"
     "@as-integrations/koa": "npm:^3.0.0"
     "@axiumine/eslint-config-be": "npm:^2.0.2"
     "@axiumine/koa-utils": "npm:^12.0.0"
@@ -5166,10 +5109,10 @@ __metadata:
     "@axiumine/qpanel-db-setup": "npm:^0.11.0"
     "@eslint/eslintrc": "npm:^3.3.6"
     "@eslint/js": "npm:^10.0.1"
-    "@graphql-tools/schema": "npm:^11.0.10"
-    "@graphql-tools/utils": "npm:^13.2.3"
+    "@graphql-tools/schema": "npm:^11.0.11"
+    "@graphql-tools/utils": "npm:^13.2.4"
     "@node-rs/bcrypt": "npm:^2.0.0"
-    "@sentry/node": "npm:10.78.0"
+    "@sentry/node": "npm:10.78.1"
     "@stryker-mutator/core": "npm:^10.1.1"
     "@stryker-mutator/vitest-runner": "npm:^10.1.1"
     "@types/graphql-depth-limit": "npm:^1.1.6"
@@ -5181,14 +5124,14 @@ __metadata:
     "@typescript-eslint/eslint-plugin": "npm:^8.75.0"
     "@typescript-eslint/parser": "npm:^8.75.0"
     "@vitest/coverage-v8": "npm:^5.1.2"
-    eslint: "npm:^10.15.0"
+    eslint: "npm:^10.17.0"
     eslint-config-prettier: "npm:^10.2.0"
     eslint-import-resolver-typescript: "npm:^4.4.6"
     eslint-plugin-n: "npm:^18.5.0"
     eslint-plugin-promise: "npm:^7.3.0"
     eslint-plugin-simple-import-sort: "npm:^14.0.0"
     fast-check: "npm:^4.11.0"
-    graphql: "npm:^16.15.0"
+    graphql: "npm:^17.1.0"
     graphql-depth-limit: "npm:^1.1.0"
     koa: "npm:^3.3.1"
     koa-bodyparser: "npm:^4.4.1"
@@ -6065,10 +6008,10 @@ __metadata:
   languageName: node
   linkType: hard
 
-"whatwg-mimetype@npm:^4.0.0":
-  version: 4.0.0
-  resolution: "whatwg-mimetype@npm:4.0.0"
-  checksum: 10c0/a773cdc8126b514d790bdae7052e8bf242970cebd84af62fb2f35a33411e78e981f6c0ab9ed1fe6ec5071b09d5340ac9178e05b52d35a9c4bcf558ba1b1551df
+"whatwg-mimetype@npm:^5.0.0":
+  version: 5.0.0
+  resolution: "whatwg-mimetype@npm:5.0.0"
+  checksum: 10c0/eead164fe73a00dd82f817af6fc0bd22e9c273e1d55bf4bc6bdf2da7ad8127fca82ef00ea6a37892f5f5641f8e34128e09508f92126086baba126b9e0d57feb4
   languageName: node
   linkType: hard
 

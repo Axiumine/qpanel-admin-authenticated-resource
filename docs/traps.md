@@ -74,7 +74,7 @@ The reference project is the blueprint's `marketplace-dev-admin-authenticated-re
 
 ⚠️ **The `.mts` sources run as they are** (Node type stripping): imports end in `.mts`, `erasableSyntaxOnly` bans `enum`, namespaces and parameter properties, type-only imports are `import type`. Vitest runs them through Vite, which hides a mistake Node would not, and `src/index.mts` is exempt from coverage: start the service once by hand after changing an import.
 
-⚠️ **`graphql` has two copies under test.** `graphql` 16 has no `exports` map: Node loads its CommonJS build (what Apollo and graphql-tools use), Vite loads the ES module one. A `GraphQLError` or `graphql()` imported in a test is not `instanceof` Apollo's: use `test/support/graphql.mts`. The service imports `graphql` for types only.
+⚠️ **`graphql` has two copies under test.** `graphql` 17 has a `development` export condition: Vite takes that build, Node (what Apollo and graphql-tools use) takes the other. A `GraphQLError` or `graphql()` imported in a test is not `instanceof` Apollo's: use `test/support/graphql.mts`. The service imports `graphql` for types only.
 
 ⚠️ **Integration tests**: Redis only as `qpanel_dev` under `qpanel_dev:test:<run id>:` (the helper refuses anything else and deletes exactly the keys it saw: the ACL has no `SCAN`); PostgreSQL only as `qpanel_test_app` on `qpanel_test`, never DDL, never a migrator. Stryker runs these suites once per mutant: a unique run id per file, explicit cleanup, tolerate leftovers.
 
@@ -96,5 +96,5 @@ The reference project is the blueprint's `marketplace-dev-admin-authenticated-re
 
 ## Dependencies
 
-- ⚠️ **`resolutions` holds `@graphql-tools/utils` at ^13 for the whole tree, and trivy is why.** `@apollo/server` 5.5.2 allows only `^10.9.1 || ^11.0.0 || >=12.0.0 <12.0.2`, and every version in that range has a HIGH advisory (fixed in 12.0.2). Drop the entry the day Apollo admits a patched version.
+- ⚠️ **`yarn install` warns that `@apollo/server` 6 is outside `@as-integrations/koa` 3.0.0's peer range (`^5`).** The integration calls nothing that changed: the unit suite drives every request through it (methods, body limit, CSRF, error shapes, introspection), so keep those tests when either is bumped. Replace it by an adapter over `executeHTTPGraphQLRequest` only if one of them fails.
 - ⚠️ **`yarn install` warns that `@node-rs/bcrypt` 2 is outside `@axiumine/koa-utils`' peer range (`<2`).** The service imports none of koa-utils' password helpers, which call bcrypt 1's positional API and throw `TypeError` on 2: hash only through `src/modules/account/passwords.mts`.
