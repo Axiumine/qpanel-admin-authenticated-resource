@@ -3,7 +3,7 @@
 #
 # ⚠️ Every job but `approval` runs on the owner's self-hosted runners and never on a GitHub-hosted image:
 # `runs-on: [self-hosted, Linux, X64]`. `approval` only echoes: it runs on the org runner `app1`, and on
-# `ubuntu-24.04` for a pull request from a fork (parent ADR-059). The runners never use the
+# `ubuntu-24.04` for a pull request from a fork (parent ADR-060). The runners never use the
 # LAN: they install straight from npmjs.org, with no token: every qPanel package is public
 # (parent ADR-045, ADR-048). This file references no secret.
 #
@@ -124,6 +124,17 @@ jobs:
           # The whole history: the documentation-only decision compares this commit with an older one.
           fetch-depth: 0
           persist-credentials: false
+
+      # S-36: a service container starts before any step, so its superuser gets a password of this run here, the first thing after
+      # the checkout. Nothing uses it: every superuser statement below goes through `docker exec`, on the container's own socket.
+      - name: Give the PostgreSQL superuser a password of this run (S-36)
+        env:
+          PG_CONTAINER: ${{ job.services.postgres.id }}
+        run: |
+          set -euo pipefail
+          password="$(openssl rand -hex 24)"
+          echo "::add-mask::$password"
+          docker exec -i "$PG_CONTAINER" psql -U postgres -v ON_ERROR_STOP=1 -q <<< "ALTER ROLE postgres PASSWORD '$password'"
 
       - name: Set up node
         uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0

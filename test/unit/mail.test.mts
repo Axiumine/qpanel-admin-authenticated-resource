@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 
 import { createMailSender } from '../../src/mail/createSender.mts'
 import { createMailer, MailSendError, type SendMail } from '../../src/mail/mailer.mts'
-import { emailChangeLink, emailChangeNotice } from '../../src/mail/messages.mts'
+import { domainReminder, emailChangeLink, emailChangeNotice } from '../../src/mail/messages.mts'
 
 const TOKEN = 'made-up-token-of-a-mail-test-0123456789ABCDE'
 const OPTIONS = { from: 'noreply@example.test', platformName: 'Made-up Panel', appOrigin: 'https://panel.example.test' }
@@ -173,6 +173,36 @@ describe('createMailSender', () => {
     await expect(createMailSender({ serverId: 1, apiKey: 'x-made-up-socketlabs-api-key' })(MESSAGE)).resolves.toEqual({
       ok: false,
       code: 'InvalidAuthentication'
+    })
+  })
+})
+
+describe('sendDomainReminder', () => {
+  it('sends the reminder of the domains to the address it is given', async () => {
+    const send = vi.fn<SendMail>(() => Promise.resolve({ ok: true }))
+    const sut = createMailer({ ...OPTIONS, send, report: () => {} })
+    const domains = [
+      {
+        id: 'a',
+        name: 'made-up.example.test',
+        expiresOn: '2026-12-28',
+        autoRenew: false,
+        registrarName: 'Made-up Registrar',
+        daysLeft: 7,
+        thresholds: [7]
+      }
+    ]
+
+    await expect(sut.sendDomainReminder('admin@example.test', domains)).resolves.toBe(true)
+
+    const { subject, text } = domainReminder('Made-up Panel', domains)
+
+    expect(send).toHaveBeenCalledWith({
+      from: 'noreply@example.test',
+      fromName: 'Made-up Panel',
+      to: 'admin@example.test',
+      subject,
+      text
     })
   })
 })

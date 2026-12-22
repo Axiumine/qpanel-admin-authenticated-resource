@@ -154,9 +154,32 @@ describe('the orders a command and a picker rely on', () => {
 
     await app.post({ query: `{ server(id: "${ID}") { sshEndpoint { jumps { keyLocations } } } }` })
 
-    expect(app.fakeDb.queries.at(-1)).toStrictEqual({
-      sql: 'select "location" from "qpanel"."ssh_key" where "id_ssh_user" = $1 and "location" is not null order by lower("label"), "id"',
-      parameters: [USER_ID]
+    expect(app.fakeDb.queries.slice(-2)).toStrictEqual([
+      {
+        sql: 'select "location" from "qpanel"."ssh_key" where "id_ssh_user" = $1 and "location" is not null order by lower("label"), "id"',
+        parameters: [USER_ID]
+      },
+      {
+        sql: 'select "qpanel"."ssh_identity"."location" from "qpanel"."ssh_user_identity" inner join "qpanel"."ssh_identity" on "qpanel"."ssh_identity"."id" = "qpanel"."ssh_user_identity"."id_ssh_identity" where "qpanel"."ssh_user_identity"."id_ssh_user" = $1 and "qpanel"."ssh_identity"."location" is not null order by lower("qpanel"."ssh_identity"."label"), "qpanel"."ssh_identity"."id"',
+        parameters: [USER_ID]
+      }
+    ])
+  })
+
+  it('names the files of a hop once: those of its own keys first, then those of its shared identities', async () => {
+    const app = await start((sql) => {
+      if (sql.includes('inner join "qpanel"."ssh_access"')) return [hop(OTHER_ID, null)]
+      if (sql.includes('from "qpanel"."ssh_access"')) return [ENDPOINT]
+      if (sql.includes('from "qpanel"."ssh_key"')) return [{ location: '~/.ssh/own' }, { location: '~/.ssh/both' }]
+
+      return sql.includes('from "qpanel"."ssh_user_identity"')
+        ? [{ location: '~/.ssh/both' }, { location: '~/.ssh/shared' }]
+        : [SERVER]
+    })
+    const response = await app.post({ query: `{ server(id: "${ID}") { sshEndpoint { jumps { keyLocations } } } }` })
+
+    expect(response.json()).toStrictEqual({
+      data: { server: { sshEndpoint: { jumps: [{ keyLocations: ['~/.ssh/own', '~/.ssh/both', '~/.ssh/shared'] }] } } }
     })
   })
 })
@@ -276,7 +299,7 @@ describe('updateSshUser', () => {
 describe('Server.sshUsers', () => {
   const QUERY = `{ server(id: "${ID}") { sshUsers { username logins { methods } keys { label } } } }`
 
-  it('reads the users, then all their ways and all their keys, one statement each, whatever their number', async () => {
+  it('reads the users, their ways, their keys and their identities, one statement each, whatever their number', async () => {
     const app = await start((sql) => {
       if (sql.includes('"qpanel"."ssh_user"')) return [user(USER_ID, 'a'), user(OTHER_ID, 'b')]
       if (sql.includes('"qpanel"."ssh_login"')) {
@@ -308,11 +331,17 @@ describe('Server.sshUsers', () => {
       {
         sql: 'select * from "qpanel"."ssh_key" where "id_ssh_user" in ($1, $2) order by lower("label"), "id"',
         parameters: [USER_ID, OTHER_ID]
+      },
+      {
+        sql: expect.stringContaining(
+          'where "link"."id_ssh_user" in ($1, $2) order by lower("qpanel"."ssh_identity"."label")'
+        ) as string,
+        parameters: [USER_ID, OTHER_ID]
       }
     ])
   })
 
-  it('asks for no way and no key when there is no user', async () => {
+  it('asks for no way, key or identity when there is no user', async () => {
     const app = await start((sql) => (sql.includes('"qpanel"."ssh_user"') ? [] : [SERVER]))
 
     await app.post({ query: QUERY })

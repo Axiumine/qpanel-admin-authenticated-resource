@@ -1,6 +1,14 @@
 import { describe, expect, it } from 'vitest'
 
-import { ConfigError, DEFAULT_HOST, DEFAULT_PLATFORM_NAME, DEFAULT_PORT, readConfig, REQUIRED_ENV } from '../../src/config.mts'
+import {
+  ConfigError,
+  DEFAULT_HOST,
+  DEFAULT_PLATFORM_NAME,
+  DEFAULT_PORT,
+  readConfig,
+  readReminderConfig,
+  REQUIRED_ENV
+} from '../../src/config.mts'
 import { mailEnv, validEnv } from '../support/config.mts'
 import { TEST_SIGNING_KEY, TEST_VERIFY_KEY } from '../support/sessionKeys.mts'
 
@@ -265,5 +273,32 @@ describe('readConfig: mail', () => {
       expect(message).not.toContain('secret-looking')
       expect(message).not.toContain('x-made-up-socketlabs-api-key')
     }
+  })
+})
+
+describe('readReminderConfig', () => {
+  it('needs the database and mail, and nothing else of the service', () => {
+    expect(readReminderConfig({ DATABASE_URL: 'postgresql://x', ...mailEnv() })).toStrictEqual({
+      databaseUrl: 'postgresql://x',
+      mail: {
+        serverId: 12_345,
+        apiKey: 'x-made-up-socketlabs-api-key',
+        from: 'noreply@example.test',
+        platformName: 'Made-up Panel',
+        appOrigin: 'https://panel.example.test'
+      }
+    })
+  })
+
+  it.each([undefined, ''])('refuses a database URL that is %j', (value) => {
+    expect(() => readReminderConfig({ DATABASE_URL: value, ...mailEnv() })).toThrow(
+      new ConfigError('Missing environment variables: DATABASE_URL')
+    )
+  })
+
+  it('refuses to run without mail', () => {
+    expect(() => readReminderConfig({ DATABASE_URL: 'postgresql://x' })).toThrow(
+      new ConfigError('Mail is not set up: SOCKETLABS_SERVER_ID, SOCKETLABS_SERVER_APIKEY and EMAIL_FROM must all be set')
+    )
   })
 })

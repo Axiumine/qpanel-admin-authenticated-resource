@@ -4,7 +4,7 @@ import { type Kysely, sql } from 'kysely'
 
 import type { RequestContext } from '../../context.mts'
 import { orNotFound, readId } from '../../input/id.mts'
-import { storeNewPassword, updateWithSecrets } from '../secret/store.mts'
+import { updateWithSecrets } from '../secret/store.mts'
 import {
   checkKind,
   readSshKeyCreate,
@@ -13,7 +13,14 @@ import {
   type SshKeyCreateInput,
   type SshKeyFieldsInput
 } from './input.mts'
+import { keySecretChanges, type KeySecretPurposes, storeKeySecrets } from './keySecrets.mts'
 import { type SshKeyView, toSshKey } from './model.mts'
+
+const PURPOSES: KeySecretPurposes = {
+  privateKey: 'ssh_key.private_key',
+  passphrase: 'ssh_key.passphrase',
+  pin: 'ssh_key.pin'
+}
 
 /** The key's row and its secrets, in the caller's transaction. */
 export async function insertSshKey(
@@ -22,12 +29,10 @@ export async function insertSshKey(
   idSshUser: string,
   { values, secrets }: SshKeyCreate
 ): Promise<SshKeyView> {
-  const idPrivateKeySecret = await storeNewPassword(trx, ring, 'ssh_key.private_key', secrets.privateKey)
-  const idPassphraseSecret = await storeNewPassword(trx, ring, 'ssh_key.passphrase', secrets.passphrase)
-  const idPinSecret = await storeNewPassword(trx, ring, 'ssh_key.pin', secrets.pin)
+  const pointers = await storeKeySecrets(trx, ring, PURPOSES, secrets)
   const row = await trx
     .insertInto('sshKey')
-    .values({ ...values, idSshUser, idPrivateKeySecret, idPassphraseSecret, idPinSecret })
+    .values({ ...values, idSshUser, ...pointers })
     .returningAll()
     .executeTakeFirstOrThrow()
 
@@ -73,21 +78,7 @@ export async function updateSshKey(
     const row = await updateWithSecrets(
       trx,
       masterKeyRing,
-      [
-        {
-          column: 'idPrivateKeySecret',
-          purpose: 'ssh_key.private_key',
-          idSecret: current.idPrivateKeySecret,
-          value: secrets.privateKey
-        },
-        {
-          column: 'idPassphraseSecret',
-          purpose: 'ssh_key.passphrase',
-          idSecret: current.idPassphraseSecret,
-          value: secrets.passphrase
-        },
-        { column: 'idPinSecret', purpose: 'ssh_key.pin', idSecret: current.idPinSecret, value: secrets.pin }
-      ],
+      keySecretChanges(PURPOSES, current, secrets),
       async (pointers) =>
         await trx
           .updateTable('sshKey')

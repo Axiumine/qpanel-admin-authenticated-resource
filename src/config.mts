@@ -183,3 +183,24 @@ export function readConfig(env: NodeJS.ProcessEnv = process.env): Config {
     mail: readMailConfig(env)
   }
 }
+
+/** What the daily domain reminder needs: PostgreSQL and mail. It holds no key and opens no Redis. */
+export interface ReminderConfig {
+  readonly databaseUrl: string
+  readonly mail: MailConfig
+}
+
+/** Reads and checks the environment of the reminder command. Unlike the service, it cannot do without mail. */
+export function readReminderConfig(env: NodeJS.ProcessEnv): ReminderConfig {
+  const databaseUrl = env['DATABASE_URL'] ?? ''
+
+  if (databaseUrl === '') throw new ConfigError('Missing environment variables: DATABASE_URL')
+
+  const mail = readMailConfig(env)
+
+  if (mail === undefined) {
+    throw new ConfigError('Mail is not set up: SOCKETLABS_SERVER_ID, SOCKETLABS_SERVER_APIKEY and EMAIL_FROM must all be set')
+  }
+
+  return { databaseUrl, mail }
+}

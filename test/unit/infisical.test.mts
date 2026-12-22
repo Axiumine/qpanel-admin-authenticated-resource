@@ -2,7 +2,7 @@ import type { InfisicalFetch } from '@axiumine/qpanel-common/config/infisical'
 import { describe, expect, it, vi } from 'vitest'
 
 import { readConfig } from '../../src/config.mts'
-import { INFISICAL_NAMES, INFISICAL_SECRET_PATHS, loadFromInfisical } from '../../src/infisical.mts'
+import { INFISICAL_NAMES, INFISICAL_SECRET_PATHS, loadFromInfisical, REMINDER_INFISICAL_NAMES } from '../../src/infisical.mts'
 import { TEST_VERIFY_KEY } from '../support/sessionKeys.mts'
 
 // Every value below is made up, and no test reaches an Infisical.
@@ -136,5 +136,27 @@ describe('loadFromInfisical', () => {
       'Infisical refused the login: HTTP 401'
     )
     expect(print).not.toHaveBeenCalled()
+  })
+})
+
+describe('what the domain reminder takes from Infisical', () => {
+  it('is the database, mail and Sentry settings, and no other of the service', async () => {
+    expect(REMINDER_INFISICAL_NAMES).toStrictEqual([
+      'DATABASE_URL',
+      'DSN',
+      'SOCKETLABS_SERVER_ID',
+      'SOCKETLABS_SERVER_APIKEY',
+      'EMAIL_FROM',
+      'APP_DOMAIN',
+      'PLATFORM_NAME'
+    ])
+
+    const env: NodeJS.ProcessEnv = { ...SETTINGS }
+
+    await loadFromInfisical(env, instance().fetch, () => {}, REMINDER_INFISICAL_NAMES)
+
+    expect(env['DATABASE_URL']).toBe(FOLDER.DATABASE_URL)
+    expect(env['REDIS_PASSWORD']).toBeUndefined()
+    expect(env['QPANEL_MASTER_KEY_PATH']).toBeUndefined()
   })
 })

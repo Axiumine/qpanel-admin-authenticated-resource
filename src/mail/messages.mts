@@ -1,4 +1,8 @@
+import { domainToUnicode } from 'node:url'
+
 import { EMAIL_CHANGE_TTL_SECONDS } from '@axiumine/qpanel-common/session/oneShotTokens'
+
+import type { DueDomain } from '../reminders/reminders.mts'
 
 /** What a mail says: a subject and a plain-text body. HTML is not worth its escaping for two short mails. */
 export interface MailContent {
@@ -41,6 +45,40 @@ export function emailChangeLink(platformName: string, appOrigin: string, token: 
       'Confirming ends every session of the account, so you will have to sign in again.',
       '',
       'If you did not ask for this, ignore this message: nothing changes unless the link is opened.'
+    ].join('\n')
+  }
+}
+
+/** `today`, `tomorrow` or `in N days`. */
+function inDays(days: number): string {
+  if (days === 0) return 'today'
+
+  return days === 1 ? 'tomorrow' : `in ${String(days)} days`
+}
+
+/** A domain as a mail shows it: an internationalised name in both forms. */
+function shownName(name: string): string {
+  const unicode = domainToUnicode(name)
+
+  return unicode === name ? name : `${unicode} (${name})`
+}
+
+/** The daily reminder to the admin: one line a domain, the soonest first. */
+export function domainReminder(platformName: string, domains: readonly DueDomain[]): MailContent {
+  const count = domains.length === 1 ? '1 domain expires' : `${String(domains.length)} domains expire`
+
+  return {
+    subject: `${platformName}: ${count} soon`,
+    text: [
+      `${count} soon:`,
+      '',
+      ...domains.map(
+        (domain) =>
+          `- ${shownName(domain.name)}: ${domain.expiresOn}, ${inDays(domain.daysLeft)}. Registrar: ${domain.registrarName}.` +
+          (domain.autoRenew ? ' Set to renew automatically.' : '')
+      ),
+      '',
+      'Each domain is reported 30 days, 7 days and 1 day before its date.'
     ].join('\n')
   }
 }

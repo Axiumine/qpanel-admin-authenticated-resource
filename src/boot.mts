@@ -30,12 +30,12 @@ const DESCRIBED_AS_THEY_ARE = [BootError, ConfigError, SessionInputError, Keygri
 /**
  * The one line a failed boot prints. The errors this service and qpanel-common raise on purpose have fixed, value-free
  * messages and are printed as they are; anything else (a driver, a socket) is reduced to its name and code, because a
- * driver's message quotes the host, the user or the connection string.
+ * driver's message quotes the host, the user or the connection string. `failed` says what failed: the boot, unless named.
  */
-export function describeBootFailure(error: unknown): string {
+export function describeBootFailure(error: unknown, failed = 'Startup failed'): string {
   if (DESCRIBED_AS_THEY_ARE.some((type) => error instanceof type)) return (error as Error).message
 
   const { name, code } = summarizeError(error)
 
-  return code === undefined ? `Startup failed (${name})` : `Startup failed (${name} ${code})`
+  return code === undefined ? `${failed} (${name})` : `${failed} (${name} ${code})`
 }

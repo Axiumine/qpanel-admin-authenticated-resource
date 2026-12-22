@@ -4,6 +4,7 @@ import { type Kysely, type Selectable, sql } from 'kysely'
 import type { RequestContext } from '../../context.mts'
 import { orNotFound, readId } from '../../input/id.mts'
 import { requireServers, serversById } from '../server/query.mts'
+import { credentialsOfServices } from '../serviceCredential/query.mts'
 import { readServiceCreate, readServiceUpdate, type ServiceCreateInput, type ServiceUpdateInput } from './input.mts'
 import { type ServiceView, toService } from './model.mts'
 
@@ -25,8 +26,9 @@ async function withServer(db: Kysely<Database>, row: Selectable<ServiceTable>): 
 }
 
 /**
- * The services of these subdomains, by name (lower case) and id, each with its server: **one statement for the services and one for
- * their servers, for any number of subdomains**, which is how a tree read stays at one query per level. The caller never passes an
+ * The services of these subdomains, by name (lower case) and id, each with its server and its credentials: **one statement for the
+ * services, one for their servers and one for their credentials, for any number of subdomains**, which is how a tree read stays at
+ * one query per level. The caller never passes an
  * empty list (`in ()` is not SQL).
  */
 export async function servicesOfSubdomains(db: Kysely<Database>, idSubdomains: readonly string[]): Promise<ServiceView[]> {
@@ -38,7 +40,18 @@ export async function servicesOfSubdomains(db: Kysely<Database>, idSubdomains: r
     .orderBy('id')
     .execute()
 
-  return await withServers(db, rows)
+  if (rows.length === 0) return []
+
+  const services = await withServers(db, rows)
+  const credentials = await credentialsOfServices(
+    db,
+    rows.map((row) => row.id)
+  )
+
+  return services.map((service) => ({
+    ...service,
+    credentials: credentials.filter((credential) => credential.idService === service.id)
+  }))
 }
 
 /**

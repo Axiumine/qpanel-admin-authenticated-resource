@@ -44,7 +44,11 @@ export const GLOBAL_STATEMENTS: Record<string, readonly unknown[]> = {
         'ssh_user.otp',
         'ssh_key.private_key',
         'ssh_key.passphrase',
-        'ssh_key.pin'
+        'ssh_key.pin',
+        'service_credential.secret',
+        'ssh_identity.private_key',
+        'ssh_identity.passphrase',
+        'ssh_identity.pin'
       ],
       '2025-11-27T12:00:00.000Z'
     ]
@@ -120,7 +124,17 @@ export function secretRows(dbAccounts = 0, appDatabaseUsers = 0) {
   return [
     { purpose: 'db_account.password', secrets: String(dbAccounts) },
     { purpose: 'app_database_user.password', secrets: String(appDatabaseUsers) },
-    ...['ssh_user.password', 'ssh_user.otp', 'ssh_key.private_key', 'ssh_key.passphrase', 'ssh_key.pin'].map((purpose) => ({
+    ...[
+      'ssh_user.password',
+      'ssh_user.otp',
+      'ssh_key.private_key',
+      'ssh_key.passphrase',
+      'ssh_key.pin',
+      'service_credential.secret',
+      'ssh_identity.private_key',
+      'ssh_identity.passphrase',
+      'ssh_identity.pin'
+    ].map((purpose) => ({
       purpose,
       secrets: '0'
     }))
@@ -132,7 +146,17 @@ export function expectedByPurpose(dbAccounts = 0, appDatabaseUsers = 0) {
   return [
     { purpose: 'DB_ACCOUNT_PASSWORD', count: dbAccounts },
     { purpose: 'APP_DATABASE_USER_PASSWORD', count: appDatabaseUsers },
-    ...['SSH_USER_PASSWORD', 'SSH_USER_OTP', 'SSH_KEY_PRIVATE_KEY', 'SSH_KEY_PASSPHRASE', 'SSH_KEY_PIN'].map((purpose) => ({
+    ...[
+      'SSH_USER_PASSWORD',
+      'SSH_USER_OTP',
+      'SSH_KEY_PRIVATE_KEY',
+      'SSH_KEY_PASSPHRASE',
+      'SSH_KEY_PIN',
+      'SERVICE_CREDENTIAL_SECRET',
+      'SSH_IDENTITY_PRIVATE_KEY',
+      'SSH_IDENTITY_PASSPHRASE',
+      'SSH_IDENTITY_PIN'
+    ].map((purpose) => ({
       purpose,
       count: 0
     }))

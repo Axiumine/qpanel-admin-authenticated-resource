@@ -2,7 +2,8 @@ import type { ISocketLabsMessage } from '@axiumine/koa-utils/email/ISocketLabsMe
 import type { ISocketLabsSendResult } from '@axiumine/koa-utils/email/ISocketLabsSendResult'
 
 import type { ErrorReporter } from '../errors/report.mts'
-import { emailChangeLink, emailChangeNotice, type MailContent } from './messages.mts'
+import type { DueDomain } from '../reminders/reminders.mts'
+import { domainReminder, emailChangeLink, emailChangeNotice, type MailContent } from './messages.mts'
 
 /** Sends one mail: `createSocketLabsSender`'s function. It resolves to `{ ok: false, code }` for a refusal and rejects only for a bug. */
 export type SendMail = (message: ISocketLabsMessage) => Promise<ISocketLabsSendResult>
@@ -21,12 +22,14 @@ export class MailSendError extends Error {
   }
 }
 
-/** The two mails of an email change. Each answers `true` when SocketLabs accepted it and `false` when it did not (and reports why). */
+/** The two mails of an email change and the daily domain reminder. Each answers `true` when SocketLabs accepted it and `false` when it did not (and reports why). */
 export interface Mailer {
   /** To the old address: a change was requested. No link. */
   sendEmailChangeNotice(oldEmail: string, newEmail: string): Promise<boolean>
   /** To the new address: the link that confirms it. ⚠️ `token` is a credential: it goes into the mail and nowhere else. */
   sendEmailChangeLink(newEmail: string, token: string): Promise<boolean>
+  /** To the admin: the domains close to their expiry date. */
+  sendDomainReminder(to: string, domains: readonly DueDomain[]): Promise<boolean>
 }
 
 export interface MailerOptions {
@@ -71,6 +74,7 @@ export function createMailer(options: MailerOptions): Mailer {
 
   return {
     sendEmailChangeNotice: (oldEmail, newEmail) => deliver(oldEmail, emailChangeNotice(options.platformName, newEmail)),
-    sendEmailChangeLink: (newEmail, token) => deliver(newEmail, emailChangeLink(options.platformName, options.appOrigin, token))
+    sendEmailChangeLink: (newEmail, token) => deliver(newEmail, emailChangeLink(options.platformName, options.appOrigin, token)),
+    sendDomainReminder: (to, domains) => deliver(to, domainReminder(options.platformName, domains))
   }
 }

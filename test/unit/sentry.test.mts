@@ -5,6 +5,7 @@ import type { AddressInfo } from 'node:net'
 import { fileURLToPath } from 'node:url'
 import { promisify } from 'node:util'
 
+import { withholdText } from '@axiumine/qpanel-common/observability/sentry'
 import * as Sentry from '@sentry/node'
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
 
@@ -12,15 +13,7 @@ import type { OpenDatastores } from '../../src/datastores.mts'
 import { AppError } from '../../src/errors/appError.mts'
 import { createFormatError } from '../../src/errors/format.mts'
 import { logError } from '../../src/errors/report.mts'
-import {
-  exitAfterFlush,
-  FLUSH_TIMEOUT_MS,
-  type SentryApi,
-  startSentry,
-  watchUncaught,
-  WITHHELD,
-  withholdText
-} from '../../src/errors/sentry.mts'
+import { exitAfterFlush, FLUSH_TIMEOUT_MS, type SentryApi, startSentry, watchUncaught } from '../../src/errors/sentry.mts'
 import { main } from '../../src/main.mts'
 import { GraphQLError } from '../support/graphql.mts'
 
@@ -68,7 +61,6 @@ const SAID_NOTHING = {
 
 describe('withholdText', () => {
   it('replaces every exception message and drops every other text, the request and the user, keeping the class and the frames', () => {
-    expect(WITHHELD).toBe('[Filtered]')
     expect(withholdText(talkativeEvent())).toStrictEqual(SAID_NOTHING)
   })
 
@@ -99,17 +91,36 @@ describe('startSentry', () => {
 
     startSentry({ DSN, NODE_ENV: 'staging' }, sentry as unknown as SentryApi)
 
-    expect(sentry.httpIntegration).toHaveBeenCalledExactlyOnceWith({ maxIncomingRequestBodySize: 'none' })
+    expect(sentry.httpIntegration).toHaveBeenCalledExactlyOnceWith({
+      maxIncomingRequestBodySize: 'none',
+      trackIncomingRequestsAsSessions: false
+    })
     expect(sentry.onUnhandledRejectionIntegration).toHaveBeenCalledExactlyOnceWith({ mode: 'none' })
     expect(sentry.init).toHaveBeenCalledExactlyOnceWith(
       expect.objectContaining({
         dsn: DSN,
         environment: 'staging',
-        integrations: [{ name: 'Http' }, { name: 'OnUnhandledRejection' }],
+        integrations: expect.any(Function),
         enableLogs: false,
         enableMetrics: false
       })
     )
+  })
+
+  it('keeps the default integrations of the SDK but the one that counts sessions, then adds its two', () => {
+    const sentry = fakeSentry()
+
+    startSentry({ DSN, NODE_ENV: 'staging' }, sentry as unknown as SentryApi)
+
+    const [[options]] = sentry.init.mock.calls as unknown as [
+      [{ integrations: (defaults: { name: string }[]) => { name: string }[] }]
+    ]
+
+    expect(options.integrations([{ name: 'ProcessSession' }, { name: 'Default' }])).toStrictEqual([
+      { name: 'Default' },
+      { name: 'Http' },
+      { name: 'OnUnhandledRejection' }
+    ])
   })
 
   it('withholds the text of an event and then scrubs it, before it is sent', () => {
@@ -341,8 +352,8 @@ describe('with the real SDK', () => {
 
     expect(events).toHaveLength(1)
     expect(events[0]?.exception?.values?.map(({ type, value }) => [type, value])).toEqual([
-      ['Error', WITHHELD],
-      ['TypeError', WITHHELD]
+      ['Error', '[Filtered]'],
+      ['TypeError', '[Filtered]']
     ])
     expect(JSON.stringify(envelopes)).not.toContain('Tr0ub4dor')
   })

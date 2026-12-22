@@ -149,7 +149,7 @@ describe('Domain.subdomains over a fake PostgreSQL', () => {
     ]
   )
 
-  it('reads the whole tree in three statements, one per level, and gives each subdomain its own services', async () => {
+  it('reads the whole tree in one statement per level and one for the credentials, and gives each subdomain its services', async () => {
     const app = await start({ db: { rows: tree } })
     const response = await app.post({
       query: `{ domain(id: "${DOMAIN_ID}") { id subdomains { ${FIELDS} services { id idSubdomain name port } } } }`
@@ -157,7 +157,7 @@ describe('Domain.subdomains over a fake PostgreSQL', () => {
     const subdomains = (response.json() as { data: { domain: { subdomains: Record<string, unknown>[] } } }).data.domain
       .subdomains
 
-    expect(steps(app)).toEqual(['select domain', 'select subdomain', 'select service'])
+    expect(steps(app)).toEqual(['select domain', 'select subdomain', 'select service', 'select service_credential'])
     expect(subdomains.map((subdomain) => [subdomain['label'], subdomain['environment'], subdomain['notes']])).toEqual([
       ['api', 'STAGING', 'a note'],
       ['www', null, null],
@@ -244,7 +244,13 @@ describe('Domain.subdomains over a fake PostgreSQL', () => {
         }
       }
     })
-    expect(steps(app)).toEqual(['select domain', 'select subdomain', 'select service', 'select server'])
+    expect(steps(app)).toEqual([
+      'select domain',
+      'select subdomain',
+      'select service',
+      'select server',
+      'select service_credential'
+    ])
     expect(app.fakeDb.queries[3]?.parameters).toEqual([WEB, DB1, WEB])
   })
 
@@ -379,7 +385,7 @@ describe('Mutation.createSubdomain over a fake PostgreSQL', () => {
     })
 
     expect(response.json()).toEqual({ data: { createSubdomain: { id: ID, services: [{ id: SECOND, name: 'nginx' }] } } })
-    expect(steps(app)).toEqual(['select domain', 'insert subdomain', 'select service'])
+    expect(steps(app)).toEqual(['select domain', 'insert subdomain', 'select service', 'select service_credential'])
     expect(app.fakeDb.queries[2]?.parameters).toEqual([ID])
   })
 })

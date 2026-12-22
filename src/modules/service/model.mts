@@ -2,6 +2,7 @@ import type { ServiceTable } from '@axiumine/qpanel-common/db/schema'
 import type { Selectable } from 'kysely'
 
 import type { ServerView } from '../server/model.mts'
+import type { ServiceCredentialView } from '../serviceCredential/model.mts'
 
 /** The service as GraphQL answers it, with the server it names. The three billing fields are all `null` or all set. */
 export interface ServiceView {
@@ -18,6 +19,8 @@ export interface ServiceView {
   readonly notes: string | null
   readonly createdAt: string
   readonly updatedAt: string
+  /** There when the service was read as part of a tree; absent otherwise, when `Service.credentials` reads its own. */
+  readonly credentials?: readonly ServiceCredentialView[]
 }
 
 /** `servers` holds the server the row names, by id (`serversById`). */

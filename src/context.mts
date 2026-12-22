@@ -1,12 +1,12 @@
 import type { Database } from '@axiumine/qpanel-common/db/schema'
 import type { MasterKeyRing } from '@axiumine/qpanel-common/encryption/masterKeyRing'
+import type { ClientInfo } from '@axiumine/qpanel-common/http/client'
 import type { Keyspace } from '@axiumine/qpanel-common/session/keyspace'
 import type { OneShotStore } from '@axiumine/qpanel-common/session/oneShotTokens'
 import type { SessionStore } from '@axiumine/qpanel-common/session/sessionData'
 import type { Kysely } from 'kysely'
 
 import type { ErrorReporter } from './errors/report.mts'
-import type { ClientInfo } from './http/client.mts'
 import type { Mailer } from './mail/mailer.mts'
 import type { PasswordHasher } from './modules/account/passwords.mts'
 
