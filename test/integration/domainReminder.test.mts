@@ -110,4 +110,22 @@ describe('sendDomainReminders against PostgreSQL', () => {
     expect(await recorded(soon)).toStrictEqual([])
     await expect(sendDomainReminders(db, createFakeMailer(), NOW)).resolves.toStrictEqual({ outcome: 'sent', domains: 1 })
   })
+
+  it('records the others when a domain is deleted while the mail is being sent', async () => {
+    const gone = await domain('gone', '1100-03-05')
+    const kept = await domain('kept', '1100-03-06')
+    const mailer = createFakeMailer()
+    const deletingMailer = {
+      ...mailer,
+      sendDomainReminder: async (...mail: Parameters<typeof mailer.sendDomainReminder>) => {
+        await db.deleteFrom('domain').where('id', '=', gone).execute()
+
+        return mailer.sendDomainReminder(...mail)
+      }
+    }
+
+    await expect(sendDomainReminders(db, deletingMailer, NOW)).resolves.toStrictEqual({ outcome: 'sent', domains: 2 })
+    expect(await recorded(kept)).toStrictEqual(['1100-03-06 30', '1100-03-06 7'])
+    await expect(sendDomainReminders(db, mailer, NOW)).resolves.toStrictEqual({ outcome: 'nothing' })
+  })
 })

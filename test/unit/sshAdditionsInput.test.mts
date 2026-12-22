@@ -10,47 +10,81 @@ import {
   SSH_IDENTITIES_PER_USER_MAX
 } from '../../src/modules/ssh/input.mts'
 
-/** A base64 that opens, as a key does, with the length and the name of `type`. */
-function blob(type: string, rest = 3): string {
+/** One field of a key: four bytes of length, then the bytes. */
+function field(bytes: Buffer | string): Buffer {
   const length = Buffer.alloc(4)
 
-  length.writeUInt32BE(type.length)
+  length.writeUInt32BE(Buffer.byteLength(bytes))
 
-  return Buffer.concat([length, Buffer.from(type), Buffer.alloc(rest, 7)]).toString('base64')
+  return Buffer.concat([length, Buffer.from(bytes)])
 }
+
+const base64 = (...parts: Buffer[]) => Buffer.concat(parts).toString('base64')
+
+/** A key as `ssh` writes one: the name of its type, then one field of `rest` bytes. */
+const blob = (type: string, rest = 3) => base64(field(type), field(Buffer.alloc(rest, 7)))
 
 const uuid = (index: number) => `0190aaaa-bbbb-7ccc-8ddd-${String(index).padStart(12, 'a')}`
 
 describe('readHostKey', () => {
-  it.each(['ssh-ed25519', 'ssh-rsa', 'ecdsa-sha2-nistp256', 'sk-ssh-ed25519@openssh.com'])('keeps a %s line', (type) => {
-    expect(readHostKey(`${type} ${blob(type)}`)).toBe(`${type} ${blob(type)}`)
+  const line = (type: string, parts: Buffer[]) => `${type} ${base64(field(type), ...parts.map(field))}`
+  const part = Buffer.alloc(32, 7)
+
+  // The fields of each type after its name: as many as the type has, one fewer is a paste cut off, one more is not that key.
+  it.each([
+    ['ssh-ed25519', 1],
+    ['ssh-rsa', 2],
+    ['ssh-dss', 4],
+    ['ecdsa-sha2-nistp256', 2],
+    ['ecdsa-sha2-nistp384', 2],
+    ['ecdsa-sha2-nistp521', 2],
+    ['sk-ssh-ed25519@openssh.com', 2],
+    ['sk-ecdsa-sha2-nistp256@openssh.com', 3]
+  ])('keeps a %s key of %i fields, and no other number of them', (type, count) => {
+    const parts = (length: number) => Array.from({ length }, () => part)
+
+    expect(readHostKey(line(type, parts(count)))).toBe(line(type, parts(count)))
+    expect(() => readHostKey(line(type, parts(count - 1)))).toThrow('Invalid input')
+    expect(() => readHostKey(line(type, parts(count + 1)))).toThrow('Invalid input')
+  })
+
+  it('keeps a key of a type it does not know with any number of fields after the name, an empty one among them', () => {
+    const type = 'made-up@example.test'
+
+    expect(readHostKey(line(type, [Buffer.alloc(0)]))).toBe(line(type, [Buffer.alloc(0)]))
+    expect(readHostKey(line(type, [part, part, part]))).toBe(line(type, [part, part, part]))
+    expect(() => readHostKey(line(type, []))).toThrow('Invalid input')
   })
 
   it('drops the comment and the space around the line', () => {
-    expect(readHostKey(`\n ssh-rsa ${blob('ssh-rsa')} root@web1 2026 \n`)).toBe(`ssh-rsa ${blob('ssh-rsa')}`)
+    expect(readHostKey(`\n ssh-ed25519 ${blob('ssh-ed25519')} root@web1 2026 \n`)).toBe(`ssh-ed25519 ${blob('ssh-ed25519')}`)
   })
 
   it.each([
     ['nothing', ''],
     ['a type alone', 'ssh-rsa'],
-    ['a host before the key, as ssh-keyscan prints it', `web1 ssh-rsa ${blob('ssh-rsa')}`],
-    ['two lines', `ssh-rsa ${blob('ssh-rsa')}\nssh-rsa ${blob('ssh-rsa')}`],
+    ['a host before the key, as ssh-keyscan prints it', `web1 ssh-ed25519 ${blob('ssh-ed25519')}`],
+    ['two lines', `ssh-ed25519 ${blob('ssh-ed25519')}\nssh-ed25519 ${blob('ssh-ed25519')}`],
     ['another type than the key holds', `ssh-ed25519 ${blob('ssh-rsa')}`],
-    ['base64 without its padding', `ssh-rsa ${blob('ssh-rsa').replace(/=+$/u, '')}`],
+    ['base64 without its padding', `ssh-ed25519 ${blob('ssh-ed25519', 3).replace(/=+$/u, '')}`],
     ['a key too short to name a type', 'ssh-rsa AAAA'],
-    ['a private key', '-----BEGIN MADE UP-----']
-  ])('refuses %s', (_label, line) => {
-    expect(() => readHostKey(line)).toThrow('Invalid input')
+    ['a private key', '-----BEGIN MADE UP-----'],
+    ['the name of the type and no key', 'ssh-ed25519 AAAAC3NzaC1lZDI1NTE5'],
+    ['a key cut off inside a field', `ssh-ed25519 ${base64(field('ssh-ed25519'), field(part).subarray(0, 20))}`],
+    ['bytes after the last field', `ssh-ed25519 ${base64(field('ssh-ed25519'), field(part), Buffer.alloc(3))}`],
+    ['a certificate', `ssh-ed25519-cert-v01@openssh.com ${blob('ssh-ed25519-cert-v01@openssh.com')}`]
+  ])('refuses %s', (_label, given) => {
+    expect(() => readHostKey(given)).toThrow('Invalid input')
   })
 
   it('takes a key of at most 2048 characters, the comment not counted', () => {
-    const line = (rest: number) => `ssh-rsa ${blob('ssh-rsa', rest)}`
-    // 'ssh-rsa ' is 8 characters and the base64 grows in fours, so 8 + 2040 is the longest that fits.
-    const longest = line((2040 / 4) * 3 - 4 - 'ssh-rsa'.length)
+    const type = 'ssh-ed25519'
+    // 'ssh-ed25519 ' is 12 characters and the base64 grows in fours, so 12 + 2036 is the longest that fits.
+    const longest = `${type} ${blob(type, (2036 / 4) * 3 - 8 - type.length)}`
 
     expect(longest).toHaveLength(SSH_HOST_KEY_MAX)
     expect(readHostKey(`${longest} ${'c'.repeat(200)}`)).toBe(longest)
-    expect(() => readHostKey(line((2040 / 4) * 3 - 3 - 'ssh-rsa'.length))).toThrow('Invalid input')
+    expect(() => readHostKey(`${type} ${blob(type, (2036 / 4) * 3 - 7 - type.length)}`)).toThrow('Invalid input')
   })
 })
 

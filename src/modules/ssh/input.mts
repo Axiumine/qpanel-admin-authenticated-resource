@@ -371,18 +371,67 @@ export function readSshAddresses(input: readonly SshAddressInput[]): SshAddressV
   }))
 }
 
+/** A certificate's type: `known_hosts` takes no certificate as a plain host key. */
+const CERTIFICATE_TYPE = /-cert-v01@openssh\.com$/u
+
 /**
- * One host key line as it is stored: the type and the base64, the comment dropped. The base64 is the key itself, which opens
- * with the length and the name of its type: a line that names one type and holds another is refused, as `ssh` would refuse it.
+ * The fields of a key, each four bytes of length and that many bytes (RFC 4251 §5), to the last byte. `undefined` when one does
+ * not end inside the key, as in a line that a paste cut off.
+ */
+function keyFields(bytes: Buffer): Buffer[] | undefined {
+  const fields: Buffer[] = []
+  let rest = bytes
+
+  while (rest.length > 0) {
+    const end = rest.length < 4 ? Infinity : 4 + rest.readUInt32BE(0)
+
+    if (end > rest.length) return undefined
+
+    fields.push(rest.subarray(4, end))
+    rest = rest.subarray(end)
+  }
+
+  return fields
+}
+
+/** How many fields a key of each of these types has, its name included. A key of another type has at least two. */
+const KEY_FIELD_COUNTS = new Map([
+  ['ssh-ed25519', 2],
+  ['ssh-rsa', 3],
+  ['ssh-dss', 5],
+  ['ecdsa-sha2-nistp256', 3],
+  ['ecdsa-sha2-nistp384', 3],
+  ['ecdsa-sha2-nistp521', 3],
+  ['sk-ssh-ed25519@openssh.com', 3],
+  ['sk-ecdsa-sha2-nistp256@openssh.com', 4]
+])
+
+function hasFieldsOf(type: string, count: number): boolean {
+  const known = KEY_FIELD_COUNTS.get(type)
+
+  return known === undefined ? count > 1 : count === known
+}
+
+/**
+ * One host key line as it is stored: the type and the base64, the comment dropped. The base64 is the key itself: whole fields,
+ * the first the name of its type, as many as that type has. A line that names one type and holds another is refused, as `ssh`
+ * would refuse it.
  */
 export function readHostKey(raw: string): string {
   const line = orInvalid(readLine(raw, SSH_PUBLIC_KEY_MAX, KEY_LINE))
   const [type, blob] = line.split(' ') as [string, string]
   const bytes = Buffer.from(blob, 'base64')
-  const named = bytes.length < 4 ? '' : bytes.toString('latin1', 4, 4 + bytes.readUInt32BE(0))
+  const fields = keyFields(bytes)
   const key = `${type} ${blob}`
 
-  if (named !== type || bytes.toString('base64') !== blob || key.length > SSH_HOST_KEY_MAX) {
+  if (
+    fields === undefined ||
+    String(fields[0]) !== type ||
+    !hasFieldsOf(type, fields.length) ||
+    CERTIFICATE_TYPE.test(type) ||
+    bytes.toString('base64') !== blob ||
+    key.length > SSH_HOST_KEY_MAX
+  ) {
     throw new AppError('BAD_USER_INPUT')
   }
 

@@ -1,5 +1,5 @@
 import type { Database } from '@axiumine/qpanel-common/db/schema'
-import type { Kysely } from 'kysely'
+import { type Kysely, sql } from 'kysely'
 
 import { daysUntil, utcDate, utcDateAfter } from '../input/date.mts'
 import type { Mailer } from '../mail/mailer.mts'
@@ -61,6 +61,26 @@ async function expiringDomains(db: Kysely<Database>, now: number): Promise<Expir
     .execute()
 }
 
+/**
+ * Records what was mailed, for the domains that are still there: one deleted while the mail went out would otherwise fail the
+ * whole insert on its foreign key, and every other domain would be mailed again the next day. `for key share` holds those
+ * that are there until the rows are written. A record another run of the same day has written stays.
+ */
+async function recordReminders(db: Kysely<Database>, due: readonly DueDomain[]): Promise<void> {
+  const rows = due.flatMap((domain) =>
+    domain.thresholds.map((daysBefore) => sql`(${domain.id}::uuid, ${domain.expiresOn}::date, ${daysBefore}::smallint)`)
+  )
+
+  await sql`
+    insert into qpanel.domain_reminder (id_domain, expires_on, days_before)
+    select d.id, r.expires_on, r.days_before
+    from (values ${sql.join(rows)}) as r (id_domain, expires_on, days_before)
+    join qpanel.domain as d on d.id = r.id_domain
+    for key share of d
+    on conflict do nothing
+  `.execute(db)
+}
+
 /** There is something to send and nobody to send it to: the `admin` row is not there. */
 export class NoAdminError extends Error {
   constructor() {
@@ -104,16 +124,7 @@ export async function sendDomainReminders(db: Kysely<Database>, mailer: Mailer, 
 
   if (!(await mailer.sendDomainReminder(admin.email, due))) return { outcome: 'refused', domains: due.length }
 
-  await db
-    .insertInto('domainReminder')
-    .values(
-      due.flatMap((domain) =>
-        domain.thresholds.map((daysBefore) => ({ idDomain: domain.id, expiresOn: domain.expiresOn, daysBefore }))
-      )
-    )
-    // Another run of the same day has written it: it is recorded, which is all that is asked.
-    .onConflict((conflict) => conflict.doNothing())
-    .execute()
+  await recordReminders(db, due)
 
   return { outcome: 'sent', domains: due.length }
 }

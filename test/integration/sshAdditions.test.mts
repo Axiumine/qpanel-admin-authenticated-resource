@@ -17,12 +17,16 @@ const PRIVATE_KEY = '-----BEGIN MADE UP-----\nnot a key at all\n-----END MADE UP
 const PASSPHRASE = 'an-obviously-made-up-passphrase'
 
 /** A host key line that is what it says: the base64 opens with the length and the name of its type. */
-function hostKey(type: string, rest: string): string {
-  const length = Buffer.alloc(4)
+function hostKey(type: string, ...parts: string[]): string {
+  const fields = [type, ...parts].map((text) => {
+    const length = Buffer.alloc(4)
 
-  length.writeUInt32BE(type.length)
+    length.writeUInt32BE(text.length)
 
-  return `${type} ${Buffer.concat([length, Buffer.from(type), Buffer.from(rest)]).toString('base64')}`
+    return Buffer.concat([length, Buffer.from(text)])
+  })
+
+  return `${type} ${Buffer.concat(fields).toString('base64')}`
 }
 
 let service: LiveService
@@ -192,7 +196,7 @@ describe('the host keys of a server', () => {
   it('are added once each, without their comment, and deleted by id', async () => {
     const idServer = await server('web1', { bare: true })
     const first = hostKey('ssh-ed25519', 'the first made up key')
-    const second = hostKey('ssh-rsa', 'the second made up key')
+    const second = hostKey('ssh-rsa', 'e', 'the second made up key')
     const added = await ok<{ id: string; publicKey: string; keyType: string }>(ADD_HOST_KEY, {
       idServer,
       publicKey: `${first} root@web1`
