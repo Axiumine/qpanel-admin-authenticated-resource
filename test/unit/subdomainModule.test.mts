@@ -388,6 +388,18 @@ describe('Mutation.createSubdomain over a fake PostgreSQL', () => {
     expect(steps(app)).toEqual(['select domain', 'insert subdomain', 'select service', 'select service_credential'])
     expect(app.fakeDb.queries[2]?.parameters).toEqual([ID])
   })
+
+  it('answers no service for a subdomain that has none, and asks for no server or credential', async () => {
+    const app = await start({
+      db: { rows: answering([DOMAIN_NAME, [{ name: 'example.com' }]], [INSERT, [subdomainRow(ID, 'api')]]) }
+    })
+    const response = await app.post({
+      query: `mutation { createSubdomain(input: { idDomain: "${DOMAIN_ID}", label: "api" }) { services { id } } }`
+    })
+
+    expect(response.json()).toEqual({ data: { createSubdomain: { services: [] } } })
+    expect(steps(app)).toEqual(['select domain', 'insert subdomain', 'select service'])
+  })
 })
 
 describe('Mutation.updateSubdomain over a fake PostgreSQL', () => {

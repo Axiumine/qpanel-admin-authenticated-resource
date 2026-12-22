@@ -60,6 +60,16 @@ describe('main', () => {
     ])
   })
 
+  it('lists every key version it loaded, apart from each other, and names the current one', async () => {
+    keyDir = createKeyDir()
+    const lines: string[] = []
+    const { open } = openFake()
+
+    running = await main(validEnv({ PORT: '0', QPANEL_MASTER_KEY_PATH: keyDir.rotated(), ...mailEnv() }), open, logTo(lines))
+
+    expect(lines).toContain('info: Master key versions loaded: 1, 2 (current 2)')
+  })
+
   it('says, before it listens, that mail is not set up: the variable names, no value', () => {
     expect(MAIL_NOT_SET_UP).toBe(
       'Mail is not set up (SOCKETLABS_SERVER_ID, SOCKETLABS_SERVER_APIKEY and EMAIL_FROM must all be set): requestEmailChange answers MAIL_UNAVAILABLE.'

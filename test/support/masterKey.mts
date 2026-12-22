@@ -10,6 +10,8 @@ export interface KeyDir {
   readonly dir: string
   /** A valid ring file, mode 0600. */
   valid(): string
+  /** A valid ring of two versions, the second current. Mode 0600. */
+  rotated(): string
   /** A file that is not a ring, holding `marker`, which a message must never repeat. Mode 0600. */
   invalid(marker: string): string
   /** A valid ring file readable by group and others. */
@@ -36,6 +38,14 @@ export function createKeyDir(): KeyDir {
   return {
     dir,
     valid: () => write('valid.json', ring, 0o600),
+    rotated() {
+      const keys = new Map([
+        [1, randomBytes(32)],
+        [2, randomBytes(32)]
+      ])
+
+      return write('rotated.json', serializeMasterKeyRing({ current: 2, keys }), 0o600)
+    },
     invalid: (marker) => write('invalid.json', `{ "current": 1, "keys": ${marker} `, 0o600),
     looseMode: () => write('loose.json', ring, 0o644),
     link() {

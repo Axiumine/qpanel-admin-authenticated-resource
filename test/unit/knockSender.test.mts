@@ -130,6 +130,16 @@ describe('resolveKnockHost', () => {
   it('answers nothing for a lookup that does not end in time', async () => {
     await expect(resolveKnockHost('made-up', 10, () => new Promise(() => undefined))).resolves.toBeUndefined()
   })
+
+  it('leaves no timer holding the process once the address is known', async () => {
+    // A timer that was told not to hold the process is not among the active resources.
+    const timers = (): number => process.getActiveResourcesInfo().filter((name) => name === 'Timeout').length
+    const before = timers()
+
+    await resolveKnockHost('made-up', 60_000, () => Promise.resolve(LOCAL))
+
+    expect(timers()).toBe(before)
+  })
 })
 
 describe('sendKnock against a listener on 127.0.0.1', () => {
