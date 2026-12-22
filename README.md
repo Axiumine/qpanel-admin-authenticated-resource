@@ -640,12 +640,14 @@ with the `.mts` extension, `tsconfig.json` has `erasableSyntaxOnly`, and there i
 | `yarn test:unit` / `yarn test:integration` | one vitest project each |
 | `yarn test:cov` | both projects, 100% on statements, branches, functions and lines, then `scripts/coverage-audit.mjs` |
 | `yarn semgrep:ci` | SAST with the vendored rules in `semgrep/`, plus this service's own (`semgrep/custom.yml`) |
-| `yarn test:mutation` | Stryker, mutation score 100, then the infrastructure check ("Mutation gate"). **Never by hand**: `pre-push` and CI run it |
+| `yarn test:mutation` | Stryker, mutation score 100, then the infrastructure check ("Mutation gate"). **Never by hand**: CI runs it on a `v*` tag |
 
-The gates are the same in `.githooks/` and in `.github/workflows/gates.yml`. Never lower a threshold or remove a gate.
+The hooks run only light gates (owner, 2026-12-22): `pre-commit` the secret guard and lint; `pre-push` semgrep, trivy, lint and types.
+`.github/workflows/gates.yml` runs those four and `yarn test:cov` on every pull request and on main, and `yarn test:mutation` on a
+`v*` tag only. Run `yarn test:cov` yourself before a push. Never lower a threshold or remove a gate.
 
-A documentation-only change (a root `*.md` or a `docs/**/*.md`, added or edited) skips the slow gates: `pre-push` and CI run semgrep,
-trivy and lint only (workspace ADR-032, `.githooks/docs-only.sh`). Anything else runs every gate.
+A documentation-only change (a root `*.md` or a `docs/**/*.md`, added or edited) runs semgrep, trivy and lint only, in `pre-push`
+and in CI (workspace ADR-032, `.githooks/docs-only.sh`).
 
 ### Tests
 
@@ -712,8 +714,8 @@ Not in a transaction: the audit row is the only write, so there is nothing to ro
 
 ## CI
 
-`.github/workflows/gates.yml` runs on the owner's self-hosted runners only and runs every gate in full (documentation-only changes excepted, above): semgrep, trivy,
-lint, types, `yarn test:cov` (unit and integration) and `yarn test:mutation`. Qodana runs once per release in CI (parent ADR-057); there is no local Qodana gate.
+`.github/workflows/gates.yml` runs on the owner's self-hosted runners only (documentation-only changes excepted, above): semgrep, trivy,
+lint, types and `yarn test:cov` (unit and integration) on every pull request and on main, and `yarn test:mutation` on a `v*` tag only. Qodana runs once per release in CI (parent ADR-057); there is no local Qodana gate.
 
 - **Redis**: a throwaway three-master Redis 8.10.3 cluster in one Docker container (ports published on 127.0.0.1, derived from the run id), with the `qpanel_dev` ACL user
   created as qpanel-db-setup's `redis/bootstrap-acl.sh` does, and checked with `ACL DRYRUN` (prefix allowed, another key refused, `SCAN` refused).

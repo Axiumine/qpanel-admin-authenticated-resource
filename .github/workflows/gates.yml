@@ -1,5 +1,4 @@
-# The gates of this package, run on GitHub — the second caller of the gates the
-# .githooks/ hooks run locally: the same commands, on a second machine.
+# The gates of this package, run on GitHub: the same commands as the .githooks/ hooks, and the tests, which no hook runs.
 #
 # ⚠️ Every job but `approval` runs on the owner's self-hosted runners and never on a GitHub-hosted image:
 # `runs-on: [self-hosted, Linux, X64]`. `approval` only echoes: it runs on the org runner `app1`, and on
@@ -14,23 +13,13 @@
 #
 # ⚠️ Every `uses:` is pinned to a commit SHA, not a tag: a tag is mutable.
 #
-# Six of the pre-push gates run here, in the hook's own order. The ones that do not:
+# The four gates of pre-push run here, and after them what no hook runs (owner, 2026-12-22): the tests with 100% coverage on
+# every pull request and on main, and mutation testing (100) on a `v*` tag only. Qodana is the job of its own below, on a tag.
 #
-#   Qodana    — needs a JetBrains Cloud token this repository does not hold. It stays
-#               a local-only gate; the hook is still the only place it runs.
-#   contract  — `yarn test:contract`, declared by qpanel-common alone. It stays hook-only:
-#               this workflow does not run it.
-#
-#
-# Seven of the pre-push gates run here, in the hook's own order. The one that does not:
-#
-#   Qodana    — needs a JetBrains Cloud token this repository does not hold. It stays
-#               a local-only gate; the hook is still the only place it runs.
-#
-# ⚠️ Unlike the packages that have no datastore, this job runs `yarn test:cov` and `yarn test:mutation` IN FULL: the
+# ⚠️ Unlike the packages that have no datastore, this job runs `yarn test:cov`, and on a tag `yarn test:mutation`, IN FULL: the
 # `integration` vitest project boots the real service against PostgreSQL and a Redis cluster, so the job starts both,
 # throwaway, before the gates, and removes the cluster after them (the PostgreSQL container is a `services:` entry, which
-# the runner removes by itself). Nothing is weaker here than on the workstation.
+# the runner removes by itself).
 #
 #   Redis       a three-master Redis 8.10.3 cluster, and the `qpanel_dev` ACL user the tests connect as. The image digest and
 #               the steps are qpanel-common's gates.yml, which has them from qpanel-db-setup's: keep the three in step by hand.
@@ -91,10 +80,10 @@ jobs:
     if: ${{ !cancelled() && (needs.approval.result == 'success' || needs.approval.result == 'skipped') }}
     runs-on: [self-hosted, Linux, X64]
     # ⚠️ 120: an exceeded `timeout-minutes` reports as `cancelled`, never as `failure`, which
-    # reads like somebody pressed a button rather than like a budget running out. Mutation is the
-    # slow gate, and a runner can be several times slower at Stryker than the workstation the
-    # local pre-push figures come from. This stays a cap and not a removal: a hung job still
-    # dies, it does not run for six hours.
+    # reads like somebody pressed a button rather than like a budget running out. Mutation, on a
+    # release tag, is the slow gate, and a runner can be several times slower at Stryker than a
+    # workstation. This stays a cap and not a removal: a hung job still dies, it does not run for
+    # six hours.
     timeout-minutes: 120
     env:
       # Throwaway values for datastores that live and die with this job. They are not secrets and are
@@ -421,7 +410,8 @@ jobs:
           if-no-files-found: error
 
       - name: Gate 6 - mutation score 100 (yarn test:mutation)
-        if: steps.docs.outputs.docs_only != 'true'
+        # Mutation on a release tag only (owner, 2026-12-22).
+        if: startsWith(github.ref, 'refs/tags/v') && steps.docs.outputs.docs_only != 'true'
         run: yarn test:mutation
 
       # The cluster is thrown away whatever happened above, cancelled and failed runs included.
