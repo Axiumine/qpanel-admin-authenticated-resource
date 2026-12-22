@@ -747,7 +747,7 @@ Not in a transaction: the audit row is the only write, so there is nothing to ro
 ## CI
 
 `.github/workflows/gates.yml` runs on the owner's self-hosted runners only (documentation-only changes excepted, above): semgrep, trivy,
-lint, types and `yarn test:cov` (unit and integration) on every pull request and on main, and `yarn test:mutation` on a `v*` tag only. Qodana runs once per release in CI (parent ADR-057); there is no local Qodana gate.
+lint, types and `yarn test:cov` (unit and integration) on every pull request and on main, and `yarn test:mutation` on a `v*` tag only. A failed mutation run keeps `reports/mutation/mutation.json` as the artifact `mutation-report` for 7 days. Qodana runs once per release in CI (parent ADR-057); there is no local Qodana gate.
 
 - **Redis**: a throwaway three-master Redis 8.10.3 cluster in one Docker container (ports published on 127.0.0.1, derived from the run id), with the `qpanel_dev` ACL user
   created as qpanel-db-setup's `redis/bootstrap-acl.sh` does, and checked with `ACL DRYRUN` (prefix allowed, another key refused, `SCAN` refused).
