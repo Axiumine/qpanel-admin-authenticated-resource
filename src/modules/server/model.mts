@@ -13,6 +13,12 @@ export interface ServerView {
   readonly privateIpv4: string[]
   readonly privateIpv6: string[]
   readonly floatingIps: string[]
+  readonly cpuCount: number | null
+  readonly ramGb: number | null
+  readonly monthlyPriceCents: number | null
+  readonly renewalMonths: number | null
+  /** For `Server.isoImage`; no field of the SDL. */
+  readonly idIsoImage: string | null
   readonly createdAt: string
   readonly updatedAt: string
 }
@@ -31,6 +37,11 @@ export function toServer(row: ServerRow): ServerView {
     privateIpv4: row.privateIpv4,
     privateIpv6: row.privateIpv6,
     floatingIps: row.floatingIps,
+    cpuCount: row.cpuCount,
+    ramGb: row.ramGb,
+    monthlyPriceCents: row.monthlyPriceCents,
+    renewalMonths: row.renewalMonths,
+    idIsoImage: row.idIsoImage,
     createdAt: row.createdAt.toISOString(),
     updatedAt: row.updatedAt.toISOString()
   }

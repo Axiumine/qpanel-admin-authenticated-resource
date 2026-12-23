@@ -13,6 +13,7 @@ import { datacenterModule } from '../../src/modules/datacenter/index.mts'
 import { dbAccountModule } from '../../src/modules/dbAccount/index.mts'
 import { dbInstanceModule } from '../../src/modules/dbInstance/index.mts'
 import { domainModule } from '../../src/modules/domain/index.mts'
+import { isoImageModule } from '../../src/modules/isoImage/index.mts'
 import { registrarModule } from '../../src/modules/registrar/index.mts'
 import { secretModule } from '../../src/modules/secret/index.mts'
 import { serverModule } from '../../src/modules/server/index.mts'
@@ -76,6 +77,9 @@ describe('buildSchema', () => {
       'createServer',
       'updateServer',
       'deleteServer',
+      'createIsoImage',
+      'updateIsoImage',
+      'deleteIsoImage',
       'setSshEndpoint',
       'deleteSshEndpoint',
       'knockServer',
@@ -131,6 +135,7 @@ describe('buildSchema', () => {
       serviceModule,
       datacenterModule,
       serverModule,
+      isoImageModule,
       sshModule,
       dbInstanceModule,
       dbAccountModule,
@@ -150,6 +155,7 @@ describe('buildSchema', () => {
     expect(serviceCredentialModule.name).toBe('serviceCredential')
     expect(datacenterModule.name).toBe('datacenter')
     expect(serverModule.name).toBe('server')
+    expect(isoImageModule.name).toBe('isoImage')
     expect(sshModule.name).toBe('ssh')
     expect(dbInstanceModule.name).toBe('dbInstance')
     expect(dbAccountModule.name).toBe('dbAccount')
@@ -170,6 +176,8 @@ describe('buildSchema', () => {
       'datacenter',
       'servers',
       'server',
+      'isoImages',
+      'isoImage',
       'sshJumpUsers',
       'sshIdentities',
       'sshIdentity',
@@ -548,7 +556,7 @@ describe('the server schema', () => {
       ).map(([field, definition]) => [field, definition.type.toString()])
     )
 
-  it('answers the datacenter, the name, the notes and the address lists, and moves no server in an update', () => {
+  it('answers the datacenter, the name, the notes, the address lists and the hardware, and moves no server in an update', () => {
     expect(typesOf('Server')).toEqual({
       id: 'ID!',
       idDatacenter: 'ID!',
@@ -560,6 +568,12 @@ describe('the server schema', () => {
       privateIpv4: '[String!]!',
       privateIpv6: '[String!]!',
       floatingIps: '[String!]!',
+      cpuCount: 'Int',
+      ramGb: 'Int',
+      disks: '[ServerDisk!]!',
+      monthlyPriceCents: 'Int',
+      renewalMonths: 'Int',
+      isoImage: 'IsoImage',
       createdAt: 'String!',
       updatedAt: 'String!',
       sshEndpoint: 'SshEndpoint',
@@ -575,7 +589,13 @@ describe('the server schema', () => {
       publicIpv6: '[String!]',
       privateIpv4: '[String!]',
       privateIpv6: '[String!]',
-      floatingIps: '[String!]'
+      floatingIps: '[String!]',
+      cpuCount: 'Int',
+      ramGb: 'Int',
+      disks: '[ServerDiskInput!]',
+      monthlyPriceCents: 'Int',
+      renewalMonths: 'Int',
+      idIsoImage: 'ID'
     })
     expect(typesOf('ServerUpdateInput')).toEqual({
       name: 'String',
@@ -584,7 +604,13 @@ describe('the server schema', () => {
       publicIpv6: '[String!]',
       privateIpv4: '[String!]',
       privateIpv6: '[String!]',
-      floatingIps: '[String!]'
+      floatingIps: '[String!]',
+      cpuCount: 'Int',
+      ramGb: 'Int',
+      disks: '[ServerDiskInput!]',
+      monthlyPriceCents: 'Int',
+      renewalMonths: 'Int',
+      idIsoImage: 'ID'
     })
     expect(typesOf('ServerPage')).toEqual({ items: '[Server!]!', total: 'Int!' })
   })

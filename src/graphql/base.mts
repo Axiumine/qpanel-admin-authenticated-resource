@@ -84,6 +84,15 @@ export const BASE_TYPE_DEFS = /* GraphQL */ `
   }
 
   """
+  What a disk of a server is.
+  """
+  enum DiskTechnology {
+    HDD
+    SATA
+    NVME
+  }
+
+  """
   What a credential of a service is for.
   """
   enum ServiceCredentialKind {

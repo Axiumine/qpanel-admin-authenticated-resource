@@ -328,20 +328,20 @@ __metadata:
   languageName: node
   linkType: hard
 
-"@axiumine/qpanel-common@npm:^0.20.0":
-  version: 0.20.0
-  resolution: "@axiumine/qpanel-common@npm:0.20.0"
+"@axiumine/qpanel-common@npm:^0.22.0":
+  version: 0.22.0
+  resolution: "@axiumine/qpanel-common@npm:0.22.0"
   dependencies:
     "@types/pg": "npm:^8.23.1"
     kysely: "npm:^0.29.9"
     pg: "npm:^8.23.1"
-  checksum: 10c0/af4ad807f102b60da4c5dea165aa2cbfc0ab782a3a0fdaa282b13334165f3c72abf6726287025b073d29c9d7e9b3a1446912fc263e73a79e09e6e358bee87a8e
+  checksum: 10c0/9104122a002cfe2093676777a3aaa6156b864af12e3cac69ed154134f2d303f10931b30997e3aa5925471f03308457ce21285eff194533bb36373a0591206dd2
   languageName: node
   linkType: hard
 
-"@axiumine/qpanel-db-setup@npm:^0.14.0":
-  version: 0.14.0
-  resolution: "@axiumine/qpanel-db-setup@npm:0.14.0"
+"@axiumine/qpanel-db-setup@npm:^0.15.0":
+  version: 0.15.0
+  resolution: "@axiumine/qpanel-db-setup@npm:0.15.0"
   dependencies:
     "@axiumine/qpanel-common": "npm:^0.18.1"
     "@node-rs/bcrypt": "npm:^2.0.0"
@@ -350,7 +350,7 @@ __metadata:
     redis: "npm:^6"
   bin:
     qpanel-db-setup: dist/src/bin.mjs
-  checksum: 10c0/c7c0be38ee744b2683f9a62f48f874ee4e67e58d8a0cb08580cd97a56e776d2d98439805e7f191f9344954e613ed6617e7a8a55276acb1599b9226bbf377f1ca
+  checksum: 10c0/69504d2e6cfef0e830e2e413c5ba39288aee301f91c29efd71b6268b8d059f95e65debc913ec712f40ecf5afabc76b83c18ee8a280ce95d8b85b1e3e9f33a73d
   languageName: node
   linkType: hard
 
@@ -5116,8 +5116,8 @@ __metadata:
     "@as-integrations/koa": "npm:^3.0.0"
     "@axiumine/eslint-config-be": "npm:^2.0.2"
     "@axiumine/koa-utils": "npm:^12.0.0"
-    "@axiumine/qpanel-common": "npm:^0.20.0"
-    "@axiumine/qpanel-db-setup": "npm:^0.14.0"
+    "@axiumine/qpanel-common": "npm:^0.22.0"
+    "@axiumine/qpanel-db-setup": "npm:^0.15.0"
     "@eslint/eslintrc": "npm:^3.3.6"
     "@eslint/js": "npm:^10.0.1"
     "@graphql-tools/schema": "npm:^11.0.11"

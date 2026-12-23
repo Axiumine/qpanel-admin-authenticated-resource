@@ -31,6 +31,32 @@ export const typeDefs = /* GraphQL */ `
     floatingIps: [String!]!
 
     """
+    At least 1, or null when not known, like ramGb.
+    """
+    cpuCount: Int
+    ramGb: Int
+
+    """
+    In the order they were given. Empty for none.
+    """
+    disks: [ServerDisk!]!
+
+    """
+    What a month of the server costs, in euro cents.
+    """
+    monthlyPriceCents: Int
+
+    """
+    How many months a renewal covers: 1, 2, 4, 6, 12, 24, 36 or 48.
+    """
+    renewalMonths: Int
+
+    """
+    The ISO image the server was installed from.
+    """
+    isoImage: IsoImage
+
+    """
     ISO 8601, UTC.
     """
     createdAt: String!
@@ -39,6 +65,16 @@ export const typeDefs = /* GraphQL */ `
     ISO 8601, UTC.
     """
     updatedAt: String!
+  }
+
+  type ServerDisk {
+    sizeGb: Int!
+    technology: DiskTechnology!
+  }
+
+  input ServerDiskInput {
+    sizeGb: Int!
+    technology: DiskTechnology!
   }
 
   """
@@ -69,6 +105,8 @@ export const typeDefs = /* GraphQL */ `
   characters, blank or null for none. The datacenter must exist, else NOT_FOUND. publicIpv4, publicIpv6, privateIpv4 and
   privateIpv6 each take up to 32 addresses of their family, none twice in one list, with no netmask or zone id (else
   BAD_USER_INPUT); floatingIps takes the same, of either family; left out or null for none.
+  cpuCount and ramGb are at least 1, monthlyPriceCents at least 0, renewalMonths 1, 2, 4, 6, 12, 24, 36 or 48; disks takes up
+  to 64, each of at least 1 GB; idIsoImage names an ISO image (else BAD_USER_INPUT). Each is left out or null for none.
   """
   input ServerInput {
     idDatacenter: ID!
@@ -79,11 +117,18 @@ export const typeDefs = /* GraphQL */ `
     privateIpv4: [String!]
     privateIpv6: [String!]
     floatingIps: [String!]
+    cpuCount: Int
+    ramGb: Int
+    disks: [ServerDiskInput!]
+    monthlyPriceCents: Int
+    renewalMonths: Int
+    idIsoImage: ID
   }
 
   """
-  A patch: a field left out is unchanged; notes takes null (or a blank text), which clears it. An address list that is given
-  replaces the whole list, by the rules of ServerInput; null or [] empties it. A server does not move to another datacenter.
+  A patch: a field left out is unchanged; notes takes null (or a blank text), which clears it, and so does null for a field of
+  the hardware, the price or the ISO image. An address list or disks, when given, replaces the whole list; null or [] empties
+  it. A server does not move to another datacenter.
   """
   input ServerUpdateInput {
     name: String
@@ -93,6 +138,12 @@ export const typeDefs = /* GraphQL */ `
     privateIpv4: [String!]
     privateIpv6: [String!]
     floatingIps: [String!]
+    cpuCount: Int
+    ramGb: Int
+    disks: [ServerDiskInput!]
+    monthlyPriceCents: Int
+    renewalMonths: Int
+    idIsoImage: ID
   }
 
   extend type Query {

@@ -14,6 +14,7 @@ import {
   type SortArg,
   type SortExpressions
 } from '../../lists/lists.mts'
+import { disksOfServer, insertDisks, isoImageOfServer, readDisks, replaceDisks, requireIsoImage } from './hardware.mts'
 import { readServerCreate, readServerUpdate, type ServerCreateInput, type ServerUpdateInput } from './input.mts'
 import { type ServerView, toServer } from './model.mts'
 import { serverRows, serversWithDatacenter } from './query.mts'
@@ -87,14 +88,25 @@ export async function createServer(
 ): Promise<ServerView> {
   const idDatacenter = readId(args.input.idDatacenter)
   const values = readServerCreate(args.input)
+  const disks = readDisks(args.input.disks ?? null)
   const datacenter = orNotFound(
     await db.selectFrom('datacenter').select('name').where('id', '=', idDatacenter).executeTakeFirst()
   )
-  const row = await db
-    .insertInto('server')
-    .values({ ...values, idDatacenter })
-    .returningAll()
-    .executeTakeFirstOrThrow()
+  await requireIsoImage(db, values.idIsoImage)
+
+  const insert = async (executor: Kysely<Database>) => {
+    const created = await executor
+      .insertInto('server')
+      .values({ ...values, idDatacenter })
+      .returningAll()
+      .executeTakeFirstOrThrow()
+
+    await insertDisks(executor, created.id, disks)
+
+    return created
+  }
+  // A server and its disks are written together; alone, the server is one statement and needs no transaction.
+  const row = disks.length === 0 ? await insert(db) : await db.transaction().execute(insert)
 
   return toServer({ ...row, datacenterName: datacenter.name })
 }
@@ -108,14 +120,26 @@ export async function updateServer(
   const id = readId(args.id)
   const values = readServerUpdate(args.input)
 
-  orNotFound(
-    await db
-      .updateTable('server')
-      .set({ ...values, updatedAt: sql`now()` })
-      .where('id', '=', id)
-      .returning('id')
-      .executeTakeFirst()
-  )
+  const disks = args.input.disks === undefined ? undefined : readDisks(args.input.disks)
+
+  await requireIsoImage(db, values.idIsoImage)
+
+  const write = async (executor: Kysely<Database>) => {
+    orNotFound(
+      await executor
+        .updateTable('server')
+        .set({ ...values, updatedAt: sql`now()` })
+        .where('id', '=', id)
+        .returning('id')
+        .executeTakeFirst()
+    )
+
+    // After the update, which locks the server's row: two writes of its disks take turns.
+    if (disks !== undefined) await replaceDisks(executor, id, disks)
+  }
+
+  if (disks === undefined) await write(db)
+  else await db.transaction().execute(write)
 
   return await loadServer(db, id)
 }
@@ -135,5 +159,6 @@ export async function deleteServer(_parent: unknown, args: { id: string }, { db 
 
 export const resolvers = {
   Query: { servers: listServers, server: getServer },
-  Mutation: { createServer, updateServer, deleteServer }
+  Mutation: { createServer, updateServer, deleteServer },
+  Server: { disks: disksOfServer, isoImage: isoImageOfServer }
 }
