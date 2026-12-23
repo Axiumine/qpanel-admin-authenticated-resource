@@ -133,7 +133,7 @@ async function server(name: string): Promise<string> {
 
   const datacenter = await db
     .insertInto('datacenter')
-    .values({ name: `${PREFIX}center-${datacenters}` })
+    .values({ name: `${PREFIX}center-${datacenters}`, region: 'rack 1' })
     .returning('id')
     .executeTakeFirstOrThrow()
   const row = await db

@@ -177,7 +177,7 @@ async function datacenter(slug: string): Promise<string> {
   return (
     await db
       .insertInto('datacenter')
-      .values({ name: `${F}${slug}` })
+      .values({ name: `${F}${slug}`, region: 'rack 1' })
       .returning('id')
       .executeTakeFirstOrThrow()
   ).id

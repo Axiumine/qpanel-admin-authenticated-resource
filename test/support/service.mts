@@ -50,7 +50,14 @@ export interface LiveService {
  * these, and starts it only after `loadTestEnv()` ran (this function calls it first).
  */
 export async function startLiveService(
-  options: { seedNamespace?: boolean; sendMail?: SendMail; now?: () => number; open?: OpenDatastores } = {}
+  options: {
+    seedNamespace?: boolean
+    sendMail?: SendMail
+    now?: () => number
+    open?: OpenDatastores
+    /** Stands in for OpenStreetMap: no test reaches it. */
+    fetch?: typeof globalThis.fetch
+  } = {}
 ): Promise<LiveService> {
   loadTestEnv()
 
@@ -81,7 +88,8 @@ export async function startLiveService(
     const server = await startServer(config, options.open ?? openDatastores, (error) => reported.push(error), {
       passwords: createPasswordHasher(4),
       ...(options.sendMail === undefined ? {} : { sendMail: options.sendMail }),
-      ...(options.now === undefined ? {} : { now: options.now })
+      ...(options.now === undefined ? {} : { now: options.now }),
+      ...(options.fetch === undefined ? {} : { fetch: options.fetch })
     })
 
     return {

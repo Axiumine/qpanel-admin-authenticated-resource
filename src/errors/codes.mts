@@ -47,6 +47,8 @@ export const ERROR_DEFINITIONS = {
   MAIL_UNAVAILABLE: { status: 503, message: 'Email is not available' },
   /** A mail of an email change was refused by SocketLabs. The pending change is cancelled; the cause is reported as a SocketLabs result name. */
   MAIL_FAILED: { status: 502, message: 'The email could not be sent' },
+  /** OpenStreetMap's place search did not answer, or answered something that is no list of places. The cause is reported by name. */
+  GEOCODER_UNAVAILABLE: { status: 502, message: 'The place search is not available' },
   /** Anything else: a bug, a datastore failure, a thrown string. Masked: the cause is reported to the log, never to the client. */
   INTERNAL_SERVER_ERROR: { status: 500, message: 'Internal server error' }
 } as const satisfies Record<string, { readonly status: number; readonly message: string }>

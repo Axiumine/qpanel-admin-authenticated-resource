@@ -32,7 +32,7 @@ beforeAll(async () => {
 
   const datacenter = await db
     .insertInto('datacenter')
-    .values({ name: `${PREFIX}knock` })
+    .values({ name: `${PREFIX}knock`, region: 'rack 1' })
     .returning('id')
     .executeTakeFirstOrThrow()
   const server = await db

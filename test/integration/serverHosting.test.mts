@@ -107,7 +107,7 @@ let counter = 0
 async function datacenter(name: string): Promise<string> {
   const row = await db
     .insertInto('datacenter')
-    .values({ name: `${PREFIX}${name}` })
+    .values({ name: `${PREFIX}${name}`, region: 'rack 1' })
     .returning('id')
     .executeTakeFirstOrThrow()
 

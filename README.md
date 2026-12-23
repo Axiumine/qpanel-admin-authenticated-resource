@@ -109,7 +109,7 @@ Authentication runs before the body is read. A Redis failure is a 500 `INTERNAL_
 | `createSubdomain`, `updateSubdomain`, `deleteSubdomain`, `Domain.subdomains` | `subdomain` | [Subdomains and services](#subdomains-and-services) |
 | `createService`, `updateService`, `deleteService`, `Subdomain.services` | `service` | [Subdomains and services](#subdomains-and-services) |
 | `createServiceCredential`, `updateServiceCredential`, `deleteServiceCredential`, `Service.credentials` | `serviceCredential` | [Service credentials](#service-credentials) |
-| `datacenters`, `datacenter`, `createDatacenter`, `updateDatacenter`, `deleteDatacenter` | `datacenter` | [Datacenters, database instances and accounts](#datacenters-database-instances-and-accounts) |
+| `datacenters`, `datacenter`, `datacenterMap`, `geoRegionSearch`, `createDatacenter`, `updateDatacenter`, `deleteDatacenter`, `saveDatacenterMapView` | `datacenter` | [Datacenters, database instances and accounts](#datacenters-database-instances-and-accounts) |
 | `servers`, `server`, `createServer`, `updateServer`, `deleteServer`, `Server.disks`, `Server.isoImage` | `server` | [Datacenters, database instances and accounts](#datacenters-database-instances-and-accounts) |
 | `isoImages`, `isoImage`, `createIsoImage`, `updateIsoImage`, `deleteIsoImage` | `isoImage` | [Datacenters, database instances and accounts](#datacenters-database-instances-and-accounts) |
 | `dbInstances`, `dbInstance`, `createDbInstance`, `updateDbInstance`, `deleteDbInstance`, `DbInstance.accounts`, `DbInstance.appDatabases` | `dbInstance` | [Datacenters, database instances and accounts](#datacenters-database-instances-and-accounts) |
@@ -329,10 +329,18 @@ The ways into a service: a control panel, SFTP, FTP, an API key. SDL: `src/modul
 
 The rules of [Registrars and clients](#registrars-and-clients) hold here too (session, **no audit row** for the CRUD, lists, patches, trimmed text, the error codes). The SDL: `src/modules/datacenter/typeDefs.mts`, `src/modules/dbInstance/typeDefs.mts`, `src/modules/dbAccount/typeDefs.mts`; the shared enums `DbEngine` and `DbTopology` and the scalar `JSONObject` are in `src/graphql/base.mts`.
 
-**Datacenters.** `datacenters(search, sort, limit, offset)`, `datacenter(id)`, `createDatacenter(input: { name, provider, region, notes })`, `updateDatacenter(id, input)`, `deleteDatacenter(id)`. `name` is 1 to 100
+**Datacenters.** `datacenters(search, sort, limit, offset)`, `datacenter(id)`, `createDatacenter(input: { name, provider, region, geoRegion, notes })`, `updateDatacenter(id, input)`, `deleteDatacenter(id)`. `name` is 1 to 100
 characters and unique (`CONFLICT`); `provider` and `region` are up to 100 characters, `notes` up to 10000; a blank text or `null` clears an optional field, and `name` cannot be cleared. `search` matches the
-name, the provider and the region; the sort fields ([Sorting](#sorting)) are `NAME`, `PROVIDER`, `REGION`, `CREATED_AT`, `UPDATED_AT` (default `NAME ASC`). A datacenter that still has a server, or a node of a database instance, cannot be deleted: `CONFLICT`
+name, the provider, the region and the GEO Region's name; the sort fields ([Sorting](#sorting)) are `NAME`, `PROVIDER`, `REGION`, `GEO_REGION`, `CREATED_AT`, `UPDATED_AT` (default `NAME ASC`). A datacenter that still has a server, or a node of a database instance, cannot be deleted: `CONFLICT`
 (`server.id_datacenter` and `db_instance_node.id_datacenter` are `ON DELETE RESTRICT`).
+
+**GEO Region and the map.** `geoRegion: { name, latitude, longitude }` is a datacenter's place in the world (name up to 300 characters, latitude -90 to 90, longitude -180 to
+180). A datacenter has a `region`, a `geoRegion` or both: a create with neither is `BAD_USER_INPUT`, and so is an update that would leave neither (the table's
+`datacenter_region_required`). `geoRegionSearch(query)` asks OpenStreetMap's geocoder (Nominatim) for up to five places matching 1 to 200 characters, in English. Its usage policy
+allows one request a second, so the search is limited to that for the whole panel (`RATE_LIMITED`) and the SPA searches on a button, never while typing. A failed search is
+`GEOCODER_UNAVAILABLE`; the report holds a code, never the text searched. The service needs outbound HTTPS to `nominatim.openstreetmap.org`.
+`datacenterMap` answers every datacenter with a GEO Region (with the names of its servers) and `view`, the centre and zoom the map was left at (`null` at first);
+`saveDatacenterMapView(view: { latitude, longitude, zoom })` keeps it, one row for the admin (`datacenter_map_view`), zoom 0 to 19.
 
 **Servers.** The machines of a datacenter that services run on. `servers(idDatacenter, search, sort, limit, offset)`, `server(id)`, `createServer(input: { idDatacenter, name, notes, publicIpv4, publicIpv6, privateIpv4, privateIpv6, floatingIps })`, `updateServer(id, input)` (the same without `idDatacenter`),
 `deleteServer(id)`; every server answers `datacenterName`, joined in. `name` is 1 to 100 characters, unique **within its datacenter**, ignoring case (`CONFLICT`); `notes` as everywhere, and `name` cannot be cleared. A server has five address lists, public and private by family
@@ -512,10 +520,11 @@ in the `errors` array of a **200** response, as GraphQL does: the client branche
 | `CONFLICT` | 409 | Conflict | a unique name taken (`23505`), a row still referenced (`23503`, `23001`) |
 | `PAYLOAD_TOO_LARGE` | 413 | Payload too large | a body over 256 KB |
 | `RATE_LIMITED` | 429 | Too many requests | a qpanel-common `RateLimitError` (`revealSecret`, ...) |
+| `GEOCODER_UNAVAILABLE` | 502 | The place search is not available | `geoRegionSearch`: OpenStreetMap did not answer, or answered no list of places |
 | `INTERNAL_SERVER_ERROR` | 500 | Internal server error | anything else. **Masked**: the cause goes to `src/errors/report.mts`, which logs a name and a code, never a message or a stack (and see "Error reporting") |
 
 **The codes are a contract with the SPA.** Never rename one. A new one goes in `src/errors/codes.mts` with its message and in this table.
-`INVALID_PASSWORD`, `PASSWORD_REQUIRED`, `WEAK_PASSWORD`, `MAIL_UNAVAILABLE` and `MAIL_FAILED` are answered inside a resolver, so they travel in the `errors` array of a **200**: the
+`INVALID_PASSWORD`, `PASSWORD_REQUIRED`, `WEAK_PASSWORD`, `MAIL_UNAVAILABLE`, `MAIL_FAILED` and `GEOCODER_UNAVAILABLE` are answered inside a resolver, so they travel in the `errors` array of a **200**: the
 status above is the one a client would get outside execution, and none is a session-ending status (the SPA ends a session on 401, 412, 499 and `FORBIDDEN`).
 
 ### Error reporting

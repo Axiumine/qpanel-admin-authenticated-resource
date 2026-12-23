@@ -21,6 +21,7 @@ function context(ttl: number | undefined): RequestContext {
     now: () => NOW,
     passwords: createPasswordHasher(4),
     mail: undefined,
+    geocode: () => Promise.resolve([]),
     client: { ip: null, userAgent: null },
     report: () => undefined
   }
@@ -68,6 +69,7 @@ describe('buildContext', () => {
     now: () => NOW,
     passwords: createPasswordHasher(4),
     mail: undefined,
+    geocode: () => Promise.resolve([]),
     report: () => undefined
   }
   const client = { ip: '192.0.2.7', userAgent: 'curl/8.0' }
@@ -85,12 +87,14 @@ describe('buildContext', () => {
       now: deps.now,
       passwords: deps.passwords,
       mail: deps.mail,
+      geocode: deps.geocode,
       client,
       report: deps.report
     })
     expect(Object.keys(built).sort()).toEqual([
       'client',
       'db',
+      'geocode',
       'keys',
       'mail',
       'masterKeyRing',
