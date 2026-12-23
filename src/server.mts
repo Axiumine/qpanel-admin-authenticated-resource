@@ -18,6 +18,7 @@ import { selectOne } from './health/health.mts'
 import { createMailSender } from './mail/createSender.mts'
 import { createMailer, type SendMail } from './mail/mailer.mts'
 import { createPasswordHasher, type PasswordHasher } from './modules/account/passwords.mts'
+import { createGeocoder } from './modules/datacenter/geocoder.mts'
 
 export interface RunningServer {
   /** The Koa application and Apollo server, for a test that needs to look inside. */
@@ -85,9 +86,15 @@ export async function startServer(
   config: Config,
   open: OpenDatastores,
   report: ErrorReporter = logError,
-  options: { healthTimeoutMs?: number; passwords?: PasswordHasher; sendMail?: SendMail; now?: () => number } = {}
+  options: {
+    healthTimeoutMs?: number
+    passwords?: PasswordHasher
+    sendMail?: SendMail
+    now?: () => number
+    fetch?: typeof globalThis.fetch
+  } = {}
 ): Promise<RunningServer> {
-  const { passwords = createPasswordHasher(), sendMail, now = Date.now, ...appOptions } = options
+  const { passwords = createPasswordHasher(), sendMail, now = Date.now, fetch = globalThis.fetch, ...appOptions } = options
   const masterKeyRing = loadMasterKeyRing(config.masterKeyPath)
   const stores = await open(config, report)
 
@@ -114,6 +121,7 @@ export async function startServer(
               platformName: config.mail.platformName,
               appOrigin: config.mail.appOrigin
             }),
+      geocode: createGeocoder({ fetch, report }),
       report
     }
     const app = await createApp(deps, {

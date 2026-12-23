@@ -26,6 +26,7 @@ describe('ERROR_DEFINITIONS', () => {
       CONFLICT: { status: 409, message: 'Conflict' },
       PAYLOAD_TOO_LARGE: { status: 413, message: 'Payload too large' },
       RATE_LIMITED: { status: 429, message: 'Too many requests' },
+      GEOCODER_UNAVAILABLE: { status: 502, message: 'The place search is not available' },
       INTERNAL_SERVER_ERROR: { status: 500, message: 'Internal server error' }
     })
   })

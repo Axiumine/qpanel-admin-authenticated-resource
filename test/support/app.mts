@@ -9,6 +9,7 @@ import type { GraphQLModule } from '../../src/graphql/module.mts'
 import { MODULES } from '../../src/graphql/modules.mts'
 import type { Mailer } from '../../src/mail/mailer.mts'
 import { createPasswordHasher } from '../../src/modules/account/passwords.mts'
+import type { Geocode } from '../../src/modules/datacenter/geocoder.mts'
 import { createFakeDb, type FakeDb, type FakeDbOptions } from './fakeDb.mts'
 import { createFakeRedis, type FakeRedis, type FakeRedisOptions } from './fakeRedis.mts'
 import { KEYS, liveSession, NOW, TOKEN } from './session.mts'
@@ -34,6 +35,8 @@ export interface TestAppOptions {
   readonly db?: FakeDbOptions
   /** The mails of an email change; none by default, as a server with no mail set up. */
   readonly mail?: Mailer
+  /** The place search; one that finds nothing by default. No test reaches OpenStreetMap. */
+  readonly geocode?: Geocode
   /** The master key ring of the service: empty by default (nothing encrypts or decrypts), a throwaway one for the secret tests. */
   readonly masterKeyRing?: MasterKeyRing
   readonly modules?: readonly GraphQLModule[]
@@ -54,6 +57,7 @@ export async function startTestApp(config: TestAppOptions = {}): Promise<TestApp
     // bcrypt at 4 rounds, the cheapest it allows: the hash a test verifies against is made with the same cost
     passwords: createPasswordHasher(4),
     mail: config.mail,
+    geocode: config.geocode ?? (() => Promise.resolve([])),
     report: (error) => reported.push(error)
   }
   const app = await createApp(deps, {

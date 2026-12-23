@@ -14,9 +14,10 @@ import {
   type SortExpressions
 } from '../../lists/lists.mts'
 import { type DatacenterCreateInput, type DatacenterUpdateInput, readDatacenterCreate, readDatacenterUpdate } from './input.mts'
+import { getDatacenterMap, saveDatacenterMapView, searchGeoRegions } from './map.mts'
 import { type DatacenterView, toDatacenter } from './model.mts'
 
-export type DatacenterSortField = 'NAME' | 'PROVIDER' | 'REGION' | 'CREATED_AT' | 'UPDATED_AT'
+export type DatacenterSortField = 'NAME' | 'PROVIDER' | 'REGION' | 'GEO_REGION' | 'CREATED_AT' | 'UPDATED_AT'
 
 export interface DatacentersArgs extends PagingArgs {
   readonly search?: string | null
@@ -28,6 +29,7 @@ const SORTS: SortExpressions<Database, 'datacenter', DatacenterSortField> = {
   NAME: (eb) => eb.fn('lower', ['name']),
   PROVIDER: (eb) => eb.fn('lower', ['provider']),
   REGION: (eb) => eb.fn('lower', ['region']),
+  GEO_REGION: (eb) => eb.fn('lower', ['geoRegion']),
   CREATED_AT: (eb) => eb.ref('createdAt'),
   UPDATED_AT: (eb) => eb.ref('updatedAt')
 }
@@ -41,7 +43,12 @@ function matching(db: Kysely<Database>, pattern: string | undefined) {
   return pattern === undefined
     ? datacenters
     : datacenters.where((eb) =>
-        eb.or([eb('name', 'ilike', pattern), eb('provider', 'ilike', pattern), eb('region', 'ilike', pattern)])
+        eb.or([
+          eb('name', 'ilike', pattern),
+          eb('provider', 'ilike', pattern),
+          eb('region', 'ilike', pattern),
+          eb('geoRegion', 'ilike', pattern)
+        ])
       )
 }
 
@@ -110,6 +117,11 @@ export async function deleteDatacenter(_parent: unknown, args: { id: string }, {
 }
 
 export const resolvers = {
-  Query: { datacenters: listDatacenters, datacenter: getDatacenter },
-  Mutation: { createDatacenter, updateDatacenter, deleteDatacenter }
+  Query: {
+    datacenters: listDatacenters,
+    datacenter: getDatacenter,
+    datacenterMap: getDatacenterMap,
+    geoRegionSearch: searchGeoRegions
+  },
+  Mutation: { createDatacenter, updateDatacenter, deleteDatacenter, saveDatacenterMapView }
 }

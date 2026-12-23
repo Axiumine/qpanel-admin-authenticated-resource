@@ -874,7 +874,7 @@ describe('appDatabaseUser, DbInstance.appDatabases and the connection data', () 
     const datacenter = (
       await db
         .insertInto('datacenter')
-        .values({ name: `${PREFIX}dc` })
+        .values({ name: `${PREFIX}dc`, region: 'rack 1' })
         .returning('id')
         .executeTakeFirstOrThrow()
     ).id

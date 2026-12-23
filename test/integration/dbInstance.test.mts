@@ -29,7 +29,7 @@ beforeAll(async () => {
 
   const inserted = await db
     .insertInto('datacenter')
-    .values([{ name: `${PREFIX}home` }, { name: `${PREFIX}cloud` }])
+    .values(['home', 'cloud'].map((name) => ({ name: `${PREFIX}${name}`, region: 'rack 1' })))
     .returning(['id', 'name'])
     .execute()
 
@@ -969,7 +969,7 @@ describe('the sort of database instances', () => {
   it('orders by the datacenter names, each once, in node order, ignoring case, an instance with no node last', async () => {
     const places = await db
       .insertInto('datacenter')
-      .values([{ name: `${PREFIX}alfa` }, { name: `${PREFIX}Mike` }, { name: `${PREFIX}zulu` }])
+      .values(['alfa', 'Mike', 'zulu'].map((name) => ({ name: `${PREFIX}${name}`, region: 'rack 1' })))
       .returning(['id', 'name'])
       .execute()
     const place = (name: string) => places.find((row) => row.name === `${PREFIX}${name}`)?.id as string

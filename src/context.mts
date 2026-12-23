@@ -8,6 +8,7 @@ import type { Kysely } from 'kysely'
 import type { ErrorReporter } from './errors/report.mts'
 import type { Mailer } from './mail/mailer.mts'
 import type { PasswordHasher } from './modules/account/passwords.mts'
+import type { Geocode } from './modules/datacenter/geocoder.mts'
 
 /**
  * The Redis commands this service uses, and no more. The real client is `@axiumine/koa-utils`' cluster client; a unit test
@@ -36,6 +37,8 @@ export interface AppDeps {
   readonly passwords: PasswordHasher
   /** The mails of an email change, or `undefined` when mail is not set up (`requestEmailChange` then answers `MAIL_UNAVAILABLE`). */
   readonly mail: Mailer | undefined
+  /** Finds places on OpenStreetMap, for a datacenter's GEO Region. */
+  readonly geocode: Geocode
   readonly report: ErrorReporter
 }
 
@@ -64,6 +67,7 @@ export interface RequestContext {
   readonly now: () => number
   readonly passwords: PasswordHasher
   readonly mail: Mailer | undefined
+  readonly geocode: Geocode
   /** Who is calling: the address (`ctx.ip`) and the `User-Agent`, as the audit trail keeps them. */
   readonly client: ClientInfo
   /** For a failure the answer does not carry. */

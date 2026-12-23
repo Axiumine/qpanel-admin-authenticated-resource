@@ -34,6 +34,7 @@ export function buildContext(deps: AppDeps, state: AppState, client: ClientInfo)
     now: deps.now,
     passwords: deps.passwords,
     mail: deps.mail,
+    geocode: deps.geocode,
     client,
     report: deps.report
   }

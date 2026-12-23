@@ -2,7 +2,7 @@ import type { Database } from '@axiumine/qpanel-common/db/schema'
 import type { Kysely } from 'kysely'
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest'
 
-import { openTestDatabase } from '../support/db.mts'
+import { openTestDatabase, useEmptyAdminTable } from '../support/db.mts'
 import { codesOf, gql, newRunPrefix } from '../support/gql.mts'
 import { type LiveService, startLiveService } from '../support/service.mts'
 
@@ -16,10 +16,24 @@ const PREFIX = newRunPrefix()
 let service: LiveService
 let db: Kysely<Database>
 let authorization: string
+/** The texts the service asked OpenStreetMap for: a stand-in answers, one place. */
+const searched: string[] = []
 
 beforeAll(async () => {
   db = openTestDatabase()
-  service = await startLiveService()
+  service = await startLiveService({
+    fetch: (input) => {
+      searched.push(new URL(String(input)).searchParams.get('q') as string)
+
+      return Promise.resolve(
+        new Response(
+          JSON.stringify([
+            { display_name: GEO_REGION.name, lat: String(GEO_REGION.latitude), lon: String(GEO_REGION.longitude) }
+          ])
+        )
+      )
+    }
+  })
   authorization = (await service.login()).authorization
 })
 
@@ -37,7 +51,9 @@ async function clean() {
   await db.deleteFrom('datacenter').where('name', 'like', `${PREFIX}%`).execute()
 }
 
-const FIELDS = 'id name provider region notes createdAt updatedAt'
+const FIELDS = 'id name provider region geoRegion { name latitude longitude } notes createdAt updatedAt'
+const GEO_REGION = { name: 'Falkenstein, Saxony, Germany', latitude: 50.4779, longitude: 12.3713 }
+const GEO_COLUMNS = { geoRegion: GEO_REGION.name, latitude: GEO_REGION.latitude, longitude: GEO_REGION.longitude }
 const CREATE = `mutation ($input: DatacenterInput!) { createDatacenter(input: $input) { ${FIELDS} } }`
 const UPDATE = `mutation ($id: ID!, $input: DatacenterUpdateInput!) { updateDatacenter(id: $id, input: $input) { ${FIELDS} } }`
 const DELETE = 'mutation ($id: ID!) { deleteDatacenter(id: $id) }'
@@ -47,10 +63,21 @@ const LIST = `query ($search: String, $sort: [DatacenterSort!], $limit: Int, $of
 }`
 
 /** Inserts datacenters straight into the table (a list test needs many, and the dates it chooses). Answers their ids by name. */
-async function seed(rows: { name: string; provider?: string; region?: string; createdAt?: Date; updatedAt?: Date }[]) {
+async function seed(
+  rows: { name: string; provider?: string; region?: string; geoRegion?: string; createdAt?: Date; updatedAt?: Date }[]
+) {
   const inserted = await db
     .insertInto('datacenter')
-    .values(rows.map((row) => ({ ...row, name: `${PREFIX}${row.name}` })))
+    .values(
+      rows.map((row) => ({
+        // A datacenter has a region or a GEO Region (`datacenter_region_required`): a row that names neither gets a GEO Region, so
+        // that it has no region to be sorted or searched by.
+        ...(row.region === undefined && row.geoRegion === undefined ? GEO_COLUMNS : {}),
+        ...row,
+        ...(row.geoRegion === undefined ? {} : { latitude: GEO_REGION.latitude, longitude: GEO_REGION.longitude }),
+        name: `${PREFIX}${row.name}`
+      }))
+    )
     .returning(['id', 'name'])
     .execute()
 
@@ -82,6 +109,7 @@ describe('createDatacenter, datacenter, updateDatacenter, deleteDatacenter', () 
       name: `${PREFIX}FSN1`,
       provider: 'Hetzner',
       region: 'fsn1',
+      geoRegion: null,
       notes: 'main rack',
       createdAt: row.createdAt.toISOString(),
       updatedAt: row.updatedAt.toISOString()
@@ -89,10 +117,46 @@ describe('createDatacenter, datacenter, updateDatacenter, deleteDatacenter', () 
     expect(await gql(service, authorization, GET, { id: row.id })).toEqual({ data: { datacenter } })
   })
 
-  it('creates a datacenter with a name and nothing else', async () => {
-    const answer = await gql(service, authorization, CREATE, { input: { name: `${PREFIX}Bare`, provider: '  ', notes: null } })
+  it('creates a datacenter with a name and a region and nothing else', async () => {
+    const answer = await gql(service, authorization, CREATE, {
+      input: { name: `${PREFIX}Bare`, provider: '  ', region: 'r', notes: null }
+    })
 
-    expect(answer.data?.['createDatacenter']).toMatchObject({ name: `${PREFIX}Bare`, provider: null, region: null, notes: null })
+    expect(answer.data?.['createDatacenter']).toMatchObject({
+      name: `${PREFIX}Bare`,
+      provider: null,
+      geoRegion: null,
+      notes: null
+    })
+  })
+
+  it('creates a datacenter with a GEO Region and no region, and stores the three columns', async () => {
+    const answer = await gql(service, authorization, CREATE, { input: { name: `${PREFIX}Map`, geoRegion: GEO_REGION } })
+    const datacenter = answer.data?.['createDatacenter'] as { id: string }
+    const row = await db.selectFrom('datacenter').selectAll().where('id', '=', datacenter.id).executeTakeFirstOrThrow()
+
+    expect(datacenter).toMatchObject({ region: null, geoRegion: GEO_REGION })
+    expect(row).toMatchObject(GEO_COLUMNS)
+  })
+
+  it('keeps a region or a GEO Region: neither on a create or after an update is BAD_USER_INPUT', async () => {
+    expect(codesOf(await gql(service, authorization, CREATE, { input: { name: `${PREFIX}None` } }))).toEqual(['BAD_USER_INPUT'])
+
+    const { id } = (await gql(service, authorization, CREATE, { input: { name: `${PREFIX}Keeps`, region: 'r' } })).data?.[
+      'createDatacenter'
+    ] as { id: string }
+
+    expect(codesOf(await gql(service, authorization, UPDATE, { id, input: { region: null } }))).toEqual(['BAD_USER_INPUT'])
+
+    const moved = await gql(service, authorization, UPDATE, { id, input: { region: null, geoRegion: GEO_REGION } })
+
+    expect(moved.data?.['updateDatacenter']).toMatchObject({ region: null, geoRegion: GEO_REGION })
+    expect(codesOf(await gql(service, authorization, UPDATE, { id, input: { geoRegion: null } }))).toEqual(['BAD_USER_INPUT'])
+
+    const back = await gql(service, authorization, UPDATE, { id, input: { region: 'r2', geoRegion: null } })
+
+    expect(back.data?.['updateDatacenter']).toMatchObject({ region: 'r2', geoRegion: null })
+    expect(service.reported).toEqual([])
   })
 
   it('updates only what the input names, and moves updatedAt', async () => {
@@ -111,7 +175,9 @@ describe('createDatacenter, datacenter, updateDatacenter, deleteDatacenter', () 
 
   it('clears the provider, the region and the notes with null or a blank text', async () => {
     const created = (
-      await gql(service, authorization, CREATE, { input: { name: `${PREFIX}Clear`, provider: 'p', region: 'r', notes: 'n' } })
+      await gql(service, authorization, CREATE, {
+        input: { name: `${PREFIX}Clear`, provider: 'p', region: 'r', geoRegion: GEO_REGION, notes: 'n' }
+      })
     ).data?.['createDatacenter'] as { id: string }
 
     const nulls = await gql(service, authorization, UPDATE, {
@@ -132,7 +198,7 @@ describe('createDatacenter, datacenter, updateDatacenter, deleteDatacenter', () 
   })
 
   it('accepts an update that names nothing', async () => {
-    const created = (await gql(service, authorization, CREATE, { input: { name: `${PREFIX}Empty` } })).data?.[
+    const created = (await gql(service, authorization, CREATE, { input: { name: `${PREFIX}Empty`, region: 'r' } })).data?.[
       'createDatacenter'
     ] as { id: string; name: string }
     const answer = await gql(service, authorization, UPDATE, { id: created.id, input: {} })
@@ -141,13 +207,15 @@ describe('createDatacenter, datacenter, updateDatacenter, deleteDatacenter', () 
   })
 
   it('refuses a name that is taken, on a create and on an update, with CONFLICT', async () => {
-    await gql(service, authorization, CREATE, { input: { name: `${PREFIX}Taken` } })
+    await gql(service, authorization, CREATE, { input: { name: `${PREFIX}Taken`, region: 'r' } })
 
-    const second = (await gql(service, authorization, CREATE, { input: { name: `${PREFIX}Second` } })).data?.[
+    const second = (await gql(service, authorization, CREATE, { input: { name: `${PREFIX}Second`, region: 'r' } })).data?.[
       'createDatacenter'
     ] as { id: string }
 
-    expect(codesOf(await gql(service, authorization, CREATE, { input: { name: `${PREFIX}Taken` } }))).toEqual(['CONFLICT'])
+    expect(codesOf(await gql(service, authorization, CREATE, { input: { name: `${PREFIX}Taken`, region: 'r' } }))).toEqual([
+      'CONFLICT'
+    ])
     expect(codesOf(await gql(service, authorization, UPDATE, { id: second.id, input: { name: `${PREFIX}Taken` } }))).toEqual([
       'CONFLICT'
     ])
@@ -201,7 +269,8 @@ describe('createDatacenter, datacenter, updateDatacenter, deleteDatacenter', () 
       { name: '   ' },
       { name: `${PREFIX}${'x'.repeat(100)}` },
       { name: `${PREFIX}Provider`, provider: 'x'.repeat(101) },
-      { name: `${PREFIX}Region`, region: 'x'.repeat(101) }
+      { name: `${PREFIX}Region`, region: 'x'.repeat(101) },
+      { name: `${PREFIX}Globe`, geoRegion: { ...GEO_REGION, latitude: 91 } }
     ]
 
     for (const input of attempts) {
@@ -255,19 +324,21 @@ describe('datacenters', () => {
     expect((await names({ sort: { field: 'UPDATED_AT', direction: 'DESC' } })).names).toEqual(['three', 'one', 'two'])
   })
 
-  it('searches the name, the provider and the region anywhere in them, ignoring case, and counts only the matches', async () => {
+  it('searches the name, the provider and both regions anywhere in them, ignoring case, and counts only the matches', async () => {
     await seed([
       { name: 'one', provider: `${PREFIX}Hetzner`, region: 'fsn1' },
       { name: 'two', provider: `${PREFIX}OVH`, region: `${PREFIX}gra` },
-      { name: 'three', provider: 'me', region: 'rack 3' }
+      { name: 'three', provider: 'me', region: 'rack 3' },
+      { name: 'four', geoRegion: `${PREFIX}Frankfurt` }
     ])
 
+    expect(await names({ search: `${PREFIX}FRANK` })).toEqual({ names: ['four'], total: 1 })
     expect(await names({ search: `${PREFIX}hetz` })).toEqual({ names: ['one'], total: 1 })
     expect(await names({ search: `${PREFIX}GRA` })).toEqual({ names: ['two'], total: 1 })
     expect(await names({ search: `  ${PREFIX}THR  ` })).toEqual({ names: ['three'], total: 1 })
     expect(await names({ search: `${PREFIX}o` })).toEqual({ names: ['one', 'two'], total: 2 })
     // a blank search is no search: every datacenter matches, this file's three and whatever other runs left
-    expect((await names({ search: '   ', limit: 100 })).total).toBeGreaterThanOrEqual(3)
+    expect((await names({ search: '   ', limit: 100 })).total).toBeGreaterThanOrEqual(4)
   })
 
   it('matches %, _ and \\ in a search as themselves, never as wildcards', async () => {
@@ -356,5 +427,84 @@ describe('the sort of datacenters', () => {
     const answer = await gql(service, authorization, LIST, { sort: [key('REGION'), key('REGION')] })
 
     expect(codesOf(answer)).toEqual(['BAD_USER_INPUT'])
+  })
+})
+
+describe('the sort of datacenters by GEO Region', () => {
+  it('orders by the name of the place ignoring case, none last', async () => {
+    await seed([
+      { name: 'z', geoRegion: 'berlin' },
+      { name: 'y', geoRegion: 'Aosta' },
+      { name: 'x', region: 'r' }
+    ])
+
+    expect((await names({ sort: { field: 'GEO_REGION', direction: 'ASC' } })).names).toEqual(['y', 'z', 'x'])
+  })
+})
+
+describe('geoRegionSearch', () => {
+  it('answers what OpenStreetMap knows, and sends no second search within the second', async () => {
+    const query = '{ geoRegionSearch(query: "Falkenstein") { name latitude longitude } }'
+
+    expect(await gql(service, authorization, query)).toEqual({ data: { geoRegionSearch: [GEO_REGION] } })
+    expect(codesOf(await gql(service, authorization, query))).toEqual(['RATE_LIMITED'])
+    expect(searched).toEqual(['Falkenstein'])
+  })
+})
+
+describe('the datacenter map', () => {
+  useEmptyAdminTable(() => db)
+
+  const MAP = `{ datacenterMap { view { latitude longitude zoom }
+    locations { id name provider geoRegion { name latitude longitude } servers } } }`
+  const SAVE = 'mutation ($view: DatacenterMapViewInput!) { saveDatacenterMapView(view: $view) }'
+
+  interface Shown {
+    view: unknown
+    locations: { id: string; name: string }[]
+  }
+
+  const map = async () => (await gql(service, authorization, MAP)).data?.['datacenterMap'] as Shown
+
+  it('shows the datacenters that have a GEO Region with their servers, and no other', async () => {
+    const ids = await seed([
+      { name: 'Mapped', provider: 'p' },
+      { name: 'Unmapped', region: 'r' }
+    ])
+    const mapped = ids.get('Mapped') as string
+
+    await db
+      .insertInto('server')
+      .values([
+        { idDatacenter: mapped, name: 'db1' },
+        { idDatacenter: mapped, name: 'App1' }
+      ])
+      .execute()
+
+    try {
+      const mine = (await map()).locations.filter((location) => location.name.startsWith(PREFIX))
+
+      expect(mine).toEqual([
+        { id: mapped, name: `${PREFIX}Mapped`, provider: 'p', geoRegion: GEO_REGION, servers: ['App1', 'db1'] }
+      ])
+    } finally {
+      await db.deleteFrom('server').where('idDatacenter', '=', mapped).execute()
+    }
+  })
+
+  it('has no view at first, then keeps the last one saved', async () => {
+    await db.insertInto('admin').values({ email: 'admin@example.test', passwordHash: 'x' }).execute()
+
+    expect((await map()).view).toBeNull()
+
+    for (const view of [
+      { latitude: 45.4642, longitude: 9.19, zoom: 6 },
+      { latitude: -33.8688, longitude: 151.2093, zoom: 11 }
+    ]) {
+      expect(await gql(service, authorization, SAVE, { view })).toEqual({ data: { saveDatacenterMapView: true } })
+      expect((await map()).view).toEqual(view)
+    }
+
+    expect(service.reported).toEqual([])
   })
 })

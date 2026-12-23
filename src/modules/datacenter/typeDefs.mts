@@ -13,9 +13,14 @@ export const typeDefs = /* GraphQL */ `
     provider: String
 
     """
-    Where it is (fsn1, Milan, rack 3).
+    Where it is (fsn1, Milan, rack 3). A datacenter has this, a geoRegion or both.
     """
     region: String
+
+    """
+    Its place in the world, the one the map shows. Null when none was chosen.
+    """
+    geoRegion: GeoRegion
     notes: String
 
     """
@@ -30,6 +35,62 @@ export const typeDefs = /* GraphQL */ `
   }
 
   """
+  A place in the world: the name OpenStreetMap gives it and its coordinates, in degrees.
+  """
+  type GeoRegion {
+    name: String!
+    latitude: Float!
+    longitude: Float!
+  }
+
+  """
+  name is 1 to 300 characters; latitude -90 to 90; longitude -180 to 180.
+  """
+  input GeoRegionInput {
+    name: String!
+    latitude: Float!
+    longitude: Float!
+  }
+
+  """
+  The centre and zoom level (0 to 19) the datacenter map was left at.
+  """
+  type DatacenterMapView {
+    latitude: Float!
+    longitude: Float!
+    zoom: Int!
+  }
+
+  input DatacenterMapViewInput {
+    latitude: Float!
+    longitude: Float!
+    zoom: Int!
+  }
+
+  """
+  A datacenter that has a GEO Region, as the map shows it, with the names of its servers.
+  """
+  type DatacenterLocation {
+    id: ID!
+    name: String!
+    provider: String
+    geoRegion: GeoRegion!
+    servers: [String!]!
+  }
+
+  type DatacenterMap {
+    """
+    Null until the map was first moved or zoomed.
+    """
+    view: DatacenterMapView
+
+    """
+    Every datacenter with a GEO Region, by name.
+    """
+    locations: [DatacenterLocation!]!
+  }
+
+  """
   One page of datacenters and how many match in all.
   """
   type DatacenterPage {
@@ -38,12 +99,13 @@ export const typeDefs = /* GraphQL */ `
   }
 
   """
-  What datacenters can be sorted by. Text is compared case-insensitively, and a datacenter with no provider or no region comes last.
+  What datacenters can be sorted by. Text is compared case-insensitively, and a datacenter with no value for the field comes last.
   """
   enum DatacenterSortField {
     NAME
     PROVIDER
     REGION
+    GEO_REGION
     CREATED_AT
     UPDATED_AT
   }
@@ -65,9 +127,14 @@ export const typeDefs = /* GraphQL */ `
     provider: String
 
     """
-    Up to 100 characters. Blank or null for none.
+    Up to 100 characters. Blank or null for none. region, geoRegion or both are required.
     """
     region: String
+
+    """
+    Null for none.
+    """
+    geoRegion: GeoRegionInput
 
     """
     Up to 10000 characters. Blank or null for none.
@@ -76,18 +143,20 @@ export const typeDefs = /* GraphQL */ `
   }
 
   """
-  What updateDatacenter changes. A field that is absent stays as it is; provider, region and notes accept null (or a blank text) to clear the value.
+  What updateDatacenter changes. A field that is absent stays as it is; provider, region, geoRegion and notes accept null (or, for a
+  text, a blank one) to clear the value, but a datacenter keeps a region or a geoRegion.
   """
   input DatacenterUpdateInput {
     name: String
     provider: String
     region: String
+    geoRegion: GeoRegionInput
     notes: String
   }
 
   extend type Query {
     """
-    A page of datacenters. search matches the name, the provider and the region anywhere in them, ignoring case (% and _ match
+    A page of datacenters. search matches the name, the provider, the region and the GEO Region's name anywhere in them, ignoring case (% and _ match
     themselves); sort defaults to NAME ASC (see SortDirection); limit is 1 to 100; ties are broken by id, so pages are stable.
     Errors: BAD_USER_INPUT.
     """
@@ -97,6 +166,17 @@ export const typeDefs = /* GraphQL */ `
     One datacenter. Errors: NOT_FOUND.
     """
     datacenter(id: ID!): Datacenter!
+
+    """
+    The datacenters on the world map, and the view it was left at.
+    """
+    datacenterMap: DatacenterMap!
+
+    """
+    Up to five places OpenStreetMap knows by this text (1 to 200 characters), best first. One search a second for everyone
+    together. Errors: BAD_USER_INPUT, RATE_LIMITED, GEOCODER_UNAVAILABLE.
+    """
+    geoRegionSearch(query: String!): [GeoRegion!]!
   }
 
   extend type Mutation {
@@ -114,5 +194,10 @@ export const typeDefs = /* GraphQL */ `
     Answers true. Errors: NOT_FOUND, CONFLICT (a database instance still has a node in this datacenter, or it still has a server).
     """
     deleteDatacenter(id: ID!): Boolean!
+
+    """
+    Keeps the centre and zoom level of the datacenter map. Answers true. Errors: BAD_USER_INPUT.
+    """
+    saveDatacenterMapView(view: DatacenterMapViewInput!): Boolean!
   }
 `

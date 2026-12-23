@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it } from 'vitest'
 
 import { startTestApp, type TestApp } from '../support/app.mts'
-import { TOKEN } from '../support/session.mts'
+import { KEYS, liveSession, TOKEN } from '../support/session.mts'
 
 /**
  * The datacenter operations over the real Koa and Apollo stack and a fake PostgreSQL: the SQL each one sends, the order of the
@@ -29,17 +29,22 @@ const ROW = {
   name: 'Hetzner FSN1',
   provider: 'Hetzner',
   region: 'fsn1',
+  geo_region: 'Falkenstein, Saxony, Germany',
+  latitude: 50.4779,
+  longitude: 12.3713,
   notes: 'main rack',
   created_at: CREATED,
   updated_at: UPDATED
 }
 
-const FIELDS = 'id name provider region notes createdAt updatedAt'
+const FIELDS = 'id name provider region geoRegion { name latitude longitude } notes createdAt updatedAt'
+const GEO_REGION = { name: 'Falkenstein, Saxony, Germany', latitude: 50.4779, longitude: 12.3713 }
 const EXPECTED = {
   id: ID,
   name: 'Hetzner FSN1',
   provider: 'Hetzner',
   region: 'fsn1',
+  geoRegion: GEO_REGION,
   notes: 'main rack',
   createdAt: '2026-11-28T10:00:00.123Z',
   updatedAt: '2026-11-28T11:30:00.456Z'
@@ -49,7 +54,10 @@ const EXPECTED = {
 const OPERATIONS: [string, string][] = [
   ['datacenters', '{ datacenters { total } }'],
   ['datacenter', `{ datacenter(id: "${ID}") { id } }`],
-  ['createDatacenter', 'mutation { createDatacenter(input: { name: "x" }) { id } }'],
+  ['createDatacenter', 'mutation { createDatacenter(input: { name: "x", region: "r" }) { id } }'],
+  ['datacenterMap', '{ datacenterMap { locations { id } } }'],
+  ['geoRegionSearch', '{ geoRegionSearch(query: "x") { name } }'],
+  ['saveDatacenterMapView', 'mutation { saveDatacenterMapView(view: { latitude: 1, longitude: 2, zoom: 3 }) }'],
   ['updateDatacenter', `mutation { updateDatacenter(id: "${ID}", input: {}) { id } }`],
   ['deleteDatacenter', `mutation { deleteDatacenter(id: "${ID}") }`]
 ]
@@ -75,7 +83,7 @@ describe('every operation of the datacenter module', () => {
 })
 
 describe('datacenter operations over a fake PostgreSQL', () => {
-  it('lists a page: the search is a parameter, escaped, over the name, the provider and the region, and the answer carries the total', async () => {
+  it('lists a page: the search is a parameter, escaped, over the name, the provider and both regions, and the answer carries the total', async () => {
     const app = await start({ db: { rows: (sql) => (sql.includes('count(') ? [{ total: '7' }] : [ROW]) } })
     const response = await app.post({
       query: `query ($search: String) { datacenters(search: $search, limit: 10, offset: 20) { total items { ${FIELDS} } } }`,
@@ -87,9 +95,9 @@ describe('datacenter operations over a fake PostgreSQL', () => {
     const pattern = '%100\\%\\_x\\\\%'
     const [items, count] = [...app.fakeDb.queries].sort((a) => (a.sql.includes('count(') ? 1 : -1))
 
-    expect(items?.parameters).toEqual([pattern, pattern, pattern, 10, 20])
-    expect(count?.parameters).toEqual([pattern, pattern, pattern])
-    expect(items?.sql).toContain('"name" ilike $1 or "provider" ilike $2 or "region" ilike $3')
+    expect(items?.parameters).toEqual([pattern, pattern, pattern, pattern, 10, 20])
+    expect(count?.parameters).toEqual([pattern, pattern, pattern, pattern])
+    expect(items?.sql).toContain('"name" ilike $1 or "provider" ilike $2 or "region" ilike $3 or "geo_region" ilike $4')
     expect(items?.sql).toContain('order by lower("name") asc nulls last, "id" asc')
     expect(items?.sql).toMatch(/^select \* from "qpanel"."datacenter" where /u)
   })
@@ -110,6 +118,7 @@ describe('datacenter operations over a fake PostgreSQL', () => {
 
   it.each([
     ['NAME', 'order by lower("name") desc nulls last, "id" desc'],
+    ['GEO_REGION', 'order by lower("geo_region") desc nulls last, "id" desc'],
     ['CREATED_AT', 'order by "created_at" desc nulls last, "id" desc'],
     ['UPDATED_AT', 'order by "updated_at" desc nulls last, "id" desc']
   ])('orders by the column %s names, never by a name from the caller', async (field, expected) => {
@@ -138,6 +147,7 @@ describe('datacenter operations over a fake PostgreSQL', () => {
         'a provider over 100 characters',
         `mutation { createDatacenter(input: { name: "x", provider: "${'x'.repeat(101)}" }) { id } }`
       ],
+      ['no region of either kind', 'mutation { createDatacenter(input: { name: "x" }) { id } }'],
       ['a null name on an update', `mutation { updateDatacenter(id: "${ID}", input: { name: null }) { id } }`]
     ]
 
@@ -195,13 +205,13 @@ describe('datacenter operations over a fake PostgreSQL', () => {
     const app = await start({ db: { rows: () => [ROW] } })
     const response = await app.post({
       query: `mutation ($input: DatacenterInput!) { createDatacenter(input: $input) { ${FIELDS} } }`,
-      variables: { input: { name: ' Hetzner FSN1 ', provider: ' Hetzner ', region: '  ', notes: null } }
+      variables: { input: { name: ' Hetzner FSN1 ', provider: ' Hetzner ', region: ' fsn1 ', notes: null } }
     })
 
     expect(response.json()).toEqual({ data: { createDatacenter: EXPECTED } })
     expect(app.fakeDb.queries[0]).toEqual({
       sql: 'insert into "qpanel"."datacenter" ("provider", "region", "notes", "name") values ($1, $2, $3, $4) returning *',
-      parameters: ['Hetzner', null, null, 'Hetzner FSN1']
+      parameters: ['Hetzner', 'fsn1', null, 'Hetzner FSN1']
     })
   })
 
@@ -226,7 +236,7 @@ describe('datacenter operations over a fake PostgreSQL', () => {
     const app = await start({
       db: { failsOn: /./u, failure: Object.assign(new Error('duplicate key value violates "datacenter_name_unique"'), { code }) }
     })
-    const response = await app.post({ query: 'mutation { createDatacenter(input: { name: "OVH" }) { id } }' })
+    const response = await app.post({ query: 'mutation { createDatacenter(input: { name: "OVH", region: "r" }) { id } }' })
 
     expect(response.json()).toEqual({
       data: null,
@@ -245,5 +255,128 @@ describe('datacenter operations over a fake PostgreSQL', () => {
     })
     expect(response.text).not.toContain('deadlock')
     expect(app.reported).toHaveLength(1)
+  })
+})
+
+describe('the datacenter map over a fake PostgreSQL and Redis', () => {
+  const MAP =
+    '{ datacenterMap { view { latitude longitude zoom } locations { id name provider geoRegion { name latitude longitude } servers } } }'
+  const OTHER = '0190aaaa-bbbb-7ccc-8ddd-eeeeffff0001'
+  const SEARCH = 'query ($query: String!) { geoRegionSearch(query: $query) { name latitude longitude } }'
+  const SAVE = 'mutation ($view: DatacenterMapViewInput!) { saveDatacenterMapView(view: $view) }'
+
+  it('answers the datacenters that have a GEO Region, each with its servers, and the view the map was left at', async () => {
+    const app = await start({
+      db: {
+        rows: (sql) => {
+          if (sql.includes('"datacenter_map_view"')) return [{ latitude: 45, longitude: 9, zoom: 6 }]
+          if (sql.includes('"qpanel"."server"'))
+            return [
+              { id_datacenter: ID, name: 'app1' },
+              { id_datacenter: 'elsewhere', name: 'other' },
+              { id_datacenter: ID, name: 'db1' }
+            ]
+
+          return [ROW, { ...ROW, id: OTHER, name: 'OVH', provider: null }]
+        }
+      }
+    })
+    const response = await app.post({ query: MAP })
+    const location = { id: ID, name: 'Hetzner FSN1', provider: 'Hetzner', geoRegion: GEO_REGION }
+
+    expect(response.json()).toEqual({
+      data: {
+        datacenterMap: {
+          view: { latitude: 45, longitude: 9, zoom: 6 },
+          locations: [
+            { ...location, servers: ['app1', 'db1'] },
+            { ...location, id: OTHER, name: 'OVH', provider: null, servers: [] }
+          ]
+        }
+      }
+    })
+    expect(app.fakeDb.queries).toEqual([
+      {
+        sql: 'select "latitude", "longitude", "zoom" from "qpanel"."datacenter_map_view" where "id_admin" = $1',
+        parameters: [1]
+      },
+      { sql: 'select * from "qpanel"."datacenter" where "geo_region" is not null order by lower("name"), "id"', parameters: [] },
+      { sql: 'select "id_datacenter", "name" from "qpanel"."server" order by "name", "id"', parameters: [] }
+    ])
+  })
+
+  it('has no view until one was saved', async () => {
+    const app = await start()
+
+    expect((await app.post({ query: MAP })).json()).toEqual({ data: { datacenterMap: { view: null, locations: [] } } })
+  })
+
+  it('keeps the view in the one row of the admin, replacing it', async () => {
+    const app = await start()
+    const view = { latitude: 45.5, longitude: 9.25, zoom: 7 }
+
+    expect((await app.post({ query: SAVE, variables: { view } })).json()).toEqual({ data: { saveDatacenterMapView: true } })
+    expect(app.fakeDb.queries).toEqual([
+      {
+        sql: 'insert into "qpanel"."datacenter_map_view" ("id_admin", "latitude", "longitude", "zoom") values ($1, $2, $3, $4) on conflict ("id_admin") do update set "latitude" = $5, "longitude" = $6, "zoom" = $7',
+        parameters: [1, 45.5, 9.25, 7, 45.5, 9.25, 7]
+      }
+    ])
+  })
+
+  it('refuses a view off the map and stores nothing', async () => {
+    const app = await start()
+    const response = await app.post({ query: SAVE, variables: { view: { latitude: 0, longitude: 0, zoom: 20 } } })
+
+    expect(response.json()).toMatchObject({ errors: [{ extensions: { code: 'BAD_USER_INPUT' } }] })
+    expect(app.fakeDb.statements).toEqual([])
+  })
+
+  it('searches the trimmed text and answers the places, counting the search for the whole panel', async () => {
+    const searched: string[] = []
+    const app = await start({
+      geocode: (query) => {
+        searched.push(query)
+
+        return Promise.resolve([GEO_REGION])
+      }
+    })
+    const response = await app.post({ query: SEARCH, variables: { query: '  Falkenstein ' } })
+
+    expect(response.json()).toEqual({ data: { geoRegionSearch: [GEO_REGION] } })
+    expect(searched).toEqual(['Falkenstein'])
+    expect(app.redis.calls).toContain(`incr ${KEYS.rateLimit('geo-search', 'openstreetmap')}`)
+  })
+
+  it.each([
+    ['a blank text', '  '],
+    ['a text over 200 characters', 'x'.repeat(201)]
+  ])('refuses %s without counting or searching', async (_label, query) => {
+    let searches = 0
+    const app = await start({ geocode: () => Promise.resolve([]).finally(() => (searches += 1)) })
+    const response = await app.post({ query: SEARCH, variables: { query } })
+
+    expect(response.json()).toMatchObject({ errors: [{ extensions: { code: 'BAD_USER_INPUT' } }] })
+    expect(searches).toBe(0)
+    expect(app.redis.calls.filter((call) => call.startsWith('incr'))).toEqual([])
+  })
+
+  it('sends no second search within the second', async () => {
+    let searches = 0
+    const app = await start({
+      redis: { ...liveSession(1800), counters: { [KEYS.rateLimit('geo-search', 'openstreetmap')]: 1 } },
+      geocode: () => Promise.resolve([]).finally(() => (searches += 1))
+    })
+    const response = await app.post({ query: SEARCH, variables: { query: 'x' } })
+
+    expect(response.json()).toMatchObject({ errors: [{ extensions: { code: 'RATE_LIMITED' } }] })
+    expect(searches).toBe(0)
+  })
+
+  it('says the search is not available when it failed', async () => {
+    const app = await start({ geocode: () => Promise.resolve(undefined) })
+    const response = await app.post({ query: SEARCH, variables: { query: 'x' } })
+
+    expect(response.json()).toMatchObject({ errors: [{ extensions: { code: 'GEOCODER_UNAVAILABLE' } }] })
   })
 })

@@ -74,6 +74,7 @@ describe('buildSchema', () => {
       'createDatacenter',
       'updateDatacenter',
       'deleteDatacenter',
+      'saveDatacenterMapView',
       'createServer',
       'updateServer',
       'deleteServer',
@@ -174,6 +175,8 @@ describe('buildSchema', () => {
       'domain',
       'datacenters',
       'datacenter',
+      'datacenterMap',
+      'geoRegionSearch',
       'servers',
       'server',
       'isoImages',
@@ -799,18 +802,41 @@ describe('the datacenter schema', () => {
       ).map(([field, definition]) => [field, definition.type.toString()])
     )
 
-  it('answers the name, the provider, the region and the notes, and takes them as one input', () => {
+  it('answers the name, the provider, both regions and the notes, and takes them as one input', () => {
     expect(typesOf('Datacenter')).toEqual({
       id: 'ID!',
       name: 'String!',
       provider: 'String',
       region: 'String',
+      geoRegion: 'GeoRegion',
       notes: 'String',
       createdAt: 'String!',
       updatedAt: 'String!'
     })
-    expect(typesOf('DatacenterInput')).toEqual({ name: 'String!', provider: 'String', region: 'String', notes: 'String' })
-    expect(typesOf('DatacenterUpdateInput')).toEqual({ name: 'String', provider: 'String', region: 'String', notes: 'String' })
+    expect(typesOf('GeoRegion')).toEqual({ name: 'String!', latitude: 'Float!', longitude: 'Float!' })
+    expect(typesOf('DatacenterMap')).toEqual({ view: 'DatacenterMapView', locations: '[DatacenterLocation!]!' })
+    expect(typesOf('DatacenterLocation')).toEqual({
+      id: 'ID!',
+      name: 'String!',
+      provider: 'String',
+      geoRegion: 'GeoRegion!',
+      servers: '[String!]!'
+    })
+    expect(typesOf('DatacenterMapView')).toEqual({ latitude: 'Float!', longitude: 'Float!', zoom: 'Int!' })
+    expect(typesOf('DatacenterInput')).toEqual({
+      name: 'String!',
+      provider: 'String',
+      region: 'String',
+      geoRegion: 'GeoRegionInput',
+      notes: 'String'
+    })
+    expect(typesOf('DatacenterUpdateInput')).toEqual({
+      name: 'String',
+      provider: 'String',
+      region: 'String',
+      geoRegion: 'GeoRegionInput',
+      notes: 'String'
+    })
   })
 
   it('lists with the arguments every list has, the sort of its own and a page', () => {
@@ -833,7 +859,7 @@ describe('the datacenter schema', () => {
       (schema.getType('DatacenterSortField') as unknown as { getValues(): { name: string }[] })
         .getValues()
         .map((value) => value.name)
-    ).toEqual(['NAME', 'PROVIDER', 'REGION', 'CREATED_AT', 'UPDATED_AT'])
+    ).toEqual(['NAME', 'PROVIDER', 'REGION', 'GEO_REGION', 'CREATED_AT', 'UPDATED_AT'])
   })
 })
 

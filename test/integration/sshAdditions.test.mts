@@ -87,7 +87,7 @@ async function server(name: string, options: { bare?: boolean; idJumpUser?: stri
 
   const datacenter = await db
     .insertInto('datacenter')
-    .values({ name: `${PREFIX}center-${datacenters}` })
+    .values({ name: `${PREFIX}center-${datacenters}`, region: 'rack 1' })
     .returning('id')
     .executeTakeFirstOrThrow()
   const row = await db
