@@ -60,7 +60,7 @@ const run = (query: string, variables: Record<string, unknown>) => gql(service, 
 async function datacenter(): Promise<string> {
   const row = await db
     .insertInto('datacenter')
-    .values({ name: `${PREFIX}dc` })
+    .values({ name: `${PREFIX}dc`, region: 'rack 1' })
     .returning('id')
     .executeTakeFirstOrThrow()
 
