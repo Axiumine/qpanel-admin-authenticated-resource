@@ -30,18 +30,29 @@ const ROW = {
   id_datacenter: DATACENTER_ID,
   name: 'web1',
   notes: 'rack 3',
+  public_ipv4: ['203.0.113.5', '203.0.113.6'],
+  public_ipv6: ['2001:db8::5'],
+  private_ipv4: ['10.0.0.5'],
+  private_ipv6: [],
+  floating_ips: ['203.0.113.9', '2001:db8::9'],
   created_at: CREATED,
   updated_at: UPDATED,
   datacenter_name: 'Hetzner FSN1'
 }
 
-const FIELDS = 'id idDatacenter datacenterName name notes createdAt updatedAt'
+const FIELDS =
+  'id idDatacenter datacenterName name notes publicIpv4 publicIpv6 privateIpv4 privateIpv6 floatingIps createdAt updatedAt'
 const EXPECTED = {
   id: ID,
   idDatacenter: DATACENTER_ID,
   datacenterName: 'Hetzner FSN1',
   name: 'web1',
   notes: 'rack 3',
+  publicIpv4: ['203.0.113.5', '203.0.113.6'],
+  publicIpv6: ['2001:db8::5'],
+  privateIpv4: ['10.0.0.5'],
+  privateIpv6: [],
+  floatingIps: ['203.0.113.9', '2001:db8::9'],
   createdAt: '2026-11-28T10:00:00.123Z',
   updatedAt: '2026-11-28T11:30:00.456Z'
 }
@@ -203,6 +214,18 @@ describe('Mutation.createServer over a fake PostgreSQL', () => {
         parameters: ['web1', 'rack 3', DATACENTER_ID]
       }
     ])
+  })
+
+  it('inserts the address lists it is given, canonical', async () => {
+    const app = await start({ db: { rows: created } })
+    const lists = { publicIpv4: ['203.0.113.5'], floatingIps: ['FD00:0::1'] }
+
+    await app.post({ query: CREATE, variables: { input: { ...input, ...lists } } })
+
+    expect(app.fakeDb.queries[1]).toEqual({
+      sql: 'insert into "qpanel"."server" ("name", "notes", "public_ipv4", "floating_ips", "id_datacenter") values ($1, $2, $3, $4, $5) returning *',
+      parameters: ['web1', 'rack 3', ['203.0.113.5'], ['fd00::1'], DATACENTER_ID]
+    })
   })
 
   it('answers NOT_FOUND for a datacenter that is not there, and inserts nothing', async () => {
