@@ -84,7 +84,8 @@ async function clean() {
   await db.deleteFrom('datacenter').where('name', 'like', `${PREFIX}%`).execute()
 }
 
-const SERVER_FIELDS = 'id idDatacenter datacenterName name notes createdAt updatedAt'
+const SERVER_FIELDS =
+  'id idDatacenter datacenterName name notes publicIpv4 publicIpv6 privateIpv4 privateIpv6 floatingIps createdAt updatedAt'
 const CREATE_SERVER = `mutation ($input: ServerInput!) { createServer(input: $input) { ${SERVER_FIELDS} } }`
 const UPDATE_SERVER = `mutation ($id: ID!, $input: ServerUpdateInput!) { updateServer(id: $id, input: $input) { ${SERVER_FIELDS} } }`
 const DELETE_SERVER = 'mutation ($id: ID!) { deleteServer(id: $id) }'
@@ -208,6 +209,43 @@ describe('the servers of a datacenter', () => {
     ] as const) {
       expect(codesOf(await gql(service, authorization, query, variables))).toEqual(['NOT_FOUND'])
     }
+  })
+
+  it('keeps the address lists of a server, canonical and in order, replaces the ones a patch names and empties them', async () => {
+    const idDatacenter = await datacenter('home')
+    const created = await gql(service, authorization, CREATE_SERVER, {
+      input: {
+        idDatacenter,
+        name: 'web1',
+        publicIpv4: ['203.0.113.5', '203.0.113.4'],
+        publicIpv6: ['2001:0DB8:0000::0005'],
+        privateIpv4: ['10.0.0.5'],
+        floatingIps: ['203.0.113.9', '::ffff:192.0.2.1']
+      }
+    })
+    const made = created.data?.['createServer'] as { id: string }
+
+    expect(created.errors).toBeUndefined()
+    expect(made).toMatchObject({
+      publicIpv4: ['203.0.113.5', '203.0.113.4'],
+      publicIpv6: ['2001:db8::5'],
+      privateIpv4: ['10.0.0.5'],
+      privateIpv6: [],
+      floatingIps: ['203.0.113.9', '::ffff:192.0.2.1']
+    })
+
+    const updated = await gql(service, authorization, UPDATE_SERVER, {
+      id: made.id,
+      input: { publicIpv4: null, privateIpv6: ['fd00::1'], floatingIps: [] }
+    })
+
+    expect(updated.data?.['updateServer']).toMatchObject({
+      publicIpv4: [],
+      publicIpv6: ['2001:db8::5'],
+      privateIpv4: ['10.0.0.5'],
+      privateIpv6: ['fd00::1'],
+      floatingIps: []
+    })
   })
 
   it('keeps a name unique within its datacenter, in any case, and takes it in another', async () => {

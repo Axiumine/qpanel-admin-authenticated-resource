@@ -1,6 +1,12 @@
 import { describe, expect, it } from 'vitest'
 
-import { readServerCreate, readServerName, readServerUpdate, SERVER_NAME_MAX } from '../../src/modules/server/input.mts'
+import {
+  readServerCreate,
+  readServerName,
+  readServerUpdate,
+  SERVER_ADDRESSES_MAX,
+  SERVER_NAME_MAX
+} from '../../src/modules/server/input.mts'
 
 const BAD_USER_INPUT = expect.objectContaining({ code: 'BAD_USER_INPUT' }) as unknown
 
@@ -36,5 +42,66 @@ describe('readServerCreate and readServerUpdate', () => {
     expect(readServerUpdate({ notes: '  ' })).toStrictEqual({ notes: null })
     expect(() => readServerUpdate({ name: null })).toThrow(BAD_USER_INPUT)
     expect(() => readServerUpdate({ notes: 'x'.repeat(10_001) })).toThrow(BAD_USER_INPUT)
+  })
+})
+
+describe('the address lists of a server', () => {
+  const many = (count: number) => Array.from({ length: count }, (_, n) => `10.0.0.${String(n)}`)
+
+  it('are trimmed and canonical, in the order given, each of its family', () => {
+    expect(
+      readServerCreate({
+        name: 'web1',
+        publicIpv4: [' 203.0.113.5 ', '203.0.113.4'],
+        publicIpv6: ['2001:0DB8:0000::0005'],
+        privateIpv4: ['10.0.0.5'],
+        privateIpv6: ['FD00::1', '::1'],
+        floatingIps: ['2001:DB8::9', '203.0.113.9']
+      })
+    ).toStrictEqual({
+      name: 'web1',
+      publicIpv4: ['203.0.113.5', '203.0.113.4'],
+      publicIpv6: ['2001:db8::5'],
+      privateIpv4: ['10.0.0.5'],
+      privateIpv6: ['fd00::1', '::1'],
+      floatingIps: ['2001:db8::9', '203.0.113.9']
+    })
+  })
+
+  it('are emptied by null or [], and left alone when left out', () => {
+    expect(readServerUpdate({ publicIpv4: null, privateIpv6: [] })).toStrictEqual({ publicIpv4: [], privateIpv6: [] })
+  })
+
+  it('take both families in the floating list', () => {
+    expect(readServerUpdate({ floatingIps: ['10.0.0.1', 'fd00::1'] })).toStrictEqual({ floatingIps: ['10.0.0.1', 'fd00::1'] })
+    expect(readServerUpdate({ floatingIps: null })).toStrictEqual({ floatingIps: [] })
+  })
+
+  it('take 32 addresses and no more', () => {
+    expect(SERVER_ADDRESSES_MAX).toBe(32)
+    expect(readServerUpdate({ privateIpv4: many(32) }).privateIpv4).toHaveLength(32)
+    expect(() => readServerUpdate({ privateIpv4: many(33) })).toThrow(BAD_USER_INPUT)
+  })
+
+  it.each([
+    ['publicIpv4', ['2001:db8::5']],
+    ['publicIpv6', ['10.0.0.1']],
+    ['privateIpv4', ['fd00::1']],
+    ['privateIpv6', ['192.168.0.1']],
+    ['publicIpv4', ['localhost']],
+    ['publicIpv6', ['localhost']],
+    ['publicIpv4', ['']],
+    ['publicIpv4', ['10.0.0.0/8']],
+    ['publicIpv4', ['db1.example.test']],
+    ['privateIpv6', ['fe80::1%eth0']],
+    ['publicIpv6', ['[::1]']],
+    ['publicIpv4', ['10.0.0.1', ' 10.0.0.1']],
+    ['publicIpv6', ['fd00::1', 'FD00:0::1']],
+    ['floatingIps', ['localhost']],
+    ['floatingIps', ['10.0.0.0/8']],
+    ['floatingIps', ['db1.example.test']],
+    ['floatingIps', ['fd00::1', 'FD00::1']]
+  ])('refuses as %s %j', (list, addresses) => {
+    expect(() => readServerUpdate({ [list]: addresses })).toThrow(BAD_USER_INPUT)
   })
 })

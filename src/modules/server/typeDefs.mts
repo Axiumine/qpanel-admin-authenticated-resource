@@ -14,6 +14,23 @@ export const typeDefs = /* GraphQL */ `
     notes: String
 
     """
+    The public addresses of each family, in the order they were given, in canonical form. Empty for none.
+    """
+    publicIpv4: [String!]!
+    publicIpv6: [String!]!
+
+    """
+    The private addresses of each family, in the same form.
+    """
+    privateIpv4: [String!]!
+    privateIpv6: [String!]!
+
+    """
+    The floating addresses, IPv4 and IPv6 in one list, in the same form.
+    """
+    floatingIps: [String!]!
+
+    """
     ISO 8601, UTC.
     """
     createdAt: String!
@@ -49,21 +66,33 @@ export const typeDefs = /* GraphQL */ `
 
   """
   A new server. name is 1 to 100 characters, unique within its datacenter ignoring case (else CONFLICT). notes is up to 10000
-  characters, blank or null for none. The datacenter must exist, else NOT_FOUND.
+  characters, blank or null for none. The datacenter must exist, else NOT_FOUND. publicIpv4, publicIpv6, privateIpv4 and
+  privateIpv6 each take up to 32 addresses of their family, none twice in one list, with no netmask or zone id (else
+  BAD_USER_INPUT); floatingIps takes the same, of either family; left out or null for none.
   """
   input ServerInput {
     idDatacenter: ID!
     name: String!
     notes: String
+    publicIpv4: [String!]
+    publicIpv6: [String!]
+    privateIpv4: [String!]
+    privateIpv6: [String!]
+    floatingIps: [String!]
   }
 
   """
-  A patch: a field left out is unchanged; notes takes null (or a blank text), which clears it. A server does not move to another
-  datacenter.
+  A patch: a field left out is unchanged; notes takes null (or a blank text), which clears it. An address list that is given
+  replaces the whole list, by the rules of ServerInput; null or [] empties it. A server does not move to another datacenter.
   """
   input ServerUpdateInput {
     name: String
     notes: String
+    publicIpv4: [String!]
+    publicIpv6: [String!]
+    privateIpv4: [String!]
+    privateIpv6: [String!]
+    floatingIps: [String!]
   }
 
   extend type Query {

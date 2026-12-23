@@ -8,6 +8,11 @@ export interface ServerView {
   readonly datacenterName: string
   readonly name: string
   readonly notes: string | null
+  readonly publicIpv4: string[]
+  readonly publicIpv6: string[]
+  readonly privateIpv4: string[]
+  readonly privateIpv6: string[]
+  readonly floatingIps: string[]
   readonly createdAt: string
   readonly updatedAt: string
 }
@@ -21,6 +26,11 @@ export function toServer(row: ServerRow): ServerView {
     datacenterName: row.datacenterName,
     name: row.name,
     notes: row.notes,
+    publicIpv4: row.publicIpv4,
+    publicIpv6: row.publicIpv6,
+    privateIpv4: row.privateIpv4,
+    privateIpv6: row.privateIpv6,
+    floatingIps: row.floatingIps,
     createdAt: row.createdAt.toISOString(),
     updatedAt: row.updatedAt.toISOString()
   }

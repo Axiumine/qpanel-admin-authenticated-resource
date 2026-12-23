@@ -548,13 +548,18 @@ describe('the server schema', () => {
       ).map(([field, definition]) => [field, definition.type.toString()])
     )
 
-  it('answers the datacenter, the name and the notes, and moves no server in an update', () => {
+  it('answers the datacenter, the name, the notes and the address lists, and moves no server in an update', () => {
     expect(typesOf('Server')).toEqual({
       id: 'ID!',
       idDatacenter: 'ID!',
       datacenterName: 'String!',
       name: 'String!',
       notes: 'String',
+      publicIpv4: '[String!]!',
+      publicIpv6: '[String!]!',
+      privateIpv4: '[String!]!',
+      privateIpv6: '[String!]!',
+      floatingIps: '[String!]!',
       createdAt: 'String!',
       updatedAt: 'String!',
       sshEndpoint: 'SshEndpoint',
@@ -562,8 +567,25 @@ describe('the server schema', () => {
       sshAddresses: '[SshAddress!]!',
       sshHostKeys: '[SshHostKey!]!'
     })
-    expect(typesOf('ServerInput')).toEqual({ idDatacenter: 'ID!', name: 'String!', notes: 'String' })
-    expect(typesOf('ServerUpdateInput')).toEqual({ name: 'String', notes: 'String' })
+    expect(typesOf('ServerInput')).toEqual({
+      idDatacenter: 'ID!',
+      name: 'String!',
+      notes: 'String',
+      publicIpv4: '[String!]',
+      publicIpv6: '[String!]',
+      privateIpv4: '[String!]',
+      privateIpv6: '[String!]',
+      floatingIps: '[String!]'
+    })
+    expect(typesOf('ServerUpdateInput')).toEqual({
+      name: 'String',
+      notes: 'String',
+      publicIpv4: '[String!]',
+      publicIpv6: '[String!]',
+      privateIpv4: '[String!]',
+      privateIpv6: '[String!]',
+      floatingIps: '[String!]'
+    })
     expect(typesOf('ServerPage')).toEqual({ items: '[Server!]!', total: 'Int!' })
   })
 
