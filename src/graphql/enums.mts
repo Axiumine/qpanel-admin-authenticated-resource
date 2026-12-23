@@ -2,6 +2,7 @@ import { KNOCK_PROTOCOLS, SSH_AUTH_METHODS } from '@axiumine/qpanel-common/catal
 import {
   DB_ENGINES,
   DB_TOPOLOGIES,
+  DISK_TECHNOLOGIES,
   ENVIRONMENTS,
   INVOICE_FREQUENCIES,
   SERVICE_CREDENTIAL_KINDS,
@@ -25,6 +26,7 @@ export const ENUM_RESOLVERS = {
   Environment: enumValues(ENVIRONMENTS),
   DbEngine: enumValues(DB_ENGINES),
   DbTopology: enumValues(DB_TOPOLOGIES),
+  DiskTechnology: enumValues(DISK_TECHNOLOGIES),
   InvoiceFrequency: enumValues(INVOICE_FREQUENCIES),
   SecretPurpose: enumValues(SECRET_PURPOSES),
   SshAuthMethod: enumValues(SSH_AUTH_METHODS),

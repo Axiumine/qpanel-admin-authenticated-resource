@@ -1,0 +1,131 @@
+import { type Database, type DiskTechnology, SERVER_RENEWAL_MONTHS } from '@axiumine/qpanel-common/db/schema'
+import type { Kysely } from 'kysely'
+
+import type { RequestContext } from '../../context.mts'
+import { AppError } from '../../errors/appError.mts'
+import { readPriceCents } from '../../input/billing.mts'
+import { readId } from '../../input/id.mts'
+import { type IsoImageView, toIsoImage } from '../isoImage/model.mts'
+
+// What is known of a server's machine and of what it costs, every item optional.
+
+/** The most disks of one server. */
+export const SERVER_DISKS_MAX = 64
+
+/** One disk, as it is received and as it is answered. */
+export interface Disk {
+  readonly sizeGb: number
+  readonly technology: DiskTechnology
+}
+
+/** The fields of the hardware as an operation receives them: every one may be absent, and `null` clears it. */
+export interface HardwareFieldsInput {
+  readonly cpuCount?: number | null
+  readonly ramGb?: number | null
+  readonly monthlyPriceCents?: number | null
+  readonly renewalMonths?: number | null
+  readonly idIsoImage?: string | null
+  readonly disks?: readonly Disk[] | null
+}
+
+/** The columns of `server` among them, validated. The disks are rows of their own (`readDisks`). */
+export interface HardwareValues {
+  cpuCount?: number | null
+  ramGb?: number | null
+  monthlyPriceCents?: number | null
+  renewalMonths?: number | null
+  idIsoImage?: string | null
+}
+
+/** A count or a size: at least 1. */
+function readAmount(raw: number): number {
+  if (raw < 1) throw new AppError('BAD_USER_INPUT')
+
+  return raw
+}
+
+/** How many months a renewal covers: one of `SERVER_RENEWAL_MONTHS`. */
+function readRenewalMonths(raw: number): number {
+  if (!(SERVER_RENEWAL_MONTHS as readonly number[]).includes(raw)) throw new AppError('BAD_USER_INPUT')
+
+  return raw
+}
+
+/** `null` stays `null` (the column is cleared); anything else is what `read` makes of it. */
+function orCleared<In, Out>(raw: In | null, read: (value: In) => Out): Out | null {
+  return raw === null ? null : read(raw)
+}
+
+/** The hardware columns an operation writes: only what the input names. */
+export function readHardware(input: HardwareFieldsInput): HardwareValues {
+  const values: HardwareValues = {}
+
+  if (input.cpuCount !== undefined) values.cpuCount = orCleared(input.cpuCount, readAmount)
+  if (input.ramGb !== undefined) values.ramGb = orCleared(input.ramGb, readAmount)
+  if (input.monthlyPriceCents !== undefined) values.monthlyPriceCents = orCleared(input.monthlyPriceCents, readPriceCents)
+  if (input.renewalMonths !== undefined) values.renewalMonths = orCleared(input.renewalMonths, readRenewalMonths)
+  if (input.idIsoImage !== undefined) values.idIsoImage = orCleared(input.idIsoImage, readId)
+
+  return values
+}
+
+/** The disks of a server in their order, `SERVER_DISKS_MAX` at most, each of at least 1 GB. A `null` is no disk. */
+export function readDisks(raw: readonly Disk[] | null): Disk[] {
+  const disks = raw ?? []
+
+  if (disks.length > SERVER_DISKS_MAX) throw new AppError('BAD_USER_INPUT')
+
+  return disks.map(({ sizeGb, technology }) => ({ sizeGb: readAmount(sizeGb), technology }))
+}
+
+/**
+ * `BAD_USER_INPUT` unless the ISO image named exists: a foreign key violation would say `CONFLICT`, which reads as "still in
+ * use". No statement when none is named.
+ */
+export async function requireIsoImage(db: Kysely<Database>, id: string | null | undefined): Promise<void> {
+  if (typeof id !== 'string') return
+
+  const row = await db.selectFrom('isoImage').select('id').where('id', '=', id).executeTakeFirst()
+
+  if (row === undefined) throw new AppError('BAD_USER_INPUT')
+}
+
+/** Writes the disks of a server, numbered from 0. No statement for no disk. */
+export async function insertDisks(db: Kysely<Database>, idServer: string, disks: readonly Disk[]): Promise<void> {
+  if (disks.length === 0) return
+
+  await db
+    .insertInto('serverDisk')
+    .values(disks.map((disk, position) => ({ ...disk, idServer, position })))
+    .execute()
+}
+
+/** Replaces the whole list of a server's disks. */
+export async function replaceDisks(db: Kysely<Database>, idServer: string, disks: readonly Disk[]): Promise<void> {
+  await db.deleteFrom('serverDisk').where('idServer', '=', idServer).execute()
+  await insertDisks(db, idServer, disks)
+}
+
+/** `Server.disks`. */
+export async function disksOfServer(server: { id: string }, _args: unknown, { db }: RequestContext): Promise<Disk[]> {
+  return await db
+    .selectFrom('serverDisk')
+    .select(['sizeGb', 'technology'])
+    .where('idServer', '=', server.id)
+    .orderBy('position')
+    .execute()
+}
+
+/** `Server.isoImage`. No statement for a server that names none. */
+export async function isoImageOfServer(
+  server: { idIsoImage: string | null },
+  _args: unknown,
+  { db }: RequestContext
+): Promise<IsoImageView | null> {
+  if (server.idIsoImage === null) return null
+
+  const row = await db.selectFrom('isoImage').selectAll().where('id', '=', server.idIsoImage).executeTakeFirst()
+
+  // Deleted between the two statements: the server has none any more.
+  return row === undefined ? null : toIsoImage(row)
+}

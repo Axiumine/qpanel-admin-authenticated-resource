@@ -40,7 +40,7 @@ src/
   input/                 what every module reads its arguments with: text (trim, blank is null, caps, no NUL), ids (a UUID or NOT_FOUND / BAD_USER_INPUT), IBAN,
                          DNS names (IDN, FQDN), calendar dates and the clock's dates, billing (price, payment terms)
   lists/                 what every list shares: paging (limit 1-100, offset), the escaped ILIKE pattern, the `sort` argument
-  modules/<domain>/      one folder per domain: typeDefs.mts, resolvers.mts, index.mts   (today: session, account, registrar, client, domain, subdomain, service, serviceCredential, datacenter, server, ssh, dbInstance, dbAccount, appDatabase, secret, audit, stats)
+  modules/<domain>/      one folder per domain: typeDefs.mts, resolvers.mts, index.mts   (today: session, account, registrar, client, domain, subdomain, service, serviceCredential, datacenter, server, isoImage, ssh, dbInstance, dbAccount, appDatabase, secret, audit, stats)
 test/
   unit/                  the whole Koa + Apollo stack over small fakes of Redis and PostgreSQL, on an ephemeral port
   integration/           the real service against `qpanel_test` and the Redis cluster
@@ -110,7 +110,8 @@ Authentication runs before the body is read. A Redis failure is a 500 `INTERNAL_
 | `createService`, `updateService`, `deleteService`, `Subdomain.services` | `service` | [Subdomains and services](#subdomains-and-services) |
 | `createServiceCredential`, `updateServiceCredential`, `deleteServiceCredential`, `Service.credentials` | `serviceCredential` | [Service credentials](#service-credentials) |
 | `datacenters`, `datacenter`, `createDatacenter`, `updateDatacenter`, `deleteDatacenter` | `datacenter` | [Datacenters, database instances and accounts](#datacenters-database-instances-and-accounts) |
-| `servers`, `server`, `createServer`, `updateServer`, `deleteServer` | `server` | [Datacenters, database instances and accounts](#datacenters-database-instances-and-accounts) |
+| `servers`, `server`, `createServer`, `updateServer`, `deleteServer`, `Server.disks`, `Server.isoImage` | `server` | [Datacenters, database instances and accounts](#datacenters-database-instances-and-accounts) |
+| `isoImages`, `isoImage`, `createIsoImage`, `updateIsoImage`, `deleteIsoImage` | `isoImage` | [Datacenters, database instances and accounts](#datacenters-database-instances-and-accounts) |
 | `dbInstances`, `dbInstance`, `createDbInstance`, `updateDbInstance`, `deleteDbInstance`, `DbInstance.accounts`, `DbInstance.appDatabases` | `dbInstance` | [Datacenters, database instances and accounts](#datacenters-database-instances-and-accounts) |
 | `dbAccount`, `createDbAccount`, `updateDbAccount`, `deleteDbAccount`, `DbAccount.instance` | `dbAccount` | [Datacenters, database instances and accounts](#datacenters-database-instances-and-accounts) |
 | `appDatabaseUser`, `createAppDatabase`, `updateAppDatabase`, `deleteAppDatabase`, `createAppDatabaseUser`, `updateAppDatabaseUser`, `deleteAppDatabaseUser`, `linkSubdomainDatabaseUser`, `unlinkSubdomainDatabaseUser`, `AppDatabase.users`, `AppDatabase.instance`, `AppDatabase.subdomains`, `AppDatabaseUser.appDatabase`, `AppDatabaseUser.subdomains`, `Subdomain.databaseUsers` | `appDatabase` | [Application databases, their users and the connection data](#application-databases-their-users-and-the-connection-data) |
@@ -340,6 +341,17 @@ given; a list in a patch replaces the whole list, and `null` or `[]` empties it.
 server must exist (`NOT_FOUND`: it is the parent) and a server does not move to another one. `servers` is both a datacenter's list (`idDatacenter`) and the picker of a service (without it); an `idDatacenter` that names nothing
 answers an empty page. `search` matches the server's name and the datacenter's; the sort fields are `NAME`, `DATACENTER_NAME`, `CREATED_AT`, `UPDATED_AT`, and the default is `DATACENTER_NAME ASC`, `NAME ASC`. A server a
 service still runs on cannot be deleted, nor one that another server is reached through: `CONFLICT`. Its SSH data goes with it ([SSH access](#ssh-access)). The SDL: `src/modules/server/typeDefs.mts`.
+
+**Hardware, price and ISO image of a server.** All optional, on `createServer` and `updateServer`: `cpuCount` and `ramGb` (at least 1), `disks`
+(up to 64 `{ sizeGb, technology: HDD | SATA | NVME }`, in order), `monthlyPriceCents` (euro cents, at least 0), `renewalMonths` (1, 2, 4, 6, 12,
+24, 36 or 48) and `idIsoImage`. On an update a field left out is unchanged and `null` clears it; `disks`, when given, replaces the whole list, in
+one transaction with the server. An `idIsoImage` that names no image is `BAD_USER_INPUT`. `Server.disks` and `Server.isoImage` are read only when
+they are asked for.
+
+**ISO images.** The list of the settings: `isoImages(search, sort, limit, offset)`, `isoImage(id)`, `createIsoImage(input: { name, image })`,
+`updateIsoImage`, `deleteIsoImage`. `name` is 1 to 100 characters, unique ignoring case (`CONFLICT`); `image` follows the rules of a registrar's
+icon ([Registrars and clients](#registrars-and-clients)) and is answered as `imageDataUrl`. An image a server names cannot be deleted
+(`CONFLICT`).
 
 **Database instances.** `dbInstances(search, sort, limit, offset, engine, environment, idDatacenter)`, `dbInstance(id)`, `createDbInstance(input)`, `updateDbInstance(id, input)`, `deleteDbInstance(id)`.
 An instance is the row (`engine`, `name` unique, `version`, `topology`, `replicaSetName`, `environments`, `tls`, `srvHost`, `params`, `notes`) and its **nodes**: `nodes: [{ idDatacenter, host, port, nodeRole }]`,

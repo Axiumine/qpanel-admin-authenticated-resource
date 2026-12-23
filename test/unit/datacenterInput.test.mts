@@ -100,6 +100,9 @@ describe('toDatacenter', () => {
         provider: 'p',
         region: 'r',
         notes: 'o',
+        geoRegion: null,
+        latitude: null,
+        longitude: null,
         createdAt: new Date('2026-11-28T10:00:00.123Z'),
         updatedAt: new Date('2026-11-28T11:30:00.456Z')
       })

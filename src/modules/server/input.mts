@@ -2,6 +2,7 @@ import { isIP, isIPv4, isIPv6 } from 'node:net'
 
 import { normalizeAddress } from '../../input/dns.mts'
 import { orInvalid, readNotes, readRequiredText } from '../../input/text.mts'
+import { type HardwareFieldsInput, type HardwareValues, readHardware } from './hardware.mts'
 
 /** The longest server name. The column is unbounded; this is the limit of this service, and the SPA's. */
 export const SERVER_NAME_MAX = 100
@@ -21,7 +22,8 @@ const ADDRESS_LISTS = [
 type AddressList = (typeof ADDRESS_LISTS)[number][0]
 
 /** The fields of a server as an operation receives them: every one may be absent. `name` takes no `null`; the others do (which clears them). */
-export interface ServerFieldsInput extends Readonly<Partial<Record<AddressList, readonly string[] | null>>> {
+export interface ServerFieldsInput
+  extends Readonly<Partial<Record<AddressList, readonly string[] | null>>>, HardwareFieldsInput {
   readonly name?: string | null
   readonly notes?: string | null
 }
@@ -33,7 +35,7 @@ export type ServerCreateInput = ServerFieldsInput & { readonly idDatacenter: str
 export type ServerUpdateInput = ServerFieldsInput
 
 /** The columns an operation writes, validated. A column that is absent here is not written. */
-export interface ServerValues extends Partial<Record<AddressList, string[]>> {
+export interface ServerValues extends Partial<Record<AddressList, string[]>>, HardwareValues {
   name?: string
   notes?: string | null
 }
@@ -59,7 +61,7 @@ function readAddresses(raw: readonly string[] | null, isFamily: (address: string
 
 /** The columns `updateServer` sets: only what the input names. */
 export function readServerUpdate(input: ServerUpdateInput): ServerValues {
-  const values: ServerValues = {}
+  const values: ServerValues = readHardware(input)
 
   if (input.name !== undefined) values.name = readServerName(input.name)
   if (input.notes !== undefined) values.notes = readNotes(input.notes)
