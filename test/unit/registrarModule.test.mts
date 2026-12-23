@@ -21,6 +21,8 @@ async function start(config: Parameters<typeof startTestApp>[0] = {}): Promise<T
 }
 
 const ID = '0190aaaa-bbbb-7ccc-8ddd-eeeeffff0000'
+/** A made-up password for the refused addresses, apart from them: written inside one, the release scan takes it for a real one. */
+const IN_ADDRESS = 'made-up'
 const CREATED = new Date('2026-11-28T10:00:00.123Z')
 const UPDATED = new Date('2026-11-28T11:30:00.456Z')
 
@@ -126,7 +128,7 @@ describe('registrar operations over a fake PostgreSQL', () => {
       ['a javascript address', 'mutation { createRegistrar(input: { name: "x", websiteUrl: "javascript:alert(1)" }) { id } }'],
       [
         'an address with a user name and a password',
-        'mutation { createRegistrar(input: { name: "x", websiteUrl: "https://user:secret@ovh.it" }) { id } }'
+        `mutation { createRegistrar(input: { name: "x", websiteUrl: "https://user:${IN_ADDRESS}@ovh.it" }) { id } }`
       ],
       [
         'an address with a user name',
@@ -134,11 +136,11 @@ describe('registrar operations over a fake PostgreSQL', () => {
       ],
       [
         'an address with a password and no user name',
-        'mutation { createRegistrar(input: { name: "x", websiteUrl: "http://:secret@ovh.it/x" }) { id } }'
+        `mutation { createRegistrar(input: { name: "x", websiteUrl: "http://:${IN_ADDRESS}@ovh.it/x" }) { id } }`
       ],
       [
         'an update to an address with a user name',
-        `mutation { updateRegistrar(id: "${ID}", input: { websiteUrl: "https://user:pw@ovh.it" }) { id } }`
+        `mutation { updateRegistrar(id: "${ID}", input: { websiteUrl: "https://user:${IN_ADDRESS}@ovh.it" }) { id } }`
       ],
       [
         'an SVG icon',
