@@ -662,6 +662,7 @@ describe('dbAccount, DbAccount.instance', () => {
     id_db_instance: INSTANCE,
     id_datacenter: INSTANCE,
     datacenter_name: 'Hetzner',
+    id_server: null,
     host,
     port: 27_017,
     node_role: null,
@@ -669,6 +670,10 @@ describe('dbAccount, DbAccount.instance', () => {
     created_at: CREATED,
     updated_at: UPDATED
   })
+
+  /** The addresses of these node rows, as the statement of the addresses answers them. */
+  const addressesOf = (...nodes: ReturnType<typeof node>[]) =>
+    nodes.map(({ id, host, port }) => ({ id_db_instance_node: id, host, port }))
 
   async function startWithAccount(
     account: Record<string, unknown>[] = [{ ...accountRow(), engine: 'mongodb' }]
@@ -678,6 +683,8 @@ describe('dbAccount, DbAccount.instance', () => {
         rows: (sql) => {
           if (JOINED.test(sql)) return account
           if (/^select \* from "qpanel"."db_instance" where "id" = \$1$/u.test(sql)) return [INSTANCE_ROW]
+          if (/^select "qpanel"."db_instance_node_address".\*/u.test(sql))
+            return addressesOf(node('b.example.test', 1), node('a.example.test', 0))
           if (/^select "qpanel"."db_instance_node".\*, /u.test(sql))
             return [node('b.example.test', 1), node('a.example.test', 0)]
 
@@ -742,7 +749,7 @@ describe('dbAccount, DbAccount.instance', () => {
         }
       }
     })
-    expect(app.fakeDb.queries.map((query) => query.parameters)).toStrictEqual([[ACCOUNT], [INSTANCE], [INSTANCE]])
+    expect(app.fakeDb.queries.map((query) => query.parameters)).toStrictEqual([[ACCOUNT], [INSTANCE], [INSTANCE], [INSTANCE]])
   })
 
   it('does not read the instance when the query does not ask for it', async () => {

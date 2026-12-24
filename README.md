@@ -348,7 +348,7 @@ allows one request a second, so the search is limited to that for the whole pane
 given; a list in a patch replaces the whole list, and `null` or `[]` empties it. The datacenter of a new
 server must exist (`NOT_FOUND`: it is the parent) and a server does not move to another one. `servers` is both a datacenter's list (`idDatacenter`) and the picker of a service (without it); an `idDatacenter` that names nothing
 answers an empty page. `search` matches the server's name and the datacenter's; the sort fields are `NAME`, `DATACENTER_NAME`, `CREATED_AT`, `UPDATED_AT`, and the default is `DATACENTER_NAME ASC`, `NAME ASC`. A server a
-service still runs on cannot be deleted, nor one that another server is reached through: `CONFLICT`. Its SSH data goes with it ([SSH access](#ssh-access)). The SDL: `src/modules/server/typeDefs.mts`.
+service or a database node still runs on cannot be deleted, nor one that another server is reached through: `CONFLICT`. Its SSH data goes with it ([SSH access](#ssh-access)). The SDL: `src/modules/server/typeDefs.mts`.
 
 **Hardware, price and ISO image of a server.** All optional, on `createServer` and `updateServer`: `cpuCount` and `ramGb` (at least 1), `disks`
 (up to 64 `{ sizeGb, technology: HDD | SATA | NVME }`, in order), `monthlyPriceCents` (euro cents, at least 0), `renewalMonths` (1, 2, 4, 6, 12,
@@ -362,8 +362,8 @@ icon ([Registrars and clients](#registrars-and-clients)) and is answered as `ima
 (`CONFLICT`).
 
 **Database instances.** `dbInstances(search, sort, limit, offset, engine, environment, idDatacenter)`, `dbInstance(id)`, `createDbInstance(input)`, `updateDbInstance(id, input)`, `deleteDbInstance(id)`.
-An instance is the row (`engine`, `name` unique, `version`, `topology`, `replicaSetName`, `environments`, `tls`, `srvHost`, `params`, `notes`) and its **nodes**: `nodes: [{ idDatacenter, host, port, nodeRole }]`,
-answered with `datacenterName` joined in and in the order the admin wrote them (`position`, the index in the list).
+An instance is the row (`engine`, `name` unique, `version`, `topology`, `replicaSetName`, `environments`, `tls`, `srvHost`, `params`, `notes`) and its **nodes**: `nodes: [{ idServer, addresses: [{ host, port }], nodeRole }]`,
+answered with `datacenterName` and `serverName` joined in and in the order the admin wrote them (`position`, the index in the list).
 
 - **The engine does not change.** `DbInstanceUpdateInput` has no `engine`: an instance keeps it, because its accounts (a MongoDB `authDatabase`, a MySQL `hostPattern`) and its topology depend on it. A wrong engine is a delete and a create.
 - **Engine and topology must make sense** (`TOPOLOGIES` in `src/modules/dbInstance/input.mts`): MongoDB `STANDALONE`, `REPLICA_SET`, `SHARDED`; Redis `STANDALONE`, `REPLICA_SET`, `CLUSTER`, `SENTINEL`; PostgreSQL and MySQL
@@ -373,16 +373,20 @@ answered with `datacenterName` joined in and in the order the admin wrote them (
 - **An instance serves one or more environments** (parent ADR-033). `environments` has at least one of `DEVELOPMENT`, `TESTING`, `STAGING`, `PRODUCTION` and names none twice: an empty list or a repeated name is `BAD_USER_INPUT`
   (`readEnvironments`). Any order is taken; the enum's order is stored and answered. A create requires it; on an update an absent `environments` leaves the list alone, a present one **replaces** it, and `null` is `BAD_USER_INPUT`.
   An instance used by every environment names all four: there is no "no environment".
-- **Nodes** are 1 to 50. `host` is a host name (one or more labels, so `db1` and `postgres.example.internal` are hosts) or an IP literal, lower-cased, up to 253 characters, with no scheme, port, path, user, bracket or zone id
-  (`normalizeHost`, `src/input/dns.mts`); `port` 1 to 65535; `nodeRole` free text up to 100. Every `idDatacenter` must name a datacenter (`BAD_USER_INPUT`: it is a reference inside an input). On create **and update** the
+- **Nodes** are 1 to 50. Each names the **server** it runs on (`idServer`, `BAD_USER_INPUT` when it names none) and is in that server's datacenter. `nodeRole` is free text up to 100. On create **and update** the
   list **replaces** the old one in the same transaction (the old rows are deleted, the new ones inserted, so their ids change); on an update an absent `nodes` leaves the list alone, and an empty or `null` one is `BAD_USER_INPUT`.
-  A failure anywhere (a taken name, a datacenter that is not there) rolls the whole update back, nodes included.
+  A failure anywhere (a taken name, a server that is not there) rolls the whole update back, nodes included.
+- **Addresses of a node.** `addresses` are up to 32 `{ host, port }`, none written twice, stored as written: a `null`, blank or absent part is the default. `host` is a host name (one or more labels) or an IP literal,
+  lower-cased, up to 253 characters, with no scheme, port, path, user, bracket or zone id (`normalizeHost`, `src/input/dns.mts`); `port` 1 to 65535. A read fills the defaults in: the server's first private IPv4,
+  public IPv4, private IPv6, public IPv6 or floating address, and the engine's port (26379 for a Redis node with the role `sentinel`), both from qpanel-common (`connection/defaults`), so a change of the server's
+  address reaches the node. No list is one address with both defaults. A server with no address needs a `host` in every entry, and an entry (`BAD_USER_INPUT`); one that loses its last address later is reached by
+  its name. The node's own `host` and `port` are those of the first address: what a connection uses. `customHost` and `customPort` answer what was written.
 - **`params`** is the `JSONObject` scalar (a JSON object, as it comes in a variable or a literal and as it is answered). The module accepts a **flat** object only: keys `^[A-Za-z][A-Za-z0-9_]{0,63}$`, values strings, finite
   numbers or booleans, at most 4096 bytes as JSON text; a string with a NUL or a lone surrogate is refused (`jsonb` would). `params` is stored and answered as it is: never put a password or a key in it, those are the management accounts' and are encrypted. `null`, an array or a nested value is `BAD_USER_INPUT`. An update **replaces** the object (`{}` clears it).
   `tls` and `params` take no `null`; `version` (50), `replicaSetName` (100), `srvHost` (a host) and `notes` clear with `null` or a blank text.
-- **Lists** search the name, the version, the replica set name, the SRV host and the **host of any node**. `engine` keeps exactly that engine, `environment` every instance that **serves** that environment, alone or among
-  others, and `idDatacenter` the instances with a node in that datacenter; all of them narrow the page and the total. Each page reads its nodes
-  with **one more statement** for all of its instances, so a list costs three statements however many instances it has.
+- **Lists** search the name, the version, the replica set name, the SRV host and, of any node, **a host written for it and its server's name and addresses**. `engine` keeps exactly that engine, `environment` every instance that **serves** that environment, alone or among
+  others, and `idDatacenter` the instances with a node in that datacenter; all of them narrow the page and the total. Each page reads its nodes,
+  their addresses and their servers with **one statement each** for all of its instances, so a list costs five statements however many instances it has.
 - **Sort fields** ([Sorting](#sorting); default `NAME ASC`): `NAME`; `ENGINE`, alphabetical by the engine's name; `TOPOLOGY`, in the order the database enum declares; `DATACENTERS`, the
   list's own text (the datacenter names, each once, in the order of the first node in each, joined by `, `) in lower case; `ENVIRONMENTS`, the lists compared element by element in the
   order of the environment enum (a shorter list before a longer one that starts with it); `NODE_COUNT`; `CREATED_AT`; `UPDATED_AT`. `DATACENTERS` and `NODE_COUNT` are correlated

@@ -687,6 +687,7 @@ describe('appDatabaseUser', () => {
       id_db_instance: INSTANCE,
       id_datacenter: INSTANCE,
       datacenter_name: 'Hetzner',
+      id_server: null,
       host,
       port: 27_017,
       node_role: null,
@@ -701,6 +702,12 @@ describe('appDatabaseUser', () => {
           if (USER_JOINED.test(sql)) return [userRow()]
           if (/^select \* from "qpanel"."app_database" where "id" = \$1$/u.test(sql)) return [databaseRow()]
           if (/^select \* from "qpanel"."db_instance" where "id" = \$1$/u.test(sql)) return [instance]
+          if (/^select "qpanel"."db_instance_node_address".\*/u.test(sql))
+            return [node('a.example.test', 0), node('b.example.test', 1)].map(({ id, host, port }) => ({
+              id_db_instance_node: id,
+              host,
+              port
+            }))
           if (/^select "qpanel"."db_instance_node".\*, /u.test(sql))
             return [node('a.example.test', 0), node('b.example.test', 1)]
 
@@ -739,7 +746,13 @@ describe('appDatabaseUser', () => {
         }
       }
     })
-    expect(running.fakeDb.queries.map((query) => query.parameters)).toStrictEqual([[USER], [DATABASE], [INSTANCE], [INSTANCE]])
+    expect(running.fakeDb.queries.map((query) => query.parameters)).toStrictEqual([
+      [USER],
+      [DATABASE],
+      [INSTANCE],
+      [INSTANCE],
+      [INSTANCE]
+    ])
   })
 
   it('answers NOT_FOUND for a user that does not exist, and for an id that is no UUID without a statement', async () => {
@@ -887,7 +900,7 @@ describe('the lists', () => {
     }
   }
 
-  it('lists the databases of an instance with their users and subdomains in THREE statements (after the instance and its nodes), and groups both by database', async () => {
+  it('lists the databases of an instance with their users and subdomains in THREE statements (after the instance, its nodes and their addresses), and groups both by database', async () => {
     running = await startTestApp({
       db: {
         rows: (sql) => {
@@ -942,12 +955,13 @@ describe('the lists', () => {
     expect(steps(running)).toStrictEqual([
       'select db_instance',
       'select db_instance_node',
+      'select db_instance_node_address',
       'select app_database',
       'select app_database_user',
       'select subdomain_app_database'
     ])
 
-    const [, , databases, users, links] = running.fakeDb.queries
+    const [, , , databases, users, links] = running.fakeDb.queries
 
     expect(databases).toStrictEqual({
       sql: 'select * from "qpanel"."app_database" where "id_db_instance" = $1 order by "name", "id"',

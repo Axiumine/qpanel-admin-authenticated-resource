@@ -197,10 +197,7 @@ async function instance(
     .executeTakeFirstOrThrow()
 
   for (const [index, idDatacenter] of datacenters.entries()) {
-    await db
-      .insertInto('dbInstanceNode')
-      .values({ idDbInstance: row.id, idDatacenter, host: `${slug}-${index}.example`, port: 5400 + index, position: index })
-      .execute()
+    await db.insertInto('dbInstanceNode').values({ idDbInstance: row.id, idDatacenter, position: index }).execute()
   }
 
   return row.id

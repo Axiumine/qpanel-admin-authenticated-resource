@@ -20,6 +20,8 @@ let service: LiveService
 let db: Kysely<Database>
 let authorization: string
 let datacenters: { home: string; cloud: string }
+/** One server with no address of its own in each datacenter, so that a node on it listens on what is written for it. */
+let servers: { home: string; cloud: string }
 
 beforeAll(async () => {
   db = openTestDatabase()
@@ -37,7 +39,18 @@ beforeAll(async () => {
     home: inserted.find((row) => row.name === `${PREFIX}home`)?.id as string,
     cloud: inserted.find((row) => row.name === `${PREFIX}cloud`)?.id as string
   }
+  servers = { home: await server('home', 'home-db'), cloud: await server('cloud', 'cloud-db') }
 })
+
+async function server(datacenter: 'home' | 'cloud', name: string, addresses: { privateIpv4?: string[] } = {}): Promise<string> {
+  const row = await db
+    .insertInto('server')
+    .values({ idDatacenter: datacenters[datacenter], name: `${PREFIX}${name}`, ...addresses })
+    .returning('id')
+    .executeTakeFirstOrThrow()
+
+  return row.id
+}
 
 afterAll(async () => {
   await clean()
@@ -50,10 +63,11 @@ afterEach(async () => {
   await db.deleteFrom('dbInstance').where('name', 'like', `${PREFIX}%`).execute()
 })
 
-/** Deletes what this file made: the application databases and the instances (their nodes go with them), then the datacenters they restrict. */
+/** Deletes what this file made: the application databases and the instances (their nodes go with them), then the servers and the datacenters they restrict. */
 async function clean() {
   await db.deleteFrom('appDatabase').where('name', 'like', `${PREFIX}%`).execute()
   await db.deleteFrom('dbInstance').where('name', 'like', `${PREFIX}%`).execute()
+  await db.deleteFrom('server').where('name', 'like', `${PREFIX}%`).execute()
   await db.deleteFrom('datacenter').where('name', 'like', `${PREFIX}%`).execute()
 }
 
@@ -71,8 +85,8 @@ const LIST = `query ($search: String, $sort: [DbInstanceSort!], $limit: Int, $of
 
 const MISSING = '0190aaaa-bbbb-7ccc-8ddd-eeeeffff0000'
 
-function node(datacenter: string, host: string, port = 27_017, nodeRole?: string) {
-  return { idDatacenter: datacenter, host, port, ...(nodeRole === undefined ? {} : { nodeRole }) }
+function node(idServer: string, host: string, port = 27_017, nodeRole?: string) {
+  return { idServer, addresses: [{ host, port }], ...(nodeRole === undefined ? {} : { nodeRole }) }
 }
 
 async function create(name: string, input: Record<string, unknown> = {}): Promise<{ id: string }> {
@@ -82,7 +96,7 @@ async function create(name: string, input: Record<string, unknown> = {}): Promis
       name: `${PREFIX}${name}`,
       topology: 'STANDALONE',
       environments: ['TESTING'],
-      nodes: [node(datacenters.home, `${name}.example.test`, 5432)],
+      nodes: [node(servers.home, `${name}.example.test`, 5432)],
       ...input
     }
   })
@@ -117,16 +131,19 @@ async function seed(
       .returning('id')
       .executeTakeFirstOrThrow()
 
-    // `hosts: []` leaves the instance with no node: an insert of no row is not SQL
-    const nodes = (hosts ?? [`${row.name}.example.test`]).map((host, position) => ({
-      idDbInstance: inserted.id,
-      idDatacenter: datacenter ?? datacenters.home,
-      host,
-      port: 5432,
-      position
-    }))
+    // `hosts: []` leaves the instance with no node
+    for (const [position, host] of (hosts ?? [`${row.name}.example.test`]).entries()) {
+      const added = await db
+        .insertInto('dbInstanceNode')
+        .values({ idDbInstance: inserted.id, idDatacenter: datacenter ?? datacenters.home, position })
+        .returning('id')
+        .executeTakeFirstOrThrow()
 
-    if (nodes.length > 0) await db.insertInto('dbInstanceNode').values(nodes).execute()
+      await db
+        .insertInto('dbInstanceNodeAddress')
+        .values({ idDbInstanceNode: added.id, position: 0, host, port: 5432 })
+        .execute()
+    }
     ids.set(row.name, inserted.id)
   }
 
@@ -143,9 +160,10 @@ async function names(variables: Record<string, unknown>): Promise<{ names: strin
 async function nodeRows(idDbInstance: string) {
   return await db
     .selectFrom('dbInstanceNode')
-    .select(['id', 'idDatacenter', 'host', 'port', 'nodeRole', 'position'])
+    .innerJoin('dbInstanceNodeAddress', 'dbInstanceNodeAddress.idDbInstanceNode', 'dbInstanceNode.id')
+    .select(['dbInstanceNode.id', 'idDatacenter', 'host', 'port', 'nodeRole', 'dbInstanceNode.position'])
     .where('idDbInstance', '=', idDbInstance)
-    .orderBy('position')
+    .orderBy('dbInstanceNode.position')
     .execute()
 }
 
@@ -164,9 +182,9 @@ describe('createDbInstance, dbInstance', () => {
         params: { authSource: 'admin', retryWrites: true, maxPoolSize: 20, ratio: 1.5 },
         notes: ' the main one ',
         nodes: [
-          node(datacenters.home, ' Mongo1.Example.Test ', 27_017, ' primary '),
-          node(datacenters.cloud, '10.0.0.6'),
-          node(datacenters.home, 'mongo3.example.test', 27_019, 'secondary')
+          node(servers.home, ' Mongo1.Example.Test ', 27_017, ' primary '),
+          node(servers.cloud, '10.0.0.6'),
+          node(servers.home, 'mongo3.example.test', 27_019, 'secondary')
         ]
       }
     })
@@ -250,7 +268,7 @@ describe('createDbInstance, dbInstance', () => {
         version: '  ',
         srvHost: null,
         notes: '',
-        nodes: [node(datacenters.home, 'redis1.example.test', 6379)]
+        nodes: [node(servers.home, 'redis1.example.test', 6379)]
       }
     })
 
@@ -271,7 +289,7 @@ describe('createDbInstance, dbInstance', () => {
     const answer = await gql(
       service,
       authorization,
-      `mutation { createDbInstance(input: { engine: POSTGRES, name: "${PREFIX}literal", topology: STANDALONE, environments: [TESTING], params: { sslmode: "require", pool: 5, on: true }, nodes: [{ idDatacenter: "${datacenters.home}", host: "db1", port: 5432 }] }) { params } }`
+      `mutation { createDbInstance(input: { engine: POSTGRES, name: "${PREFIX}literal", topology: STANDALONE, environments: [TESTING], params: { sslmode: "require", pool: 5, on: true }, nodes: [{ idServer: "${servers.home}", addresses: [{ host: "db1", port: 5432 }] }] }) { params } }`
     )
 
     expect(answer.data?.['createDbInstance']).toEqual({ params: { sslmode: 'require', pool: 5, on: true } })
@@ -296,7 +314,7 @@ describe('createDbInstance, dbInstance', () => {
             name: `${PREFIX}t${counter}`,
             topology,
             environments: ['TESTING'],
-            nodes: [node(datacenters.home, 'db1', 5432)]
+            nodes: [node(servers.home, 'db1', 5432)]
           }
         })
 
@@ -323,7 +341,7 @@ describe('createDbInstance, dbInstance', () => {
             topology: 'REPLICA_SET',
             environments: ['TESTING'],
             replicaSetName: 'mymaster',
-            nodes: [node(datacenters.home, 'a')]
+            nodes: [node(servers.home, 'a')]
           }
         })
       )
@@ -337,7 +355,7 @@ describe('createDbInstance, dbInstance', () => {
             topology: 'SHARDED',
             environments: ['TESTING'],
             replicaSetName: 'rs0',
-            nodes: [node(datacenters.home, 'a')]
+            nodes: [node(servers.home, 'a')]
           }
         })
       )
@@ -351,7 +369,7 @@ describe('createDbInstance, dbInstance', () => {
             topology: 'REPLICA_SET',
             environments: ['TESTING'],
             replicaSetName: 'rs0',
-            nodes: [node(datacenters.home, 'a')]
+            nodes: [node(servers.home, 'a')]
           }
         })
       )
@@ -359,20 +377,22 @@ describe('createDbInstance, dbInstance', () => {
   })
 
   it('refuses a name that is taken with CONFLICT, and leaves the first instance and its nodes as they were', async () => {
-    const first = await create('taken', { nodes: [node(datacenters.home, 'first.example.test', 5432)] })
+    const first = await create('taken', { nodes: [node(servers.home, 'first.example.test', 5432)] })
     const answer = await gql(service, authorization, CREATE, {
       input: {
         engine: 'POSTGRES',
         name: `${PREFIX}taken`,
         topology: 'STANDALONE',
         environments: ['TESTING'],
-        nodes: [node(datacenters.cloud, 'second.example.test', 5432)]
+        nodes: [node(servers.cloud, 'second.example.test', 5432)]
       }
     })
 
     expect(codesOf(answer)).toEqual(['CONFLICT'])
     expect((await nodeRows(first.id)).map((n) => n.host)).toEqual(['first.example.test'])
-    expect(await db.selectFrom('dbInstanceNode').select('id').where('host', '=', 'second.example.test').execute()).toEqual([])
+    expect(
+      await db.selectFrom('dbInstanceNodeAddress').select('id').where('host', '=', 'second.example.test').execute()
+    ).toEqual([])
     expect(service.reported).toEqual([])
   })
 
@@ -383,7 +403,7 @@ describe('createDbInstance, dbInstance', () => {
         name: `${PREFIX}ghost`,
         topology: 'STANDALONE',
         environments: ['TESTING'],
-        nodes: [node(datacenters.home, 'a', 5432), node(MISSING, 'b', 5432)]
+        nodes: [node(servers.home, 'a', 5432), node(MISSING, 'b', 5432)]
       }
     })
 
@@ -397,7 +417,7 @@ describe('createDbInstance, dbInstance', () => {
       name: `${PREFIX}bad`,
       topology: 'STANDALONE',
       environments: ['TESTING'],
-      nodes: [node(datacenters.home, 'a', 5432)]
+      nodes: [node(servers.home, 'a', 5432)]
     }
     const attempts: Record<string, unknown>[] = [
       { name: '   ' },
@@ -407,10 +427,10 @@ describe('createDbInstance, dbInstance', () => {
       { environments: ['QA'] },
       { name: `${PREFIX}${'x'.repeat(100)}` },
       { nodes: [] },
-      { nodes: [node(datacenters.home, 'a', 0)] },
-      { nodes: [node(datacenters.home, 'a', 65_536)] },
-      { nodes: [node(datacenters.home, 'https://a', 5432)] },
-      { nodes: [node(datacenters.home, 'a:5432', 5432)] },
+      { nodes: [node(servers.home, 'a', 0)] },
+      { nodes: [node(servers.home, 'a', 65_536)] },
+      { nodes: [node(servers.home, 'https://a', 5432)] },
+      { nodes: [node(servers.home, 'a:5432', 5432)] },
       { nodes: [node('not-a-uuid', 'a', 5432)] },
       { params: { nested: { a: 1 } } },
       { params: [1] },
@@ -440,6 +460,78 @@ describe('createDbInstance, dbInstance', () => {
   })
 })
 
+describe('the server of a node', () => {
+  const NODES = `query ($id: ID!) { dbInstance(id: $id) {
+    nodes { idDatacenter idServer serverName addresses { host port customHost customPort } host port } } }`
+
+  it("fills the defaults from the server's address and the engine's port, keeps what is written, and follows the server", async () => {
+    const idServer = await server('cloud', 'addressed', { privateIpv4: ['10.1.0.7', '10.1.0.8'] })
+    const { id } = await create('listens', {
+      nodes: [{ idServer, addresses: [{}, { port: 6000 }, { host: 'Public.Example.Test' }] }, { idServer }]
+    })
+    const read = async () => (await gql(service, authorization, NODES, { id })).data?.['dbInstance']
+    const listens = (host: string, port: number, customHost: string | null = null, customPort: number | null = null) => ({
+      host,
+      port,
+      customHost,
+      customPort
+    })
+    const onServer = {
+      idDatacenter: datacenters.cloud,
+      idServer,
+      serverName: `${PREFIX}addressed`,
+      host: '10.1.0.7',
+      port: 5432
+    }
+
+    expect(await read()).toEqual({
+      nodes: [
+        {
+          ...onServer,
+          addresses: [
+            listens('10.1.0.7', 5432),
+            listens('10.1.0.7', 6000, null, 6000),
+            listens('public.example.test', 5432, 'public.example.test')
+          ]
+        },
+        { ...onServer, addresses: [listens('10.1.0.7', 5432)] }
+      ]
+    })
+
+    await db
+      .updateTable('server')
+      .set({ privateIpv4: ['10.1.0.9'] })
+      .where('id', '=', idServer)
+      .execute()
+
+    expect(await read()).toMatchObject({ nodes: [{ host: '10.1.0.9' }, { host: '10.1.0.9' }] })
+    expect((await names({ search: '10.1.0.9' })).names).toEqual(['listens'])
+    expect((await names({ search: `${PREFIX}ADDRESSED` })).names).toEqual(['listens'])
+  })
+
+  it('refuses a server that has no address for a node that names no host, and one that is not there', async () => {
+    for (const nodes of [[{ idServer: servers.home }], [{ idServer: MISSING, addresses: [{ host: 'a' }] }]]) {
+      const answer = await gql(service, authorization, CREATE, {
+        input: { engine: 'POSTGRES', name: `${PREFIX}bare`, topology: 'STANDALONE', environments: ['TESTING'], nodes }
+      })
+
+      expect(codesOf(answer)).toEqual(['BAD_USER_INPUT'])
+    }
+  })
+
+  it('keeps a server that a node runs on from being deleted', async () => {
+    const idServer = await server('home', 'busy', { privateIpv4: ['10.2.0.1'] })
+    const { id } = await create('busy', { nodes: [{ idServer }] })
+    const remove = 'mutation ($id: ID!) { deleteServer(id: $id) }'
+
+    expect(codesOf(await gql(service, authorization, remove, { id: idServer }))).toEqual(['CONFLICT'])
+
+    await gql(service, authorization, DELETE, { id })
+
+    expect(await gql(service, authorization, remove, { id: idServer })).toEqual({ data: { deleteServer: true } })
+  })
+})
+
 describe('updateDbInstance', () => {
   it('updates only what the input names, moves updatedAt and keeps the nodes', async () => {
     const created = (
@@ -453,7 +545,7 @@ describe('updateDbInstance', () => {
           tls: true,
           params: { sslmode: 'require' },
           notes: 'n',
-          nodes: [node(datacenters.home, 'pg1.example.test', 5432, 'primary')]
+          nodes: [node(servers.home, 'pg1.example.test', 5432, 'primary')]
         }
       })
     ).data?.['createDbInstance'] as { id: string; updatedAt: string; nodes: { id: string }[] }
@@ -572,14 +664,14 @@ describe('updateDbInstance', () => {
           name: `${PREFIX}swap`,
           topology: 'CLUSTER',
           environments: ['TESTING'],
-          nodes: [node(datacenters.home, 'old1', 5432), node(datacenters.home, 'old2', 5432)]
+          nodes: [node(servers.home, 'old1', 5432), node(servers.home, 'old2', 5432)]
         }
       })
     ).data?.['createDbInstance'] as { id: string; nodes: { id: string }[] }
 
     const answer = await gql(service, authorization, UPDATE, {
       id: created.id,
-      input: { nodes: [node(datacenters.cloud, 'new1', 5433, 'primary'), node(datacenters.home, 'new2', 5434)] }
+      input: { nodes: [node(servers.cloud, 'new1', 5433, 'primary'), node(servers.home, 'new2', 5434)] }
     })
     const nodes = (
       answer.data?.['updateDbInstance'] as {
@@ -691,12 +783,12 @@ describe('updateDbInstance', () => {
 
     const target = await create('target', {
       notes: 'before',
-      nodes: [node(datacenters.home, 'keep1', 5432), node(datacenters.home, 'keep2', 5432)]
+      nodes: [node(servers.home, 'keep1', 5432), node(servers.home, 'keep2', 5432)]
     })
     const before = await nodeRows(target.id)
     const answer = await gql(service, authorization, UPDATE, {
       id: target.id,
-      input: { name: `${PREFIX}holder`, notes: 'after', nodes: [node(datacenters.cloud, 'lost', 5432)] }
+      input: { name: `${PREFIX}holder`, notes: 'after', nodes: [node(servers.cloud, 'lost', 5432)] }
     })
 
     expect(codesOf(answer)).toEqual(['CONFLICT'])
@@ -727,7 +819,7 @@ describe('updateDbInstance', () => {
       { params: null },
       { nodes: null },
       { nodes: [] },
-      { nodes: [node(datacenters.home, 'a b', 5432)] },
+      { nodes: [node(servers.home, 'a b', 5432)] },
       { params: { a: [1] } }
     ]
 
@@ -839,8 +931,6 @@ describe('dbInstances', () => {
           await db.selectFrom('dbInstance').select('id').where('name', '=', `${PREFIX}multi`).executeTakeFirstOrThrow()
         ).id,
         idDatacenter: datacenters.cloud,
-        host: 'multi2',
-        port: 3306,
         position: 1
       })
       .execute()
@@ -915,7 +1005,7 @@ describe('dbInstances', () => {
           srvHost: 's.example.test',
           params: { a: 1 },
           notes: 'n',
-          nodes: [node(datacenters.home, 'a', 1), node(datacenters.cloud, 'b', 2)]
+          nodes: [node(servers.home, 'a', 1), node(servers.cloud, 'b', 2)]
         }
       })
     ).data?.['createDbInstance'] as Record<string, unknown>
@@ -982,8 +1072,6 @@ describe('the sort of database instances', () => {
           nodes.map(([datacenter, position]) => ({
             idDbInstance: ids.get(name) as string,
             idDatacenter: place(datacenter),
-            host: `${datacenter}-${position}.example.test`,
-            port: 5432,
             position
           }))
         )

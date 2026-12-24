@@ -7,6 +7,7 @@ import {
   DB_INSTANCE_NAME_MAX,
   DB_INSTANCE_REPLICA_SET_NAME_MAX,
   DB_INSTANCE_VERSION_MAX,
+  DB_NODE_ADDRESSES_MAX,
   DB_NODE_ROLE_MAX,
   DB_NODES_MAX,
   DB_PARAMS_MAX_BYTES,
@@ -28,7 +29,10 @@ const DC2 = '0190aaaa-bbbb-7ccc-8ddd-eeeeffff0002'
 /** A host name of exactly 253 characters: three labels of 63 and a last one of 61. */
 const HOST_253 = [...'abc'.split('').map((letter) => letter.repeat(63)), 'd'.repeat(61)].join('.')
 
-const NODE = { idDatacenter: DC, host: 'db1.example.test', port: 5432 }
+const SRV = '0190aaaa-bbbb-7ccc-8ddd-eeeeffff0004'
+const NODE = { idServer: SRV, addresses: [{ host: 'db1.example.test', port: 5432 }] }
+/** `NODE` as `readNodes` answers it. */
+const READ = { idServer: SRV, nodeRole: null, addresses: [{ host: 'db1.example.test', port: 5432 }] }
 
 describe('the topologies of each engine', () => {
   it('are the ones of the brief', () => {
@@ -183,16 +187,20 @@ describe('readParams', () => {
 })
 
 describe('readNodes', () => {
-  it('answers each node validated, in order', () => {
+  const address = (entry: { host?: string | null; port?: number | null }) =>
+    readNodes([{ idServer: SRV, addresses: [entry] }])[0]?.addresses[0]
+
+  it('answers each node validated, in order, the server id in lower case', () => {
     expect(
       readNodes([
-        { idDatacenter: DC, host: ' DB1.Example.Test ', port: 5432, nodeRole: ' primary ' },
-        { idDatacenter: DC2, host: '10.0.0.6', port: 27017 }
+        { idServer: SRV.toUpperCase(), addresses: [{ host: ' DB1.Example.Test ', port: 5432 }], nodeRole: ' primary ' },
+        { idServer: DC2 }
       ])
     ).toStrictEqual([
-      { idDatacenter: DC, host: 'db1.example.test', port: 5432, nodeRole: 'primary' },
-      { idDatacenter: DC2, host: '10.0.0.6', port: 27017, nodeRole: null }
+      { idServer: SRV, nodeRole: 'primary', addresses: [{ host: 'db1.example.test', port: 5432 }] },
+      { idServer: DC2, nodeRole: null, addresses: [] }
     ])
+    expect(readNodes([{ idServer: SRV, addresses: null }])[0]?.addresses).toStrictEqual([])
   })
 
   it('takes 1 to 50 nodes', () => {
@@ -211,18 +219,37 @@ describe('readNodes', () => {
     expect(() => readNodes([{ ...NODE, nodeRole: 'r'.repeat(101) }])).toThrow(BAD_USER_INPUT)
   })
 
+  it('reads a part of an address that is absent, null or blank as the default', () => {
+    expect(address({})).toStrictEqual({ host: null, port: null })
+    expect(address({ host: null, port: null })).toStrictEqual({ host: null, port: null })
+    expect(address({ host: '  ', port: 6380 })).toStrictEqual({ host: null, port: 6380 })
+    expect(address({ host: '10.0.0.6' })).toStrictEqual({ host: '10.0.0.6', port: null })
+  })
+
   it('takes ports 1 to 65535', () => {
-    expect(readNodes([{ ...NODE, port: 1 }])[0]?.port).toBe(1)
-    expect(readNodes([{ ...NODE, port: 65_535 }])[0]?.port).toBe(65_535)
-    expect(() => readNodes([{ ...NODE, port: 0 }])).toThrow(BAD_USER_INPUT)
-    expect(() => readNodes([{ ...NODE, port: 65_536 }])).toThrow(BAD_USER_INPUT)
+    expect(address({ port: 1 })?.port).toBe(1)
+    expect(address({ port: 65_535 })?.port).toBe(65_535)
+    expect(() => address({ port: 0 })).toThrow(BAD_USER_INPUT)
+    expect(() => address({ port: 65_536 })).toThrow(BAD_USER_INPUT)
+  })
+
+  it('takes up to 32 addresses, none written twice', () => {
+    const ports = (count: number) => Array.from({ length: count }, (_, index) => ({ port: index + 1 }))
+
+    expect(DB_NODE_ADDRESSES_MAX).toBe(32)
+    expect(readNodes([{ idServer: SRV, addresses: ports(32) }])[0]?.addresses).toHaveLength(32)
+    expect(() => readNodes([{ idServer: SRV, addresses: ports(33) }])).toThrow(BAD_USER_INPUT)
+    expect(() => readNodes([{ idServer: SRV, addresses: [{ host: 'a' }, { host: ' A ' }] }])).toThrow(BAD_USER_INPUT)
+    expect(() => readNodes([{ idServer: SRV, addresses: [{}, { host: '' }] }])).toThrow(BAD_USER_INPUT)
+    expect(
+      readNodes([{ idServer: SRV, addresses: [{ host: 'a' }, { host: 'a', port: 2 }, { port: 2 }] }])[0]?.addresses
+    ).toHaveLength(3)
   })
 
   it.each([
-    ['a datacenter id that is no UUID', { ...NODE, idDatacenter: 'nope' }],
-    ['a host with a scheme', { ...NODE, host: 'https://db1' }],
-    ['a blank host', { ...NODE, host: ' ' }],
-    ['a bad node after a good one', { ...NODE, host: 'a b' }]
+    ['a server id that is no UUID', { ...NODE, idServer: 'nope' }],
+    ['a host with a scheme', { idServer: SRV, addresses: [{ host: 'https://db1' }] }],
+    ['a bad node after a good one', { idServer: SRV, addresses: [{ host: 'a b' }] }]
   ])('refuses %s', (_label, node) => {
     expect(() => readNodes([NODE, node])).toThrow(BAD_USER_INPUT)
   })
@@ -273,7 +300,7 @@ describe('readDbInstanceCreate', () => {
   it('writes the columns the input names, with the engine, the name, the topology and the environments always there, and the nodes apart', () => {
     expect(readDbInstanceCreate(MINIMAL)).toStrictEqual({
       values: { engine: 'postgres', name: 'pg-main', topology: 'standalone', environments: ['testing'] },
-      nodes: [{ idDatacenter: DC, host: 'db1.example.test', port: 5432, nodeRole: null }]
+      nodes: [READ]
     })
     expect(
       readDbInstanceCreate({
@@ -345,7 +372,7 @@ describe('readDbInstanceCreate', () => {
     ['null params', { params: null }],
     ['params that are nested', { params: { a: { b: 1 } } }],
     ['no node', { nodes: [] }],
-    ['a bad node', { nodes: [{ ...NODE, port: 0 }] }],
+    ['a bad node', { nodes: [{ idServer: SRV, addresses: [{ port: 0 }] }] }],
     ['a srv host with a scheme', { engine: 'mongodb', srvHost: 'mongodb+srv://x' }],
     ['a version over 50 characters', { version: 'v'.repeat(51) }],
     ['a replica set name over 100 characters', { engine: 'mongodb', topology: 'replica_set', replicaSetName: 'r'.repeat(101) }],
@@ -390,10 +417,9 @@ describe('readDbInstanceUpdate', () => {
   })
 
   it('answers the node list apart, validated, when the input names it', () => {
-    expect(readDbInstanceUpdate({ nodes: [{ ...NODE, host: 'DB1.example.test' }] })).toStrictEqual({
-      values: {},
-      nodes: [{ idDatacenter: DC, host: 'db1.example.test', port: 5432, nodeRole: null }]
-    })
+    expect(
+      readDbInstanceUpdate({ nodes: [{ idServer: SRV, addresses: [{ host: 'DB1.example.test', port: 5432 }] }] })
+    ).toStrictEqual({ values: {}, nodes: [READ] })
   })
 
   it('clears the version, the replica set name, the SRV host and the notes with null or a blank text', () => {
@@ -422,7 +448,7 @@ describe('readDbInstanceUpdate', () => {
     ['null params', { params: null }],
     ['null nodes', { nodes: null }],
     ['an empty node list', { nodes: [] }],
-    ['a bad node', { nodes: [{ ...NODE, host: 'a b' }] }],
+    ['a bad node', { nodes: [{ idServer: SRV, addresses: [{ host: 'a b' }] }] }],
     ['a bad host in srvHost', { srvHost: 'a b' }],
     ['params with an array', { params: [1] }]
   ])('refuses %s', (_label, change) => {
@@ -439,12 +465,26 @@ describe('toDbInstance', () => {
       idDbInstance: 'i',
       idDatacenter: DC,
       datacenterName: 'Hetzner',
-      host,
-      port: 5432,
+      idServer: null,
+      server: undefined,
+      addresses: [{ host, port: null }],
       nodeRole: null,
       position,
       createdAt: created,
       updatedAt: updated
+    })
+
+    const answered = (id: string, host: string, position: number) => ({
+      id,
+      idDatacenter: DC,
+      datacenterName: 'Hetzner',
+      idServer: null,
+      serverName: null,
+      addresses: [{ host, port: 5432, customHost: host, customPort: null }],
+      host,
+      port: 5432,
+      nodeRole: null,
+      position
     })
 
     expect(
@@ -478,10 +518,7 @@ describe('toDbInstance', () => {
       srvHost: null,
       params: { a: 1 },
       notes: 'n',
-      nodes: [
-        { id: 'n2', idDatacenter: DC, datacenterName: 'Hetzner', host: 'b', port: 5432, nodeRole: null, position: 7 },
-        { id: 'n1', idDatacenter: DC, datacenterName: 'Hetzner', host: 'a', port: 5432, nodeRole: null, position: 3 }
-      ],
+      nodes: [answered('n2', 'b', 7), answered('n1', 'a', 3)],
       createdAt: '2026-11-28T10:00:00.123Z',
       updatedAt: '2026-11-28T11:30:00.456Z'
     })

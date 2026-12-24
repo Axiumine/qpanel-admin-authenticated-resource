@@ -1,9 +1,10 @@
+import { defaultServerAddress } from '@axiumine/qpanel-common/connection/defaults'
 import type { Database, DbEngine, Environment } from '@axiumine/qpanel-common/db/schema'
 import { type ExpressionBuilder, type Kysely, sql } from 'kysely'
 
 import type { RequestContext } from '../../context.mts'
 import { AppError } from '../../errors/appError.mts'
-import { orNotFound, readId, readReferenceId } from '../../input/id.mts'
+import { orBadReference, orNotFound, readId, readReferenceId } from '../../input/id.mts'
 import { ifGiven } from '../../input/text.mts'
 import {
   orderBySort,
@@ -15,6 +16,7 @@ import {
   type SortArg,
   type SortExpressions
 } from '../../lists/lists.mts'
+import { serversById } from '../server/query.mts'
 import {
   assertCoherent,
   type DbInstanceCreateInput,
@@ -95,7 +97,7 @@ interface Filters {
 
 /**
  * The instances the filters and the search keep (all of them without any), still to be counted or selected. The search matches the
- * name, the version, the replica set name, the SRV host and the host of any node. `idDatacenter` keeps the instances that have a
+ * name, the version, the replica set name, the SRV host and, of any node, a host written for it and its server's name and addresses. `idDatacenter` keeps the instances that have a
  * node in that datacenter. `environment` keeps every instance that serves that environment, alone or among others.
  */
 function matching(db: Kysely<Database>, filters: Filters) {
@@ -112,9 +114,21 @@ function matching(db: Kysely<Database>, filters: Filters) {
         eb.exists(
           eb
             .selectFrom('dbInstanceNode')
+            .leftJoin('dbInstanceNodeAddress', 'dbInstanceNodeAddress.idDbInstanceNode', 'dbInstanceNode.id')
+            .leftJoin('server', 'server.id', 'dbInstanceNode.idServer')
             .select('dbInstanceNode.id')
             .whereRef('dbInstanceNode.idDbInstance', '=', 'dbInstance.id')
-            .where('dbInstanceNode.host', 'ilike', pattern)
+            .where((node) =>
+              node.or([
+                node('dbInstanceNodeAddress.host', 'ilike', pattern),
+                node('server.name', 'ilike', pattern),
+                node(
+                  sql<string>`array_to_string(${node.ref('server.privateIpv4')} || ${node.ref('server.publicIpv4')} || ${node.ref('server.privateIpv6')} || ${node.ref('server.publicIpv6')} || ${node.ref('server.floatingIps')}, ' ')`,
+                  'ilike',
+                  pattern
+                )
+              ])
+            )
         )
       ])
     )
@@ -141,11 +155,12 @@ function matching(db: Kysely<Database>, filters: Filters) {
 }
 
 /**
- * The nodes of these instances, with their datacenter's name, in the order of each instance's list: one statement for all of them.
+ * The nodes of these instances, with their datacenter's name, their server and their addresses, in the order of each instance's
+ * list: one statement for the nodes, one for their addresses and one for their servers, whatever their number.
  * ⚠️ `ids` is never empty (an `in ()` is not SQL): an instance has an id, and a page with no instance never asks.
  */
 async function nodesOf(db: Kysely<Database>, ids: readonly string[]): Promise<DbNodeRow[]> {
-  return await db
+  const nodes = await db
     .selectFrom('dbInstanceNode')
     .innerJoin('datacenter', 'datacenter.id', 'dbInstanceNode.idDatacenter')
     .selectAll('dbInstanceNode')
@@ -154,6 +169,20 @@ async function nodesOf(db: Kysely<Database>, ids: readonly string[]): Promise<Db
     .orderBy('dbInstanceNode.position')
     .orderBy('dbInstanceNode.id')
     .execute()
+  const addresses = await db
+    .selectFrom('dbInstanceNodeAddress')
+    .innerJoin('dbInstanceNode', 'dbInstanceNode.id', 'dbInstanceNodeAddress.idDbInstanceNode')
+    .selectAll('dbInstanceNodeAddress')
+    .where('dbInstanceNode.idDbInstance', 'in', ids)
+    .orderBy('dbInstanceNodeAddress.position')
+    .execute()
+  const servers = await serversById(db, [...new Set(nodes.flatMap(({ idServer }) => (idServer === null ? [] : [idServer])))])
+
+  return nodes.map((node) => ({
+    ...node,
+    server: servers.get(node.idServer),
+    addresses: addresses.filter((address) => address.idDbInstanceNode === node.id)
+  }))
 }
 
 /** The instance `id` as GraphQL answers it, or `NOT_FOUND`. */
@@ -211,25 +240,53 @@ export async function getDbInstance(_parent: unknown, args: { id: string }, { db
   return loadDbInstance(db, readId(args.id))
 }
 
-/** `BAD_USER_INPUT` unless every datacenter the nodes name exists: a node cannot be in one that is not there. */
-async function requireDatacenters(db: Kysely<Database>, nodes: readonly DbNodeValues[]): Promise<void> {
-  const ids = [...new Set(nodes.map((node) => node.idDatacenter))]
-  const rows = await db.selectFrom('datacenter').select('id').where('id', 'in', ids).execute()
+/** A node with the datacenter of its server, ready to be written. */
+type PlacedNode = DbNodeValues & { readonly idDatacenter: string }
 
-  if (rows.length !== ids.length) throw new AppError('BAD_USER_INPUT')
+/**
+ * Each node with its server's datacenter. `BAD_USER_INPUT` for a server that does not exist, and for a node that would listen on
+ * the default address of a server that has none.
+ */
+async function placeNodes(db: Kysely<Database>, nodes: readonly DbNodeValues[]): Promise<PlacedNode[]> {
+  const servers = await serversById(db, [...new Set(nodes.map((node) => node.idServer))])
+
+  return nodes.map((node) => {
+    const server = orBadReference(servers.get(node.idServer))
+    const usesDefault = node.addresses.length === 0 || node.addresses.some(({ host }) => host === null)
+
+    if (usesDefault && defaultServerAddress(server) === null) throw new AppError('BAD_USER_INPUT')
+
+    return { ...node, idDatacenter: server.idDatacenter }
+  })
 }
 
-/** Writes `nodes` as the instance's whole list: `position` is the index. */
-async function insertNodes(db: Kysely<Database>, idDbInstance: string, nodes: readonly DbNodeValues[]): Promise<void> {
-  await db
+/** Writes `nodes` as the instance's whole list, each with its addresses: `position` is the index, in both. */
+async function insertNodes(db: Kysely<Database>, idDbInstance: string, nodes: readonly PlacedNode[]): Promise<void> {
+  const rows = await db
     .insertInto('dbInstanceNode')
-    .values(nodes.map((node, position) => ({ ...node, idDbInstance, position })))
+    .values(
+      nodes.map(({ idServer, nodeRole, idDatacenter }, position) => ({
+        idServer,
+        nodeRole,
+        idDatacenter,
+        idDbInstance,
+        position
+      }))
+    )
+    .returning(['id', 'position'])
     .execute()
+  const addresses = rows.flatMap((row) =>
+    nodes
+      .filter((_node, position) => position === row.position)
+      .flatMap((node) => node.addresses.map((address, position) => ({ ...address, idDbInstanceNode: row.id, position })))
+  )
+
+  if (addresses.length > 0) await db.insertInto('dbInstanceNodeAddress').values(addresses).execute()
 }
 
 /**
  * `Mutation.createDbInstance`: the instance and its nodes in one transaction. A taken name is the database's unique violation,
- * `CONFLICT`. Every datacenter a node names must exist (`BAD_USER_INPUT`).
+ * `CONFLICT`. Every server a node names must exist (`BAD_USER_INPUT`, see `placeNodes`).
  */
 export async function createDbInstance(
   _parent: unknown,
@@ -238,11 +295,10 @@ export async function createDbInstance(
 ): Promise<DbInstanceView> {
   const { values, nodes } = readDbInstanceCreate(args.input)
   const id = await db.transaction().execute(async (trx) => {
-    await requireDatacenters(trx, nodes)
-
+    const placed = await placeNodes(trx, nodes)
     const row = await trx.insertInto('dbInstance').values(values).returning('id').executeTakeFirstOrThrow()
 
-    await insertNodes(trx, row.id, nodes)
+    await insertNodes(trx, row.id, placed)
 
     return row.id
   })
@@ -285,9 +341,10 @@ export async function updateDbInstance(
     })
 
     if (nodes !== undefined) {
-      await requireDatacenters(trx, nodes)
+      const placed = await placeNodes(trx, nodes)
+
       await trx.deleteFrom('dbInstanceNode').where('idDbInstance', '=', id).execute()
-      await insertNodes(trx, id, nodes)
+      await insertNodes(trx, id, placed)
     }
 
     await trx

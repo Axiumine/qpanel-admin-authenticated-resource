@@ -1,5 +1,17 @@
 export const typeDefs = /* GraphQL */ `
   """
+  One thing a node listens on. host and port are what a connection uses: what was written for the node, else the default, which is
+  its server's address (the first private IPv4, public IPv4, private IPv6, public IPv6 or floating one) and its engine's port
+  (26379 for a Redis node whose role is sentinel). customHost and customPort are what was written, null for a default.
+  """
+  type DbInstanceNodeAddress {
+    host: String!
+    port: Int!
+    customHost: String
+    customPort: Int
+  }
+
+  """
   One server of a database instance: where it runs and how it is reached.
   """
   type DbInstanceNode {
@@ -12,9 +24,24 @@ export const typeDefs = /* GraphQL */ `
     datacenterName: String!
 
     """
-    A host name or an IP literal, lower case, with no scheme, port or path.
+    The server the node runs on. Null only for a node written before a node named one.
+    """
+    idServer: ID
+    serverName: String
+
+    """
+    What the node listens on, at least one, in the order they were written.
+    """
+    addresses: [DbInstanceNodeAddress!]!
+
+    """
+    The host of the first address: a host name or an IP literal, lower case, with no scheme, port or path.
     """
     host: String!
+
+    """
+    The port of the first address.
+    """
     port: Int!
 
     """
@@ -113,13 +140,22 @@ export const typeDefs = /* GraphQL */ `
   }
 
   """
-  One server of an instance. idDatacenter must name a datacenter (BAD_USER_INPUT otherwise). host is a host name (one or more
-  labels) or an IP literal, up to 253 characters. port is 1 to 65535. nodeRole is up to 100 characters.
+  A host and a port a node listens on. host is a host name (one or more labels) or an IP literal, up to 253 characters; left out,
+  null or blank for the server's address. port is 1 to 65535; left out or null for the engine's port.
+  """
+  input DbInstanceNodeAddressInput {
+    host: String
+    port: Int
+  }
+
+  """
+  One server of an instance. idServer must name a server (BAD_USER_INPUT otherwise); the node is in that server's datacenter.
+  addresses has up to 32 entries, none twice; left out or empty for the defaults alone. A server with no address of its own needs
+  a host in every entry, and at least one entry. nodeRole is up to 100 characters.
   """
   input DbInstanceNodeInput {
-    idDatacenter: ID!
-    host: String!
-    port: Int!
+    idServer: ID!
+    addresses: [DbInstanceNodeAddressInput!]
     nodeRole: String
   }
 
@@ -189,8 +225,8 @@ export const typeDefs = /* GraphQL */ `
 
   extend type Query {
     """
-    A page of database instances. search matches the name, the version, the replica set name, the SRV host and the host of any node
-    anywhere in them, ignoring case (% and _ match themselves). engine keeps exactly that engine; environment keeps every instance
+    A page of database instances. search matches the name, the version, the replica set name, the SRV host and, of any node, a host
+    written for it and its server's name and addresses, anywhere in them, ignoring case (% and _ match themselves). engine keeps exactly that engine; environment keeps every instance
     that serves that environment, alone or among others; idDatacenter keeps the instances that have a node in that datacenter. sort
     defaults to NAME ASC; limit is 1 to 100; ties are broken by id, so pages are stable. Errors: BAD_USER_INPUT.
     """
@@ -212,7 +248,7 @@ export const typeDefs = /* GraphQL */ `
 
   extend type Mutation {
     """
-    Errors: BAD_USER_INPUT (a field, the engine and topology together, a node or a datacenter that does not exist is refused),
+    Errors: BAD_USER_INPUT (a field, the engine and topology together, a node or a server that does not exist is refused),
     CONFLICT (the name is taken).
     """
     createDbInstance(input: DbInstanceInput!): DbInstance!
