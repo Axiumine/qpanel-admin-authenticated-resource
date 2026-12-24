@@ -895,11 +895,15 @@ describe('the database instance schema', () => {
       id: 'ID!',
       idDatacenter: 'ID!',
       datacenterName: 'String!',
+      idServer: 'ID',
+      serverName: 'String',
+      addresses: '[DbInstanceNodeAddress!]!',
       host: 'String!',
       port: 'Int!',
       nodeRole: 'String',
       position: 'Int!'
     })
+    expect(typesOf('DbInstanceNodeAddress')).toEqual({ host: 'String!', port: 'Int!', customHost: 'String', customPort: 'Int' })
   })
 
   it('requires the engine, the name, the topology, the environments and the nodes on create, and none on update, which has no engine', () => {
@@ -928,7 +932,12 @@ describe('the database instance schema', () => {
       notes: 'String',
       nodes: '[DbInstanceNodeInput!]'
     })
-    expect(typesOf('DbInstanceNodeInput')).toEqual({ idDatacenter: 'ID!', host: 'String!', port: 'Int!', nodeRole: 'String' })
+    expect(typesOf('DbInstanceNodeInput')).toEqual({
+      idServer: 'ID!',
+      addresses: '[DbInstanceNodeAddressInput!]',
+      nodeRole: 'String'
+    })
+    expect(typesOf('DbInstanceNodeAddressInput')).toEqual({ host: 'String', port: 'Int' })
   })
 
   it('lists with the arguments every list has and the three filters', () => {

@@ -57,6 +57,7 @@ async function clean() {
   }
 
   await db.deleteFrom('dbInstance').where('name', 'like', `${PREFIX}%`).execute()
+  await db.deleteFrom('server').where('name', 'like', `${PREFIX}%`).execute()
   await db.deleteFrom('datacenter').where('name', 'like', `${PREFIX}%`).execute()
 
   const clients = await db.selectFrom('client').select('id').where('legalName', 'like', `${PREFIX}%`).execute()
@@ -878,6 +879,13 @@ describe('appDatabaseUser, DbInstance.appDatabases and the connection data', () 
         .returning('id')
         .executeTakeFirstOrThrow()
     ).id
+    const idServer = (
+      await db
+        .insertInto('server')
+        .values({ idDatacenter: datacenter, name: `${PREFIX}db` })
+        .returning('id')
+        .executeTakeFirstOrThrow()
+    ).id
     const created = await gql(
       service,
       authorization,
@@ -892,9 +900,9 @@ describe('appDatabaseUser, DbInstance.appDatabases and the connection data', () 
           tls: true,
           params: { authSource: 'admin' },
           nodes: [
-            { idDatacenter: datacenter, host: 'c.example.test', port: 27_019 },
-            { idDatacenter: datacenter, host: 'a.example.test', port: 27_017 },
-            { idDatacenter: datacenter, host: 'b.example.test', port: 27_018 }
+            { idServer, addresses: [{ host: 'c.example.test', port: 27_019 }] },
+            { idServer, addresses: [{ host: 'a.example.test', port: 27_017 }] },
+            { idServer, addresses: [{ host: 'b.example.test', port: 27_018 }] }
           ]
         }
       }

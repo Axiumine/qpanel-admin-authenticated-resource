@@ -24,6 +24,8 @@ const ID = '0190aaaa-bbbb-7ccc-8ddd-eeeeffff0000'
 const SECOND = '0190aaaa-bbbb-7ccc-8ddd-eeeeffff0003'
 const DC = '0190aaaa-bbbb-7ccc-8ddd-eeeeffff0001'
 const DC2 = '0190aaaa-bbbb-7ccc-8ddd-eeeeffff0002'
+const SRV = '0190aaaa-bbbb-7ccc-8ddd-eeeeffff0004'
+const SRV2 = '0190aaaa-bbbb-7ccc-8ddd-eeeeffff0005'
 const CREATED = new Date('2026-11-28T10:00:00.123Z')
 const UPDATED = new Date('2026-11-28T11:30:00.456Z')
 
@@ -46,14 +48,13 @@ function instanceRow(id = ID, extra: Record<string, unknown> = {}): Record<strin
   }
 }
 
-function nodeRow(id: string, idDbInstance: string, host: string, position: number): Record<string, unknown> {
+function nodeRow(id: string, idDbInstance: string, position: number): Record<string, unknown> {
   return {
     id,
     id_db_instance: idDbInstance,
     id_datacenter: DC,
     datacenter_name: 'Hetzner FSN1',
-    host,
-    port: 27017,
+    id_server: SRV,
     node_role: 'primary',
     position,
     created_at: CREATED,
@@ -61,12 +62,44 @@ function nodeRow(id: string, idDbInstance: string, host: string, position: numbe
   }
 }
 
+function addressRow(idNode: string, host: string | null, port: number | null = null): Record<string, unknown> {
+  return { id_db_instance_node: idNode, host, port }
+}
+
+function serverRow(id = SRV, extra: Record<string, unknown> = {}): Record<string, unknown> {
+  return {
+    id,
+    id_datacenter: DC,
+    datacenter_name: 'Hetzner FSN1',
+    name: 'db-1',
+    notes: null,
+    public_ipv4: ['203.0.113.7'],
+    public_ipv6: [],
+    private_ipv4: ['10.0.0.7'],
+    private_ipv6: [],
+    floating_ips: [],
+    cpu_count: null,
+    ram_gb: null,
+    monthly_price_cents: null,
+    renewal_months: null,
+    id_iso_image: null,
+    created_at: CREATED,
+    updated_at: UPDATED,
+    ...extra
+  }
+}
+
+/** A server with no address of its own. */
+const BARE = { public_ipv4: [], private_ipv4: [] }
+
 /** What the fake PostgreSQL answers: the first entry whose pattern the statement matches, no rows when none does. */
 function answering(...entries: [RegExp, Record<string, unknown>[]][]): (sql: string) => Record<string, unknown>[] {
   return (sql) => entries.find(([pattern]) => pattern.test(sql))?.[1] ?? []
 }
 
-const DATACENTERS = /^select "id" from "qpanel"."datacenter" where "id" in /u
+const SERVERS = /^select "qpanel"."server".\*, /u
+const INSERT_NODES = /^insert into "qpanel"."db_instance_node" /u
+const ADDRESSES = /^select "qpanel"."db_instance_node_address".\*/u
 const CURRENT =
   /^select "engine", "topology", "replica_set_name", "srv_host" from "qpanel"."db_instance" where "id" = \$1 for update$/u
 const INSERT_INSTANCE = /^insert into "qpanel"."db_instance" /u
@@ -75,6 +108,17 @@ const NODES = /^select "qpanel"."db_instance_node".\*, /u
 
 const NODES_SQL =
   'select "qpanel"."db_instance_node".*, "qpanel"."datacenter"."name" as "datacenter_name" from "qpanel"."db_instance_node" inner join "qpanel"."datacenter" on "qpanel"."datacenter"."id" = "qpanel"."db_instance_node"."id_datacenter" where "qpanel"."db_instance_node"."id_db_instance" in ($1) order by "qpanel"."db_instance_node"."position", "qpanel"."db_instance_node"."id"'
+const ADDRESSES_SQL =
+  'select "qpanel"."db_instance_node_address".* from "qpanel"."db_instance_node_address" inner join "qpanel"."db_instance_node" on "qpanel"."db_instance_node"."id" = "qpanel"."db_instance_node_address"."id_db_instance_node" where "qpanel"."db_instance_node"."id_db_instance" in ($1) order by "qpanel"."db_instance_node_address"."position"'
+const SERVERS_SQL =
+  'select "qpanel"."server".*, "qpanel"."datacenter"."name" as "datacenter_name" from "qpanel"."server" inner join "qpanel"."datacenter" on "qpanel"."datacenter"."id" = "qpanel"."server"."id_datacenter" where "qpanel"."server"."id" in ($1)'
+
+/** The three statements that read the nodes of one instance. */
+const READ_NODES = [
+  { sql: NODES_SQL, parameters: [ID] },
+  { sql: ADDRESSES_SQL, parameters: [ID] },
+  { sql: SERVERS_SQL, parameters: [SRV] }
+]
 
 /** `select db_instance`, `insert db_instance_node`: the verb and the table of every statement, to compare the order of what was sent. */
 function steps(app: TestApp): string[] {
@@ -86,7 +130,7 @@ function steps(app: TestApp): string[] {
 }
 
 const FIELDS = `id engine name version topology replicaSetName environments tls srvHost params notes createdAt updatedAt
-  nodes { id idDatacenter datacenterName host port nodeRole position }`
+  nodes { id idDatacenter datacenterName idServer serverName addresses { host port customHost customPort } host port nodeRole position }`
 const EXPECTED = {
   id: ID,
   engine: 'MONGODB',
@@ -106,6 +150,9 @@ const EXPECTED = {
       id: SECOND,
       idDatacenter: DC,
       datacenterName: 'Hetzner FSN1',
+      idServer: SRV,
+      serverName: 'db-1',
+      addresses: [{ host: 'a.example.test', port: 27017, customHost: 'a.example.test', customPort: null }],
       host: 'a.example.test',
       port: 27017,
       nodeRole: 'primary',
@@ -116,16 +163,24 @@ const EXPECTED = {
 const CREATE = `mutation ($input: DbInstanceInput!) { createDbInstance(input: $input) { ${FIELDS} } }`
 const UPDATE = `mutation ($id: ID!, $input: DbInstanceUpdateInput!) { updateDbInstance(id: $id, input: $input) { ${FIELDS} } }`
 
-const NODE = { idDatacenter: DC, host: 'A.example.test', port: 27_017 }
+const NODE = { idServer: SRV, addresses: [{ host: 'A.example.test', port: 27_017 }] }
 const MONGO = { engine: 'MONGODB', name: 'mongo-main', topology: 'REPLICA_SET', environments: ['PRODUCTION'], nodes: [NODE] }
 
 /** What the statements of a create or an update that finds everything answer. */
 const WORKING = answering(
-  [DATACENTERS, [{ id: DC }]],
+  [SERVERS, [serverRow()]],
+  [
+    INSERT_NODES,
+    [
+      { id: SECOND, position: 0 },
+      { id: ID, position: 1 }
+    ]
+  ],
+  [ADDRESSES, [addressRow(SECOND, 'a.example.test')]],
   [CURRENT, [{ engine: 'mongodb', topology: 'replica_set', replica_set_name: 'rs0', srv_host: null }]],
   [INSERT_INSTANCE, [{ id: ID }]],
   [INSTANCE, [instanceRow()]],
-  [NODES, [nodeRow(SECOND, ID, 'a.example.test', 0)]],
+  [NODES, [nodeRow(SECOND, ID, 0)]],
   [/count\(/u, [{ total: '1' }]],
   [/^select \* from "qpanel"."db_instance"/u, [instanceRow()]],
   [/^delete from "qpanel"."db_instance" /u, [{ id: ID }]]
@@ -137,7 +192,7 @@ const OPERATIONS: [string, string][] = [
   ['dbInstance', `{ dbInstance(id: "${ID}") { id } }`],
   [
     'createDbInstance',
-    `mutation { createDbInstance(input: { engine: POSTGRES, name: "x", topology: STANDALONE, environments: [TESTING], nodes: [{ idDatacenter: "${DC}", host: "db1", port: 5432 }] }) { id } }`
+    `mutation { createDbInstance(input: { engine: POSTGRES, name: "x", topology: STANDALONE, environments: [TESTING], nodes: [{ idServer: "${SRV}", addresses: [{ host: "db1", port: 5432 }] }] }) { id } }`
   ],
   ['updateDbInstance', `mutation { updateDbInstance(id: "${ID}", input: {}) { id } }`],
   ['deleteDbInstance', `mutation { deleteDbInstance(id: "${ID}") }`]
@@ -165,20 +220,14 @@ describe('every operation of the database instance module', () => {
 })
 
 describe('dbInstances over a fake PostgreSQL', () => {
-  it('lists a page with the nodes of every instance in it, read in one statement, and the total', async () => {
+  it('lists a page with the nodes of every instance in it, their addresses and servers read in one statement each, and the total', async () => {
     const app = await start({
       db: {
         rows: answering(
           [/count\(/u, [{ total: '7' }]],
-          [
-            NODES,
-            [
-              nodeRow('n2', SECOND, 'b2', 0),
-              nodeRow('n1', ID, 'b1', 1),
-              nodeRow('n0', ID, 'b0', 0),
-              nodeRow('n3', SECOND, 'b3', 1)
-            ]
-          ],
+          [NODES, [nodeRow('n2', SECOND, 0), nodeRow('n1', ID, 1), nodeRow('n0', ID, 0), nodeRow('n3', SECOND, 1)]],
+          [ADDRESSES, ['n0', 'n1', 'n2', 'n3'].map((id) => addressRow(id, id.replace('n', 'b')))],
+          [SERVERS, [serverRow()]],
           [/^select \* from "qpanel"."db_instance"/u, [instanceRow(ID), instanceRow(SECOND, { name: 'other' })]]
         )
       }
@@ -216,6 +265,10 @@ describe('dbInstances over a fake PostgreSQL', () => {
     const nodes = app.fakeDb.queries.filter((query) => NODES.test(query.sql))
 
     expect(nodes).toEqual([{ sql: NODES_SQL.replace('($1)', '($1, $2)'), parameters: [ID, SECOND] }])
+    expect(app.fakeDb.queries.filter((query) => ADDRESSES.test(query.sql))).toEqual([
+      { sql: ADDRESSES_SQL.replace('($1)', '($1, $2)'), parameters: [ID, SECOND] }
+    ])
+    expect(app.fakeDb.queries.filter((query) => SERVERS.test(query.sql))).toEqual([{ sql: SERVERS_SQL, parameters: [SRV] }])
 
     const items = app.fakeDb.queries.find((query) => query.sql.startsWith('select * from'))
 
@@ -234,7 +287,7 @@ describe('dbInstances over a fake PostgreSQL', () => {
     expect(steps(app).sort()).toEqual(['select db_instance', 'select db_instance'])
   })
 
-  it('searches the name, the version, the replica set name, the SRV host and the host of any node, escaped, as parameters', async () => {
+  it('searches the name, the version, the replica set name, the SRV host and the hosts and servers of the nodes, escaped, as parameters', async () => {
     const app = await start({ db: { rows: (sql) => (sql.includes('count(') ? [{ total: '0' }] : []) } })
 
     await app.post({ query: '{ dbInstances(search: "  100%_x\\\\ ") { total } }' })
@@ -242,15 +295,15 @@ describe('dbInstances over a fake PostgreSQL', () => {
     const pattern = '%100\\%\\_x\\\\%'
     const [items, count] = [...app.fakeDb.queries].sort((a) => (a.sql.includes('count(') ? 1 : -1))
     const where =
-      ' where ("qpanel"."db_instance"."name" ilike $1 or "qpanel"."db_instance"."version" ilike $2 or "qpanel"."db_instance"."replica_set_name" ilike $3 or "qpanel"."db_instance"."srv_host" ilike $4 or exists (select "qpanel"."db_instance_node"."id" from "qpanel"."db_instance_node" where "qpanel"."db_instance_node"."id_db_instance" = "qpanel"."db_instance"."id" and "qpanel"."db_instance_node"."host" ilike $5))'
+      ' where ("qpanel"."db_instance"."name" ilike $1 or "qpanel"."db_instance"."version" ilike $2 or "qpanel"."db_instance"."replica_set_name" ilike $3 or "qpanel"."db_instance"."srv_host" ilike $4 or exists (select "qpanel"."db_instance_node"."id" from "qpanel"."db_instance_node" left join "qpanel"."db_instance_node_address" on "qpanel"."db_instance_node_address"."id_db_instance_node" = "qpanel"."db_instance_node"."id" left join "qpanel"."server" on "qpanel"."server"."id" = "qpanel"."db_instance_node"."id_server" where "qpanel"."db_instance_node"."id_db_instance" = "qpanel"."db_instance"."id" and ("qpanel"."db_instance_node_address"."host" ilike $5 or "qpanel"."server"."name" ilike $6 or array_to_string("qpanel"."server"."private_ipv4" || "qpanel"."server"."public_ipv4" || "qpanel"."server"."private_ipv6" || "qpanel"."server"."public_ipv6" || "qpanel"."server"."floating_ips", \' \') ilike $7)))'
 
     expect(items).toEqual({
-      sql: `select * from "qpanel"."db_instance"${where} order by lower("name") asc nulls last, "id" asc limit $6 offset $7`,
-      parameters: [pattern, pattern, pattern, pattern, pattern, 25, 0]
+      sql: `select * from "qpanel"."db_instance"${where} order by lower("name") asc nulls last, "id" asc limit $8 offset $9`,
+      parameters: [pattern, pattern, pattern, pattern, pattern, pattern, pattern, 25, 0]
     })
     expect(count).toEqual({
       sql: `select count(*) as "total" from "qpanel"."db_instance"${where}`,
-      parameters: [pattern, pattern, pattern, pattern, pattern]
+      parameters: [pattern, pattern, pattern, pattern, pattern, pattern, pattern]
     })
   })
 
@@ -338,14 +391,14 @@ describe('dbInstances over a fake PostgreSQL', () => {
 })
 
 describe('dbInstance over a fake PostgreSQL', () => {
-  it('answers the instance with its nodes: two statements, the nodes joined to their datacenter and ordered by position', async () => {
+  it('answers the instance with its nodes: the nodes joined to their datacenter and ordered by position, then their addresses and their servers', async () => {
     const app = await start({ db: { rows: WORKING } })
     const response = await app.post({ query: `{ dbInstance(id: "${ID}") { ${FIELDS} } }` })
 
     expect(response.json()).toEqual({ data: { dbInstance: EXPECTED } })
     expect(app.fakeDb.queries).toEqual([
       { sql: 'select * from "qpanel"."db_instance" where "id" = $1', parameters: [ID] },
-      { sql: NODES_SQL, parameters: [ID] }
+      ...READ_NODES
     ])
   })
 
@@ -363,8 +416,75 @@ describe('dbInstance over a fake PostgreSQL', () => {
   })
 })
 
+describe('what a node of an instance listens on', () => {
+  const QUERY = `{ dbInstance(id: "${ID}") { nodes { serverName addresses { host port customHost customPort } host port } } }`
+
+  async function nodesOf(
+    node: Record<string, unknown>,
+    addresses: Record<string, unknown>[],
+    server: Record<string, unknown>[],
+    engine = 'mongodb'
+  ): Promise<unknown> {
+    const app = await start({
+      db: {
+        rows: answering([INSTANCE, [instanceRow(ID, { engine })]], [NODES, [node]], [ADDRESSES, addresses], [SERVERS, server])
+      }
+    })
+
+    return (await app.post({ query: QUERY })).json()
+  }
+
+  const answer = (serverName: string | null, ...addresses: Record<string, unknown>[]) => ({
+    data: { dbInstance: { nodes: [{ serverName, addresses, host: addresses[0]?.['host'], port: addresses[0]?.['port'] }] } }
+  })
+  const listens = (host: string, port: number, customHost: string | null = null, customPort: number | null = null) => ({
+    host,
+    port,
+    customHost,
+    customPort
+  })
+  const NODE_ROW = nodeRow(SECOND, ID, 0)
+
+  it("is the server's private address and the engine's port when nothing is written", async () => {
+    expect(await nodesOf(NODE_ROW, [], [serverRow()])).toEqual(answer('db-1', listens('10.0.0.7', 27_017)))
+  })
+
+  it('fills each part that was not written, in every address, in order', async () => {
+    const written = [addressRow(SECOND, null, 27_018), addressRow(SECOND, 'b.example.test'), addressRow(ID, 'other')]
+
+    expect(await nodesOf(NODE_ROW, written, [serverRow()])).toEqual(
+      answer('db-1', listens('10.0.0.7', 27_018, null, 27_018), listens('b.example.test', 27_017, 'b.example.test'))
+    )
+  })
+
+  it('is port 26379 for a Redis Sentinel', async () => {
+    expect(await nodesOf({ ...NODE_ROW, node_role: 'sentinel' }, [], [serverRow()], 'redis')).toEqual(
+      answer('db-1', listens('10.0.0.7', 26_379))
+    )
+  })
+
+  it("is the server's name once the server has no address left", async () => {
+    expect(await nodesOf(NODE_ROW, [], [serverRow(SRV, BARE)])).toEqual(answer('db-1', listens('db-1', 27_017)))
+  })
+
+  it('is what was written for a node that names no server, and no server is asked for', async () => {
+    const node = { ...NODE_ROW, id_server: null }
+
+    expect(await nodesOf(node, [addressRow(SECOND, 'old.example.test', 5)], [])).toEqual(
+      answer(null, listens('old.example.test', 5, 'old.example.test', 5))
+    )
+    expect(await nodesOf(node, [], [])).toEqual(answer(null, listens('', 27_017)))
+    expect(running?.fakeDb.queries.some((query) => SERVERS.test(query.sql))).toBe(false)
+  })
+})
+
 describe('createDbInstance over a fake PostgreSQL', () => {
-  it('checks the datacenters, inserts the instance and then its nodes, all in one transaction, and answers the stored instance', async () => {
+  const INSERT_NODES_SQL =
+    'insert into "qpanel"."db_instance_node" ("id_server", "node_role", "id_datacenter", "id_db_instance", "position") values ($1, $2, $3, $4, $5), ($6, $7, $8, $9, $10) returning "id", "position"'
+  const INSERT_ADDRESSES_SQL =
+    'insert into "qpanel"."db_instance_node_address" ("host", "port", "id_db_instance_node", "position") values ($1, $2, $3, $4), ($5, $6, $7, $8), ($9, $10, $11, $12)'
+
+  it('reads the servers, inserts the instance, its nodes and their addresses, all in one transaction, and answers the stored instance', async () => {
     const app = await start({ db: { rows: WORKING } })
     const response = await app.post({
       query: CREATE,
@@ -377,7 +497,7 @@ describe('createDbInstance over a fake PostgreSQL', () => {
           params: { authSource: 'admin' },
           nodes: [
             { ...NODE, nodeRole: 'primary' },
-            { idDatacenter: DC, host: 'b.example.test', port: 27_018 }
+            { idServer: SRV.toUpperCase(), addresses: [{ host: ' ', port: 27_018 }, { host: 'b.example.test' }] }
           ]
         }
       }
@@ -385,40 +505,73 @@ describe('createDbInstance over a fake PostgreSQL', () => {
 
     expect(response.json()).toEqual({ data: { createDbInstance: EXPECTED } })
     expect(app.fakeDb.queries).toEqual([
-      { sql: 'select "id" from "qpanel"."datacenter" where "id" in ($1)', parameters: [DC] },
+      { sql: SERVERS_SQL, parameters: [SRV] },
       {
         sql: 'insert into "qpanel"."db_instance" ("topology", "replica_set_name", "tls", "params", "engine", "name", "environments") values ($1, $2, $3, $4, $5, $6, $7) returning "id"',
         parameters: ['replica_set', 'rs0', true, '{"authSource":"admin"}', 'mongodb', 'mongo-main', ['production']]
       },
+      { sql: INSERT_NODES_SQL, parameters: [SRV, 'primary', DC, ID, 0, SRV, null, DC, ID, 1] },
       {
-        sql: 'insert into "qpanel"."db_instance_node" ("id_datacenter", "host", "port", "node_role", "id_db_instance", "position") values ($1, $2, $3, $4, $5, $6), ($7, $8, $9, $10, $11, $12)',
-        parameters: [DC, 'a.example.test', 27_017, 'primary', ID, 0, DC, 'b.example.test', 27_018, null, ID, 1]
+        sql: INSERT_ADDRESSES_SQL,
+        parameters: ['a.example.test', 27_017, SECOND, 0, null, 27_018, ID, 0, 'b.example.test', null, ID, 1]
       },
       { sql: 'select * from "qpanel"."db_instance" where "id" = $1', parameters: [ID] },
-      { sql: NODES_SQL, parameters: [ID] }
+      ...READ_NODES
     ])
     expect(app.fakeDb.transactions).toEqual(['begin', 'commit'])
   })
 
-  it('asks for each datacenter once, however many nodes are in it', async () => {
+  it('writes no address for a node on the defaults alone', async () => {
+    const app = await start({ db: { rows: WORKING } })
+
+    await app.post({ query: CREATE, variables: { input: { ...MONGO, nodes: [{ idServer: SRV }] } } })
+
+    expect(steps(app).slice(0, 4)).toEqual([
+      'select server',
+      'insert db_instance',
+      'insert db_instance_node',
+      'select db_instance'
+    ])
+  })
+
+  it('asks for each server once, however many nodes are on it, and writes its datacenter on each', async () => {
     const app = await start({
-      db: { rows: answering([DATACENTERS, [{ id: DC }, { id: DC2 }]], [INSERT_INSTANCE, [{ id: ID }]]) }
+      db: {
+        rows: answering([SERVERS, [serverRow(), serverRow(SRV2, { id_datacenter: DC2 })]], [INSERT_INSTANCE, [{ id: ID }]])
+      }
     })
 
     await app.post({
       query: CREATE,
-      variables: {
-        input: {
-          ...MONGO,
-          nodes: [NODE, { ...NODE, host: 'b' }, { ...NODE, idDatacenter: DC2, host: 'c' }, { ...NODE, host: 'd' }]
-        }
-      }
+      variables: { input: { ...MONGO, nodes: [{ idServer: SRV }, { idServer: SRV2 }, { idServer: SRV }] } }
     })
 
-    expect(app.fakeDb.queries[0]).toEqual({
-      sql: 'select "id" from "qpanel"."datacenter" where "id" in ($1, $2)',
-      parameters: [DC, DC2]
+    expect(app.fakeDb.queries[0]).toEqual({ sql: SERVERS_SQL.replace('($1)', '($1, $2)'), parameters: [SRV, SRV2] })
+    expect(app.fakeDb.queries[2]?.parameters).toEqual([SRV, null, DC, ID, 0, SRV2, null, DC2, ID, 1, SRV, null, DC, ID, 2])
+  })
+
+  it.each([
+    ['no list of addresses', {}],
+    ['an empty list of addresses', { addresses: [] }],
+    ['an address with a port and no host', { addresses: [{ host: 'a' }, { port: 5 }] }]
+  ])('refuses a node with %s on a server that has no address', async (_label, node) => {
+    const app = await start({ db: { rows: answering([SERVERS, [serverRow(SRV, BARE)]]) } })
+    const response = await app.post({
+      query: CREATE,
+      variables: { input: { ...MONGO, nodes: [{ idServer: SRV, ...node }] } }
     })
+
+    expect(response.json()).toMatchObject({ errors: [{ extensions: { code: 'BAD_USER_INPUT' } }] })
+    expect(steps(app)).toEqual(['select server'])
+  })
+
+  it('takes a node with a host in every address on a server that has no address', async () => {
+    const app = await start({
+      db: { rows: answering([SERVERS, [serverRow(SRV, BARE)]], [INSERT_INSTANCE, [{ id: ID }]], [INSTANCE, [instanceRow()]]) }
+    })
+    const response = await app.post({ query: CREATE, variables: { input: MONGO } })
+
+    expect(response.json()).not.toHaveProperty('errors')
   })
 
   it('writes the columns the input names and nothing else', async () => {
@@ -443,24 +596,24 @@ describe('createDbInstance over a fake PostgreSQL', () => {
     })
   })
 
-  it('refuses a datacenter that does not exist with BAD_USER_INPUT, inserts nothing and rolls back', async () => {
-    const app = await start({ db: { rows: answering([DATACENTERS, []]) } })
+  it('refuses a server that does not exist with BAD_USER_INPUT, inserts nothing and rolls back', async () => {
+    const app = await start({ db: { rows: answering([SERVERS, []]) } })
     const response = await app.post({ query: CREATE, variables: { input: MONGO } })
 
     expect(response.json()).toMatchObject({ errors: [{ extensions: { code: 'BAD_USER_INPUT' } }] })
-    expect(steps(app)).toEqual(['select datacenter'])
+    expect(steps(app)).toEqual(['select server'])
     expect(app.fakeDb.transactions).toEqual(['begin', 'rollback'])
   })
 
-  it('refuses a node list that names one datacenter that is there and one that is not', async () => {
-    const app = await start({ db: { rows: answering([DATACENTERS, [{ id: DC }]]) } })
+  it('refuses a node list that names one server that is there and one that is not', async () => {
+    const app = await start({ db: { rows: answering([SERVERS, [serverRow()]]) } })
     const response = await app.post({
       query: CREATE,
-      variables: { input: { ...MONGO, nodes: [NODE, { ...NODE, idDatacenter: DC2 }] } }
+      variables: { input: { ...MONGO, nodes: [NODE, { ...NODE, idServer: SRV2 }] } }
     })
 
     expect(response.json()).toMatchObject({ errors: [{ extensions: { code: 'BAD_USER_INPUT' } }] })
-    expect(steps(app)).toEqual(['select datacenter'])
+    expect(steps(app)).toEqual(['select server'])
   })
 
   it('asks for nothing from PostgreSQL when a rule refuses the input first', async () => {
@@ -474,9 +627,9 @@ describe('createDbInstance over a fake PostgreSQL', () => {
       ['an environment named twice', { environments: ['STAGING', 'STAGING'] }],
       ['a replica set name on a standalone instance', { topology: 'STANDALONE', replicaSetName: 'rs0' }],
       ['no node', { nodes: [] }],
-      ['a node with a bad port', { nodes: [{ ...NODE, port: 0 }] }],
-      ['a node with a bad datacenter id', { nodes: [{ ...NODE, idDatacenter: 'nope' }] }],
-      ['a node with a URL for a host', { nodes: [{ ...NODE, host: 'https://db1' }] }],
+      ['a node with a bad port', { nodes: [{ idServer: SRV, addresses: [{ port: 0 }] }] }],
+      ['a node with a bad server id', { nodes: [{ ...NODE, idServer: 'nope' }] }],
+      ['a node with a URL for a host', { nodes: [{ idServer: SRV, addresses: [{ host: 'https://db1' }] }] }],
       ['nested params', { params: { a: { b: 1 } } }],
       ['null params', { params: null }],
       ['a null tls', { tls: null }]
@@ -496,7 +649,7 @@ describe('createDbInstance over a fake PostgreSQL', () => {
     const app = await start({ db: { rows: WORKING } })
 
     await app.post({
-      query: `mutation { createDbInstance(input: { engine: POSTGRES, name: "pg", topology: STANDALONE, environments: [PRODUCTION, TESTING], params: { sslmode: "require", pool: 5, on: true }, nodes: [{ idDatacenter: "${DC}", host: "db1", port: 5432 }] }) { id } }`
+      query: `mutation { createDbInstance(input: { engine: POSTGRES, name: "pg", topology: STANDALONE, environments: [PRODUCTION, TESTING], params: { sslmode: "require", pool: 5, on: true }, nodes: [{ idServer: "${SRV}", addresses: [{ host: "db1", port: 5432 }] }] }) { id } }`
     })
 
     expect(app.fakeDb.queries[1]?.parameters).toEqual([
@@ -561,7 +714,7 @@ describe('updateDbInstance over a fake PostgreSQL', () => {
         parameters: [null, false, 's.example.test', '{"a":1}', 'n', 'renamed', ['development', 'production'], ID]
       },
       { sql: 'select * from "qpanel"."db_instance" where "id" = $1', parameters: [ID] },
-      { sql: NODES_SQL, parameters: [ID] }
+      ...READ_NODES
     ])
     expect(app.fakeDb.transactions).toEqual(['begin', 'commit'])
   })
@@ -571,14 +724,21 @@ describe('updateDbInstance over a fake PostgreSQL', () => {
 
     await app.post({ query: UPDATE, variables: { id: ID, input: {} } })
 
-    expect(steps(app)).toEqual(['select db_instance', 'update db_instance', 'select db_instance', 'select db_instance_node'])
+    expect(steps(app)).toEqual([
+      'select db_instance',
+      'update db_instance',
+      'select db_instance',
+      'select db_instance_node',
+      'select db_instance_node_address',
+      'select server'
+    ])
     expect(app.fakeDb.queries[1]).toEqual({
       sql: 'update "qpanel"."db_instance" set "updated_at" = now() where "id" = $1',
       parameters: [ID]
     })
   })
 
-  it('replaces the node list when it is named: the datacenters are checked, the old nodes deleted, the new ones written by position', async () => {
+  it('replaces the node list when it is named: the servers are read, the old nodes deleted, the new ones written by position', async () => {
     const app = await start({ db: { rows: WORKING } })
 
     await app.post({
@@ -588,28 +748,32 @@ describe('updateDbInstance over a fake PostgreSQL', () => {
         input: {
           nodes: [
             { ...NODE, nodeRole: 'primary' },
-            { idDatacenter: DC, host: 'B.example.test', port: 27_018 }
+            { idServer: SRV, addresses: [{ host: 'B.example.test', port: 27_018 }] }
           ]
         }
       }
     })
 
-    expect(app.fakeDb.queries.slice(0, 5)).toEqual([
+    expect(app.fakeDb.queries.slice(0, 6)).toEqual([
       {
         sql: 'select "engine", "topology", "replica_set_name", "srv_host" from "qpanel"."db_instance" where "id" = $1 for update',
         parameters: [ID]
       },
-      { sql: 'select "id" from "qpanel"."datacenter" where "id" in ($1)', parameters: [DC] },
+      { sql: SERVERS_SQL, parameters: [SRV] },
       { sql: 'delete from "qpanel"."db_instance_node" where "id_db_instance" = $1', parameters: [ID] },
       {
-        sql: 'insert into "qpanel"."db_instance_node" ("id_datacenter", "host", "port", "node_role", "id_db_instance", "position") values ($1, $2, $3, $4, $5, $6), ($7, $8, $9, $10, $11, $12)',
-        parameters: [DC, 'a.example.test', 27_017, 'primary', ID, 0, DC, 'b.example.test', 27_018, null, ID, 1]
+        sql: 'insert into "qpanel"."db_instance_node" ("id_server", "node_role", "id_datacenter", "id_db_instance", "position") values ($1, $2, $3, $4, $5), ($6, $7, $8, $9, $10) returning "id", "position"',
+        parameters: [SRV, 'primary', DC, ID, 0, SRV, null, DC, ID, 1]
+      },
+      {
+        sql: 'insert into "qpanel"."db_instance_node_address" ("host", "port", "id_db_instance_node", "position") values ($1, $2, $3, $4), ($5, $6, $7, $8)',
+        parameters: ['a.example.test', 27_017, SECOND, 0, 'b.example.test', 27_018, ID, 0]
       },
       { sql: 'update "qpanel"."db_instance" set "updated_at" = now() where "id" = $1', parameters: [ID] }
     ])
   })
 
-  it('refuses a datacenter that does not exist, keeps the old nodes and rolls back', async () => {
+  it('refuses a server that does not exist, keeps the old nodes and rolls back', async () => {
     const app = await start({
       db: {
         rows: answering([CURRENT, [{ engine: 'mongodb', topology: 'replica_set', replica_set_name: null, srv_host: null }]])
@@ -618,7 +782,7 @@ describe('updateDbInstance over a fake PostgreSQL', () => {
     const response = await app.post({ query: UPDATE, variables: { id: ID, input: { nodes: [NODE] } } })
 
     expect(response.json()).toMatchObject({ errors: [{ extensions: { code: 'BAD_USER_INPUT' } }] })
-    expect(steps(app)).toEqual(['select db_instance', 'select datacenter'])
+    expect(steps(app)).toEqual(['select db_instance', 'select server'])
     expect(app.fakeDb.transactions).toEqual(['begin', 'rollback'])
   })
 
@@ -652,7 +816,7 @@ describe('updateDbInstance over a fake PostgreSQL', () => {
       ['null params', { params: null }],
       ['null nodes', { nodes: null }],
       ['no node', { nodes: [] }],
-      ['a bad host', { nodes: [{ ...NODE, host: 'a b' }] }],
+      ['a bad host', { nodes: [{ idServer: SRV, addresses: [{ host: 'a b' }] }] }],
       ['a bad SRV host', { srvHost: 'a b' }],
       ['an array for params', { params: [1] }]
     ]

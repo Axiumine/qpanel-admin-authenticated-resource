@@ -1,11 +1,33 @@
-import type { DbInstanceNodeTable, DbInstanceTable } from '@axiumine/qpanel-common/db/schema'
+import { defaultNodePort, defaultServerAddress } from '@axiumine/qpanel-common/connection/defaults'
+import type {
+  DbEngine,
+  DbInstanceNodeAddressTable,
+  DbInstanceNodeTable,
+  DbInstanceTable
+} from '@axiumine/qpanel-common/db/schema'
 import type { Selectable } from 'kysely'
 
-/** A server of an instance as GraphQL answers it. `datacenterName` is a join, so a list needs no second query. */
+import type { ServerView } from '../server/model.mts'
+
+/** One thing a node listens on: what a connection uses, and what was written for it (`null` for a default). */
+export interface DbNodeAddressView {
+  readonly host: string
+  readonly port: number
+  readonly customHost: string | null
+  readonly customPort: number | null
+}
+
+/** A server of an instance as GraphQL answers it. `datacenterName` and `serverName` are joined, so a list needs no second query. */
 export interface DbInstanceNodeView {
   readonly id: string
   readonly idDatacenter: string
   readonly datacenterName: string
+  /** `null` only for a node written before a node named its server. */
+  readonly idServer: string | null
+  readonly serverName: string | null
+  /** At least one, in the order they were written. */
+  readonly addresses: readonly DbNodeAddressView[]
+  /** Those of the first address: what a connection uses. */
   readonly host: string
   readonly port: number
   readonly nodeRole: string | null
@@ -33,16 +55,39 @@ export interface DbInstanceView {
   readonly updatedAt: string
 }
 
-/** A node row with the name of its datacenter. */
-export type DbNodeRow = Selectable<DbInstanceNodeTable> & { readonly datacenterName: string }
+/** A node row with the name of its datacenter, its server and its addresses in order. */
+export type DbNodeRow = Selectable<DbInstanceNodeTable> & {
+  readonly datacenterName: string
+  readonly server: ServerView | undefined
+  readonly addresses: readonly Pick<Selectable<DbInstanceNodeAddressTable>, 'host' | 'port'>[]
+}
 
-export function toDbInstanceNode(row: DbNodeRow): DbInstanceNodeView {
+/**
+ * A node with its defaults filled in: the server's address (its name when it has none left) for a host that was not written, the
+ * engine's port for a port that was not. A node with no address listens on the defaults alone.
+ */
+export function toDbInstanceNode(engine: DbEngine, row: DbNodeRow): DbInstanceNodeView {
+  const { server } = row
+  const defaultHost = server === undefined ? '' : (defaultServerAddress(server) ?? server.name)
+  const defaultPort = defaultNodePort(engine, row.nodeRole)
+  const resolve = ({ host, port }: Pick<Selectable<DbInstanceNodeAddressTable>, 'host' | 'port'>): DbNodeAddressView => ({
+    host: host ?? defaultHost,
+    port: port ?? defaultPort,
+    customHost: host,
+    customPort: port
+  })
+  const [head = { host: null, port: null }, ...others] = row.addresses
+  const first = resolve(head)
+
   return {
     id: row.id,
     idDatacenter: row.idDatacenter,
     datacenterName: row.datacenterName,
-    host: row.host,
-    port: row.port,
+    idServer: row.idServer,
+    serverName: server?.name ?? null,
+    addresses: [first, ...others.map(resolve)],
+    host: first.host,
+    port: first.port,
     nodeRole: row.nodeRole,
     position: row.position
   }
@@ -62,7 +107,7 @@ export function toDbInstance(row: Selectable<DbInstanceTable>, nodes: readonly D
     srvHost: row.srvHost,
     params: row.params,
     notes: row.notes,
-    nodes: nodes.map(toDbInstanceNode),
+    nodes: nodes.map((node) => toDbInstanceNode(row.engine, node)),
     createdAt: row.createdAt.toISOString(),
     updatedAt: row.updatedAt.toISOString()
   }

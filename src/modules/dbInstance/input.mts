@@ -18,6 +18,9 @@ export const DB_HOST_MAX = 253
 /** The most nodes one instance has. */
 export const DB_NODES_MAX = 50
 
+/** The most host and port pairs one node listens on. */
+export const DB_NODE_ADDRESSES_MAX = 32
+
 /** What `params` may hold: at most this many bytes of JSON text, under keys of this shape. */
 export const DB_PARAMS_MAX_BYTES = 4096
 const PARAM_KEY = /^[A-Za-z][A-Za-z0-9_]{0,63}$/u
@@ -36,20 +39,30 @@ export const TOPOLOGIES: Readonly<Record<DbEngine, readonly DbTopology[]>> = {
  */
 const NAMED_TOPOLOGY: Readonly<Partial<Record<DbEngine, DbTopology>>> = { mongodb: 'replica_set', redis: 'sentinel' }
 
+/** One thing a node listens on, as an operation receives it: a part that is left out is the default. */
+export interface DbNodeAddressInput {
+  readonly host?: string | null
+  readonly port?: number | null
+}
+
 /** One server of an instance as an operation receives it. */
 export interface DbNodeInput {
-  readonly idDatacenter: string
-  readonly host: string
-  readonly port: number
+  readonly idServer: string
+  readonly addresses?: readonly DbNodeAddressInput[] | null
   readonly nodeRole?: string | null
 }
 
-/** A node as it is stored, validated; `position` and the instance are the caller's. */
+/** A host and a port as they are stored: `null` for the server's address and for the engine's port. */
+export interface DbNodeAddressValues {
+  host: string | null
+  port: number | null
+}
+
+/** A node, validated; `position`, the datacenter (the server's) and the instance are the caller's. */
 export interface DbNodeValues {
-  idDatacenter: string
-  host: string
-  port: number
+  idServer: string
   nodeRole: string | null
+  addresses: DbNodeAddressValues[]
 }
 
 /**
@@ -148,8 +161,8 @@ export function readHost(raw: string): string {
   return orInvalid(normalizeHost(readRequiredText(raw, DB_HOST_MAX)))
 }
 
-/** The address of a SRV record (`srvHost`): a host as `readHost` reads it, or `null` for a blank one. */
-function readSrvHost(raw: string | null): string | null {
+/** A host that may be left out (`srvHost`, a node's address): as `readHost` reads it, or `null` for a blank one. */
+function readOptionalHost(raw: string | null): string | null {
   const text = readOptional(raw, DB_HOST_MAX)
 
   return text === null ? null : orInvalid(normalizeHost(text))
@@ -185,13 +198,34 @@ export function readParams(raw: unknown): string {
   return json
 }
 
-/** One node, validated: a UUID for the datacenter (whether it exists is the caller's to check), a host, a port, a free role. */
+/**
+ * What a node listens on: up to 32 host and port pairs, none written twice. A blank or absent host and an absent port are `null`,
+ * the default. No list is the same as an empty one: the node listens on the defaults alone.
+ */
+function readAddresses(raw: readonly DbNodeAddressInput[]): DbNodeAddressValues[] {
+  if (raw.length > DB_NODE_ADDRESSES_MAX) throw new AppError('BAD_USER_INPUT')
+
+  const addresses = raw.map(({ host, port }) => ({
+    host: readOptionalHost(host ?? null),
+    port: typeof port === 'number' ? readPort(port) : null
+  }))
+
+  if (new Set(addresses.map(({ host, port }) => JSON.stringify([host, port]))).size < addresses.length) {
+    throw new AppError('BAD_USER_INPUT')
+  }
+
+  return addresses
+}
+
+/**
+ * One node, validated: a UUID for the server (whether it exists is the caller's to check), in lower case as the database answers
+ * it, its addresses and a free role.
+ */
 function readNode(raw: DbNodeInput): DbNodeValues {
   return {
-    idDatacenter: readReferenceId(raw.idDatacenter),
-    host: readHost(raw.host),
-    port: readPort(raw.port),
-    nodeRole: readOptional(raw.nodeRole ?? null, DB_NODE_ROLE_MAX)
+    idServer: readReferenceId(raw.idServer).toLowerCase(),
+    nodeRole: readOptional(raw.nodeRole ?? null, DB_NODE_ROLE_MAX),
+    addresses: readAddresses(raw.addresses ?? [])
   }
 }
 
@@ -215,7 +249,7 @@ function readDbInstanceFields(input: DbInstanceFieldsInput): DbInstanceValues {
     values.replicaSetName = readOptional(input.replicaSetName, DB_INSTANCE_REPLICA_SET_NAME_MAX)
   }
   if (input.tls !== undefined) values.tls = orInvalid(input.tls)
-  if (input.srvHost !== undefined) values.srvHost = readSrvHost(input.srvHost)
+  if (input.srvHost !== undefined) values.srvHost = readOptionalHost(input.srvHost)
   if (input.params !== undefined) values.params = readParams(input.params)
   if (input.notes !== undefined) values.notes = readNotes(input.notes)
 

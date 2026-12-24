@@ -242,7 +242,7 @@ describe('createDatacenter, datacenter, updateDatacenter, deleteDatacenter', () 
 
     await db
       .insertInto('dbInstanceNode')
-      .values({ idDbInstance: instance.id, idDatacenter: ids.get('Used') as string, host: 'db1.example.test', port: 5432 })
+      .values({ idDbInstance: instance.id, idDatacenter: ids.get('Used') as string })
       .execute()
 
     expect(codesOf(await gql(service, authorization, DELETE, { id: ids.get('Used') }))).toEqual(['CONFLICT'])
