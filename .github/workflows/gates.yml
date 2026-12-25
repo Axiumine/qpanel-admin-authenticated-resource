@@ -87,9 +87,9 @@ jobs:
     # ⚠️ 120: an exceeded `timeout-minutes` reports as `cancelled`, never as `failure`, which
     # reads like somebody pressed a button rather than like a budget running out. Mutation, on a
     # release tag, is the slow gate, and a runner can be several times slower at Stryker than a
-    # workstation. This stays a cap and not a removal: a hung job still dies, it does not run for
-    # six hours.
-    timeout-minutes: 120
+    # workstation: the v0.2.0 release was cut at 120 minutes while mutation was still running. This
+    # stays a cap and not a removal: a hung job still dies.
+    timeout-minutes: 720
     env:
       # Throwaway values for datastores that live and die with this job. They are not secrets and are
       # never used anywhere else.
