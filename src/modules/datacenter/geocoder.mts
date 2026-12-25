@@ -34,6 +34,23 @@ function toPlace(item: unknown): GeoRegionView[] {
   return name !== '' && isLatitude(latitude) && isLongitude(longitude) ? [{ name, latitude, longitude }] : []
 }
 
+/** The places of one answer. Throws a `GeocoderError` for an answer that is no list of places. */
+async function search(fetch: typeof globalThis.fetch, url: URL): Promise<GeoRegionView[]> {
+  const response = await fetch(url, {
+    headers: { 'user-agent': GEOCODER_USER_AGENT },
+    redirect: 'error',
+    signal: AbortSignal.timeout(GEOCODER_TIMEOUT_MS)
+  })
+
+  if (!response.ok) throw new GeocoderError(`HTTP_${response.status}`)
+
+  const body: unknown = await response.json()
+
+  if (!Array.isArray(body)) throw new GeocoderError('NOT_A_LIST')
+
+  return body.flatMap(toPlace)
+}
+
 export function createGeocoder({ fetch, report }: { fetch: typeof globalThis.fetch; report: ErrorReporter }): Geocode {
   return async (query) => {
     const url = new URL(GEOCODER_URL)
@@ -46,19 +63,7 @@ export function createGeocoder({ fetch, report }: { fetch: typeof globalThis.fet
     }).toString()
 
     try {
-      const response = await fetch(url, {
-        headers: { 'user-agent': GEOCODER_USER_AGENT },
-        redirect: 'error',
-        signal: AbortSignal.timeout(GEOCODER_TIMEOUT_MS)
-      })
-
-      if (!response.ok) throw new GeocoderError(`HTTP_${response.status}`)
-
-      const body: unknown = await response.json()
-
-      if (!Array.isArray(body)) throw new GeocoderError('NOT_A_LIST')
-
-      return body.flatMap(toPlace)
+      return await search(fetch, url)
     } catch (error) {
       report(error)
 
