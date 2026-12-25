@@ -1,10 +1,14 @@
-# The gates of this package, run on GitHub: the same commands as the .githooks/ hooks, and the tests, which no hook runs.
+# The gates of this package, run on GitHub: lint and types as the .githooks/ hooks run them, and the SAST, the advisories
+# and the tests, which no hook runs.
 #
-# ⚠️ Every job but `approval` runs on the owner's self-hosted runners and never on a GitHub-hosted image:
-# `runs-on: [self-hosted, Linux, X64]`. `approval` only echoes: it runs on the org runner `app1`, and on
-# `ubuntu-24.04` for a pull request from a fork (parent ADR-060). The runners never use the
+# ⚠️ Every job runs on the owner's self-hosted runners and never on a GitHub-hosted image:
+# `runs-on: [self-hosted, Linux, X64]`. One exception: `approval`, which only echoes, runs on
+# `ubuntu-24.04` for a pull request from a fork (parent ADR-083). The runners never use the
 # LAN: they install straight from npmjs.org, with no token: every qPanel package is public
 # (parent ADR-045, ADR-048). This file references no secret.
+#
+# ⚠️ The one other exception: the jobs of a Dependabot pull request run on the CI runners outside the LAN,
+# `runs-on: dependabot-ci`.
 #
 # ⚠️ The job id and name `gates` must not be renamed: a branch protection rule, the day
 # the plan allows one, refers to it by that exact string.
@@ -13,7 +17,7 @@
 #
 # ⚠️ Every `uses:` is pinned to a commit SHA, not a tag: a tag is mutable.
 #
-# The four gates of pre-push run here, and after them what no hook runs (owner, 2026-12-22): the tests with 100% coverage on
+# SAST, advisories, lint and types run here, and after them the tests (owner, 2026-12-22): the tests with 100% coverage on
 # every pull request and on main, and mutation testing (100) on a `v*` tag only. Qodana is the job of its own below, on a tag.
 #
 # ⚠️ Unlike the packages that have no datastore, this job runs `yarn test:cov`, and on a tag `yarn test:mutation`, IN FULL: the
@@ -67,7 +71,7 @@ jobs:
     # Only a pull request from a fork waits (parent ADR-073). One from a branch of this repository is by the owner, the assistant or
     # Dependabot, which waits 7 days before it proposes a new release (`cooldown` in dependabot.yml).
     if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository
-    runs-on: ${{ github.event.pull_request.head.repo.fork && fromJSON('["ubuntu-24.04"]') || fromJSON('["app1"]') }}
+    runs-on: ${{ github.event.pull_request.head.repo.fork && fromJSON('["ubuntu-24.04"]') || fromJSON('["self-hosted","Linux","X64"]') }}
     environment: pr-approval
     timeout-minutes: 5
     steps:
@@ -78,7 +82,8 @@ jobs:
     name: gates
     needs: approval
     if: ${{ !cancelled() && (needs.approval.result == 'success' || needs.approval.result == 'skipped') }}
-    runs-on: [self-hosted, Linux, X64]
+    # Dependabot pull requests run on the CI runners outside the LAN (label dependabot-ci).
+    runs-on: ${{ github.event.pull_request.user.login == 'dependabot[bot]' && 'dependabot-ci' || fromJSON('["self-hosted","Linux","X64"]') }}
     # ⚠️ 120: an exceeded `timeout-minutes` reports as `cancelled`, never as `failure`, which
     # reads like somebody pressed a button rather than like a budget running out. Mutation, on a
     # release tag, is the slow gate, and a runner can be several times slower at Stryker than a
@@ -375,7 +380,7 @@ jobs:
             exit 1
           fi
 
-      # Native semgrep, as in the hook. The rules are vendored under semgrep/, and the two
+      # Native semgrep, here alone: no hook runs it. The rules are vendored under semgrep/, and the two
       # variables keep the run offline: nothing else would stop the binary from phoning home.
       - name: Gate 1 - SAST (yarn semgrep:ci)
         env:
@@ -383,8 +388,8 @@ jobs:
           SEMGREP_ENABLE_VERSION_CHECK: '0'
         run: yarn semgrep:ci
 
-      # The hook's trivy invocation, flag for flag, with the native binary the runner host
-      # carries. --skip-dirs .stryker-tmp is load-bearing there and harmless here.
+      # The native trivy binary the runner host carries, here alone: no hook runs it. --skip-dirs .stryker-tmp keeps the
+      # copy of yarn.lock that a crashed mutation run leaves behind out of the scan.
       - name: Gate 2 - dependency advisories (trivy)
         run: |
           trivy fs \

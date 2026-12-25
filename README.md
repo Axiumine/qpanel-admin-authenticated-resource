@@ -701,12 +701,13 @@ with the `.mts` extension, `tsconfig.json` has `erasableSyntaxOnly`, and there i
 | `yarn semgrep:ci` | SAST with the vendored rules in `semgrep/`, plus this service's own (`semgrep/custom.yml`) |
 | `yarn test:mutation` | Stryker, mutation score 100, then the infrastructure check ("Mutation gate"). **Never by hand**: CI runs it on a `v*` tag |
 
-The hooks run only light gates (owner, 2026-12-22): `pre-commit` the secret guard and lint; `pre-push` semgrep, trivy, lint and types.
-`.github/workflows/gates.yml` runs those four and `yarn test:cov` on every pull request and on main, and `yarn test:mutation` on a
+The hooks run only light gates: `pre-commit` the secret guard and lint of the staged files; `pre-push` lint and types.
+`.github/workflows/gates.yml` runs semgrep, trivy, lint, types and `yarn test:cov` on every pull request and on main, and `yarn test:mutation` on a
 `v*` tag only. Run `yarn test:cov` yourself before a push. Never lower a threshold or remove a gate.
+A Dependabot pull request runs its jobs on the CI runners outside the LAN (label `dependabot-ci`).
 
-A documentation-only change (a root `*.md` or a `docs/**/*.md`, added or edited) runs semgrep, trivy and lint only, in `pre-push`
-and in CI (workspace ADR-032, `.githooks/docs-only.sh`).
+A documentation-only change (a root `*.md` or a `docs/**/*.md`, added or edited) runs lint alone in `pre-push`,
+and semgrep, trivy and lint in CI (workspace ADR-032, `.githooks/docs-only.sh`).
 
 ### Tests
 
