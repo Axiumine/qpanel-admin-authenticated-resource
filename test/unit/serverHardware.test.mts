@@ -108,6 +108,10 @@ describe('readHardware', () => {
   ])('refuses %o', (input) => {
     expect(() => readHardware(input)).toThrow()
   })
+
+  it.each([0, 3, 60])('calls a renewal of %i months bad input', (renewalMonths) => {
+    expect(() => readHardware({ renewalMonths })).toThrow(expect.objectContaining({ code: 'BAD_USER_INPUT' }))
+  })
 })
 
 describe('readDisks', () => {
