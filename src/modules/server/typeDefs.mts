@@ -148,12 +148,20 @@ export const typeDefs = /* GraphQL */ `
 
   extend type Query {
     """
-    A page of the servers of one datacenter (idDatacenter) or of all of them, which is the picker of a service. search matches the
+    A page of the servers of one datacenter (idDatacenter), of every datacenter of one provider (idDatacenterProvider), or of all
+    of them, which is the picker of a service; given both ids, a server matches both. search matches the
     server's name and its datacenter's name anywhere in them, ignoring case (% and _ match themselves); sort defaults to
-    DATACENTER_NAME ASC, NAME ASC (see SortDirection); limit is 1 to 100; ties are broken by id, so pages are stable. An
-    idDatacenter that names no datacenter answers an empty page. Errors: BAD_USER_INPUT.
+    DATACENTER_NAME ASC, NAME ASC (see SortDirection); limit is 1 to 100; ties are broken by id, so pages are stable. An id
+    that names no datacenter or provider answers an empty page. Errors: BAD_USER_INPUT.
     """
-    servers(idDatacenter: ID, search: String, sort: [ServerSort!], limit: Int = 25, offset: Int = 0): ServerPage!
+    servers(
+      idDatacenter: ID
+      idDatacenterProvider: ID
+      search: String
+      sort: [ServerSort!]
+      limit: Int = 25
+      offset: Int = 0
+    ): ServerPage!
 
     """
     One server. Errors: NOT_FOUND.

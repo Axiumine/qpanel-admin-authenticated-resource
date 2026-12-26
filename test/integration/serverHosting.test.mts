@@ -82,6 +82,7 @@ async function clean() {
   }
 
   await db.deleteFrom('datacenter').where('name', 'like', `${PREFIX}%`).execute()
+  await db.deleteFrom('datacenterProvider').where('name', 'like', `${PREFIX}%`).execute()
 }
 
 const SERVER_FIELDS =
@@ -90,8 +91,8 @@ const CREATE_SERVER = `mutation ($input: ServerInput!) { createServer(input: $in
 const UPDATE_SERVER = `mutation ($id: ID!, $input: ServerUpdateInput!) { updateServer(id: $id, input: $input) { ${SERVER_FIELDS} } }`
 const DELETE_SERVER = 'mutation ($id: ID!) { deleteServer(id: $id) }'
 const GET_SERVER = `query ($id: ID!) { server(id: $id) { ${SERVER_FIELDS} } }`
-const LIST_SERVERS = `query ($idDatacenter: ID, $search: String, $sort: [ServerSort!]) {
-  servers(idDatacenter: $idDatacenter, search: $search, sort: $sort) { total items { name datacenterName } }
+const LIST_SERVERS = `query ($idDatacenter: ID, $idDatacenterProvider: ID, $search: String, $sort: [ServerSort!]) {
+  servers(idDatacenter: $idDatacenter, idDatacenterProvider: $idDatacenterProvider, search: $search, sort: $sort) { total items { name datacenterName } }
 }`
 const DELETE_DATACENTER = 'mutation ($id: ID!) { deleteDatacenter(id: $id) }'
 const SERVICE_FIELDS = 'id name port idServer host url version repositoryUrl server { name datacenterName }'
@@ -296,6 +297,21 @@ describe('the servers of a datacenter', () => {
     expect(await names({ idDatacenter: beta })).toEqual({ total: 1, items: ['beta/db1'] })
     expect(await names({ idDatacenter: alpha, search: 'WEB2' })).toEqual({ total: 1, items: ['alpha/Web2'] })
     expect(await names({ idDatacenter: MISSING })).toEqual({ total: 0, items: [] })
+
+    const provider = await db
+      .insertInto('datacenterProvider')
+      .values({ name: `${PREFIX}hetzner` })
+      .returning('id')
+      .executeTakeFirstOrThrow()
+
+    await db.updateTable('datacenter').set({ idDatacenterProvider: provider.id }).where('id', 'in', [alpha, beta]).execute()
+    await server(await datacenter('gamma'), 'web9')
+
+    expect(await names({ idDatacenterProvider: provider.id })).toEqual({
+      total: 3,
+      items: ['alpha/web1', 'alpha/Web2', 'beta/db1']
+    })
+    expect(await names({ idDatacenterProvider: MISSING })).toEqual({ total: 0, items: [] })
   })
 
   it('does not delete a datacenter that still has a server', async () => {

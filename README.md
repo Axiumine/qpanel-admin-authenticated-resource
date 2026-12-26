@@ -353,11 +353,11 @@ allows one request a second, so the search is limited to that for the whole pane
 `datacenterMap` answers every datacenter with a GEO Region (with the names of its servers) and `view`, the centre and zoom the map was left at (`null` at first);
 `saveDatacenterMapView(view: { latitude, longitude, zoom })` keeps it, one row for the admin (`datacenter_map_view`), zoom 0 to 19.
 
-**Servers.** The machines of a datacenter that services run on. `servers(idDatacenter, search, sort, limit, offset)`, `server(id)`, `createServer(input: { idDatacenter, name, notes, publicIpv4, publicIpv6, privateIpv4, privateIpv6, floatingIps })`, `updateServer(id, input)` (the same without `idDatacenter`),
+**Servers.** The machines of a datacenter that services run on. `servers(idDatacenter, idDatacenterProvider, search, sort, limit, offset)`, `server(id)`, `createServer(input: { idDatacenter, name, notes, publicIpv4, publicIpv6, privateIpv4, privateIpv6, floatingIps })`, `updateServer(id, input)` (the same without `idDatacenter`),
 `deleteServer(id)`; every server answers `datacenterName`, joined in. `name` is 1 to 100 characters, unique **within its datacenter**, ignoring case (`CONFLICT`); `notes` as everywhere, and `name` cannot be cleared. A server has five address lists, public and private by family
 (`publicIpv4`, `publicIpv6`, `privateIpv4`, `privateIpv6`) and `floatingIps` of either family: 32 at most each, none twice in one list, stored canonical and in the order
 given; a list in a patch replaces the whole list, and `null` or `[]` empties it. The datacenter of a new
-server must exist (`NOT_FOUND`: it is the parent) and a server does not move to another one. `servers` is both a datacenter's list (`idDatacenter`) and the picker of a service (without it); an `idDatacenter` that names nothing
+server must exist (`NOT_FOUND`: it is the parent) and a server does not move to another one. `servers` is a datacenter's list (`idDatacenter`), a provider's list across its datacenters (`idDatacenterProvider`) and the picker of a service (with neither); an id that names nothing
 answers an empty page. `search` matches the server's name and the datacenter's; the sort fields are `NAME`, `DATACENTER_NAME`, `CREATED_AT`, `UPDATED_AT`, and the default is `DATACENTER_NAME ASC`, `NAME ASC`. A server a
 service or a database node still runs on cannot be deleted, nor one that another server is reached through: `CONFLICT`. Its SSH data goes with it ([SSH access](#ssh-access)). The SDL: `src/modules/server/typeDefs.mts`.
 

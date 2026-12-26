@@ -22,6 +22,7 @@ async function start(config: Parameters<typeof startTestApp>[0] = {}): Promise<T
 
 const ID = '0190aaaa-bbbb-7ccc-8ddd-eeeeffff0000'
 const DATACENTER_ID = '0190aaaa-bbbb-7ccc-8ddd-eeeeffff0009'
+const PROVIDER_ID = '0190aaaa-bbbb-7ccc-8ddd-eeeeffff0007'
 const CREATED = new Date('2026-11-28T10:00:00.123Z')
 const UPDATED = new Date('2026-11-28T11:30:00.456Z')
 
@@ -141,6 +142,18 @@ describe('Query.servers over a fake PostgreSQL', () => {
     expect(count).toEqual({ sql: `select count(*) as "total" ${JOINED} ${where}`, parameters })
   })
 
+  it('narrows to the datacenters of one provider, in the page and in the count', async () => {
+    const app = await start({ db: { rows: listed } })
+
+    await app.post({ query: `{ servers(idDatacenterProvider: "${PROVIDER_ID}") { total } }` })
+
+    const [items, count] = both(app)
+    const where = 'where "qpanel"."datacenter"."id_datacenter_provider" = $1'
+
+    expect(items).toEqual({ sql: `${SELECTED} ${where} ${DEFAULT_ORDER} limit $2 offset $3`, parameters: [PROVIDER_ID, 25, 0] })
+    expect(count).toEqual({ sql: `select count(*) as "total" ${JOINED} ${where}`, parameters: [PROVIDER_ID] })
+  })
+
   it.each([
     ['NAME', 'order by lower("qpanel"."server"."name") desc nulls last, "qpanel"."server"."id" desc'],
     ['DATACENTER_NAME', 'order by lower("qpanel"."datacenter"."name") desc nulls last, "qpanel"."server"."id" desc'],
@@ -166,6 +179,7 @@ describe('Query.servers over a fake PostgreSQL', () => {
 
   it.each([
     ['a datacenter id that is not a UUID', '{ servers(idDatacenter: "nope") { total } }'],
+    ['a provider id that is not a UUID', '{ servers(idDatacenterProvider: "nope") { total } }'],
     ['a limit of 101', '{ servers(limit: 101) { total } }'],
     ['a negative offset', '{ servers(offset: -1) { total } }'],
     ['a sort field twice', '{ servers(sort: [{ field: NAME }, { field: NAME }]) { total } }'],

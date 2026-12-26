@@ -23,6 +23,7 @@ export type ServerSortField = 'NAME' | 'DATACENTER_NAME' | 'CREATED_AT' | 'UPDAT
 
 export interface ServersArgs extends PagingArgs {
   readonly idDatacenter?: string | null
+  readonly idDatacenterProvider?: string | null
   readonly search?: string | null
   readonly sort?: readonly SortArg<ServerSortField>[] | null
 }
@@ -49,18 +50,20 @@ async function loadServer(db: Kysely<Database>, id: string): Promise<ServerView>
 }
 
 /**
- * `Query.servers`: a page and the number of matches, of one datacenter or of all of them. The search matches the server's name and
- * its datacenter's. Ties are broken by id.
+ * `Query.servers`: a page and the number of matches, of one datacenter, of the datacenters of one provider, or of all of them. The
+ * search matches the server's name and its datacenter's. Ties are broken by id.
  */
 export async function listServers(_parent: unknown, args: ServersArgs, { db }: RequestContext): Promise<Page<ServerView>> {
   const { limit, offset } = readPaging(args)
   const pattern = readSearchPattern(args.search)
   const idDatacenter = ifGiven(args.idDatacenter, readReferenceId)
+  const idDatacenterProvider = ifGiven(args.idDatacenterProvider, readReferenceId)
   const sort = readSort(args.sort, DEFAULT_SORT)
 
   let matches = serversWithDatacenter(db)
 
   if (idDatacenter !== undefined) matches = matches.where('server.idDatacenter', '=', idDatacenter)
+  if (idDatacenterProvider !== undefined) matches = matches.where('datacenter.idDatacenterProvider', '=', idDatacenterProvider)
   if (pattern !== undefined)
     matches = matches.where((eb) => eb.or([eb('server.name', 'ilike', pattern), eb('datacenter.name', 'ilike', pattern)]))
 
