@@ -110,7 +110,7 @@ Authentication runs before the body is read. A Redis failure is a 500 `INTERNAL_
 | `createService`, `updateService`, `deleteService`, `Subdomain.services` | `service` | [Subdomains and services](#subdomains-and-services) |
 | `createServiceCredential`, `updateServiceCredential`, `deleteServiceCredential`, `Service.credentials` | `serviceCredential` | [Service credentials](#service-credentials) |
 | `datacenterProviders`, `datacenterProvider`, `createDatacenterProvider`, `updateDatacenterProvider`, `deleteDatacenterProvider` | `datacenterProvider` | [Datacenters, database instances and accounts](#datacenters-database-instances-and-accounts) |
-| `datacenters`, `datacenter`, `datacenterMap`, `geoRegionSearch`, `createDatacenter`, `updateDatacenter`, `deleteDatacenter`, `saveDatacenterMapView` | `datacenter` | [Datacenters, database instances and accounts](#datacenters-database-instances-and-accounts) |
+| `datacenters`, `datacenter`, `datacenterMap`, `geoRegionSearch`, `createDatacenter`, `updateDatacenter`, `deleteDatacenter`, `saveDatacenterMapView`, `saveDatacenterDetailMapView` | `datacenter` | [Datacenters, database instances and accounts](#datacenters-database-instances-and-accounts) |
 | `servers`, `server`, `createServer`, `updateServer`, `deleteServer`, `Server.disks`, `Server.isoImage` | `server` | [Datacenters, database instances and accounts](#datacenters-database-instances-and-accounts) |
 | `isoImages`, `isoImage`, `createIsoImage`, `updateIsoImage`, `deleteIsoImage` | `isoImage` | [Datacenters, database instances and accounts](#datacenters-database-instances-and-accounts) |
 | `dbInstances`, `dbInstance`, `createDbInstance`, `updateDbInstance`, `deleteDbInstance`, `DbInstance.accounts`, `DbInstance.appDatabases` | `dbInstance` | [Datacenters, database instances and accounts](#datacenters-database-instances-and-accounts) |
@@ -353,6 +353,9 @@ allows one request a second, so the search is limited to that for the whole pane
 `GEOCODER_UNAVAILABLE`; the report holds a code, never the text searched. The service needs outbound HTTPS to `nominatim.openstreetmap.org`.
 `datacenterMap` answers every datacenter with a GEO Region (with the names of its servers) and `view`, the centre and zoom the map was left at (`null` at first);
 `saveDatacenterMapView(view: { latitude, longitude, zoom })` keeps it, one row for the admin (`datacenter_map_view`), zoom 0 to 19.
+The map on one datacenter's page has a view of its own: `Datacenter.mapView` (`null` until moved) and
+`saveDatacenterDetailMapView(id, view)` (`datacenter_detail_map_view`, `NOT_FOUND` for no such datacenter). The database drops it when the
+datacenter's coordinates change.
 
 **Servers.** The machines of a datacenter that services run on. `servers(idDatacenter, idDatacenterProvider, search, sort, limit, offset)`, `server(id)`, `createServer(input: { idDatacenter, name, notes, publicIpv4, publicIpv6, privateIpv4, privateIpv6, floatingIps })`, `updateServer(id, input)` (the same without `idDatacenter`),
 `deleteServer(id)`; every server answers `datacenterName`, joined in. `name` is 1 to 100 characters, unique **within its datacenter**, ignoring case (`CONFLICT`); `notes` as everywhere, and `name` cannot be cleared. A server has five address lists, public and private by family

@@ -66,6 +66,10 @@ const OPERATIONS: [string, string][] = [
   ['datacenterMap', '{ datacenterMap { locations { id } } }'],
   ['geoRegionSearch', '{ geoRegionSearch(query: "x") { name } }'],
   ['saveDatacenterMapView', 'mutation { saveDatacenterMapView(view: { latitude: 1, longitude: 2, zoom: 3 }) }'],
+  [
+    'saveDatacenterDetailMapView',
+    `mutation { saveDatacenterDetailMapView(id: "${ID}", view: { latitude: 1, longitude: 2, zoom: 3 }) }`
+  ],
   ['updateDatacenter', `mutation { updateDatacenter(id: "${ID}", input: {}) { id } }`],
   ['deleteDatacenter', `mutation { deleteDatacenter(id: "${ID}") }`]
 ]
@@ -378,6 +382,54 @@ describe('the datacenter map over a fake PostgreSQL and Redis', () => {
 
     expect(response.json()).toMatchObject({ errors: [{ extensions: { code: 'BAD_USER_INPUT' } }] })
     expect(app.fakeDb.statements).toEqual([])
+  })
+
+  const DETAIL_VIEW = `{ datacenter(id: "${ID}") { mapView { latitude longitude zoom } } }`
+  const SAVE_DETAIL = 'mutation ($id: ID!, $view: DatacenterMapViewInput!) { saveDatacenterDetailMapView(id: $id, view: $view) }'
+
+  it('answers the view the map of one datacenter was left at, and none until it was', async () => {
+    const view = { latitude: 45, longitude: 9, zoom: 6 }
+    const left = await start({
+      db: { rows: (sql) => (sql.includes('"datacenter_detail_map_view"') ? [view] : [ROW]) }
+    })
+
+    expect((await left.post({ query: DETAIL_VIEW })).json()).toEqual({ data: { datacenter: { mapView: view } } })
+    expect(left.fakeDb.queries[1]).toEqual({
+      sql: 'select "latitude", "longitude", "zoom" from "qpanel"."datacenter_detail_map_view" where "id_datacenter" = $1',
+      parameters: [ID]
+    })
+    await left.stop()
+
+    const never = await start({ db: { rows: (sql) => (sql.includes('"datacenter_detail_map_view"') ? [] : [ROW]) } })
+
+    expect((await never.post({ query: DETAIL_VIEW })).json()).toEqual({ data: { datacenter: { mapView: null } } })
+  })
+
+  it('keeps the view in the one row of a datacenter that is there, replacing it', async () => {
+    const app = await start({ db: { rows: () => [ROW] } })
+    const view = { latitude: 45.5, longitude: 9.25, zoom: 7 }
+    const response = await app.post({ query: SAVE_DETAIL, variables: { id: ID, view } })
+
+    expect(response.json()).toEqual({ data: { saveDatacenterDetailMapView: true } })
+    expect(app.fakeDb.queries).toEqual([
+      { sql: 'select "id" from "qpanel"."datacenter" where "id" = $1', parameters: [ID] },
+      {
+        sql: 'insert into "qpanel"."datacenter_detail_map_view" ("id_datacenter", "latitude", "longitude", "zoom") values ($1, $2, $3, $4) on conflict ("id_datacenter") do update set "latitude" = $5, "longitude" = $6, "zoom" = $7',
+        parameters: [ID, 45.5, 9.25, 7, 45.5, 9.25, 7]
+      }
+    ])
+  })
+
+  it.each([
+    ['of a datacenter that is not there', ID, 7, 'NOT_FOUND', 1],
+    ['of an id that is none', 'nope', 7, 'NOT_FOUND', 0],
+    ['off the map', ID, 20, 'BAD_USER_INPUT', 0]
+  ])('refuses the view %s and stores nothing', async (_label, id, zoom, code, statements) => {
+    const app = await start()
+    const response = await app.post({ query: SAVE_DETAIL, variables: { id, view: { latitude: 0, longitude: 0, zoom } } })
+
+    expect(response.json()).toMatchObject({ errors: [{ extensions: { code } }] })
+    expect(app.fakeDb.queries).toHaveLength(statements)
   })
 
   it('searches the trimmed text and answers the places, counting the search for the whole panel', async () => {

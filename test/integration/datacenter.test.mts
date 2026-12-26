@@ -569,4 +569,33 @@ describe('the datacenter map', () => {
 
     expect(service.reported).toEqual([])
   })
+
+  it('keeps a view for each datacenter, until its place changes', async () => {
+    const ids = await seed([{ name: 'Own view' }, { name: 'Other view' }])
+    const own = ids.get('Own view') as string
+    const other = ids.get('Other view') as string
+    const save = 'mutation ($id: ID!, $view: DatacenterMapViewInput!) { saveDatacenterDetailMapView(id: $id, view: $view) }'
+    const read = 'query ($id: ID!) { datacenter(id: $id) { mapView { latitude longitude zoom } updatedAt } }'
+    const seen = async (id: string) =>
+      (await gql(service, authorization, read, { id })).data?.['datacenter'] as { mapView: unknown; updatedAt: string }
+    const before = await seen(own)
+    const view = { latitude: 45.4642, longitude: 9.19, zoom: 6 }
+
+    expect(before.mapView).toBeNull()
+
+    for (const zoom of [6, 11]) {
+      expect(await gql(service, authorization, save, { id: own, view: { ...view, zoom } })).toEqual({
+        data: { saveDatacenterDetailMapView: true }
+      })
+    }
+
+    // Saving a view does not change when the datacenter was changed.
+    expect(await seen(own)).toEqual({ mapView: { ...view, zoom: 11 }, updatedAt: before.updatedAt })
+    expect((await seen(other)).mapView).toBeNull()
+
+    await gql(service, authorization, UPDATE, { id: own, input: { geoRegion: { ...GEO_REGION, latitude: 48 } } })
+
+    expect((await seen(own)).mapView).toBeNull()
+    expect(service.reported).toEqual([])
+  })
 })
