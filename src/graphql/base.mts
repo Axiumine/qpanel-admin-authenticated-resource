@@ -94,6 +94,16 @@ export const BASE_TYPE_DEFS = /* GraphQL */ `
   }
 
   """
+  The currency of a server's monthly price.
+  """
+  enum Currency {
+    EUR
+    USD
+    GBP
+    CHF
+  }
+
+  """
   What a credential of a service is for.
   """
   enum ServiceCredentialKind {

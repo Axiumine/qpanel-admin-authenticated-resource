@@ -1,4 +1,4 @@
-import { type Database, type DiskTechnology, SERVER_RENEWAL_MONTHS } from '@axiumine/qpanel-common/db/schema'
+import { type Currency, type Database, type DiskTechnology, SERVER_RENEWAL_MONTHS } from '@axiumine/qpanel-common/db/schema'
 import type { Kysely } from 'kysely'
 
 import type { RequestContext } from '../../context.mts'
@@ -25,6 +25,7 @@ export interface HardwareFieldsInput {
   readonly cpuCount?: number | null
   readonly ramGb?: number | null
   readonly monthlyPriceCents?: number | null
+  readonly monthlyPriceCurrency?: Currency | null
   readonly renewalMonths?: number | null
   readonly renewalDate?: string | null
   readonly idIsoImage?: string | null
@@ -36,6 +37,7 @@ export interface HardwareValues {
   cpuCount?: number | null
   ramGb?: number | null
   monthlyPriceCents?: number | null
+  monthlyPriceCurrency?: Currency
   renewalMonths?: number | null
   renewalDate?: string | null
   idIsoImage?: string | null
@@ -72,6 +74,8 @@ export function readHardware(input: HardwareFieldsInput): HardwareValues {
   if (input.cpuCount !== undefined) values.cpuCount = orCleared(input.cpuCount, readAmount)
   if (input.ramGb !== undefined) values.ramGb = orCleared(input.ramGb, readAmount)
   if (input.monthlyPriceCents !== undefined) values.monthlyPriceCents = orCleared(input.monthlyPriceCents, readPriceCents)
+  // The column always holds one: a `null` is the default, euro.
+  if (input.monthlyPriceCurrency !== undefined) values.monthlyPriceCurrency = input.monthlyPriceCurrency ?? 'eur'
   if (input.renewalMonths !== undefined) values.renewalMonths = orCleared(input.renewalMonths, readRenewalMonths)
   if (input.renewalDate !== undefined) values.renewalDate = orCleared(input.renewalDate, readRenewalDate)
   if (input.idIsoImage !== undefined) values.idIsoImage = orCleared(input.idIsoImage, readId)

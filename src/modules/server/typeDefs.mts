@@ -42,9 +42,14 @@ export const typeDefs = /* GraphQL */ `
     disks: [ServerDisk!]!
 
     """
-    What a month of the server costs, in euro cents.
+    What a month of the server costs, in hundredths of monthlyPriceCurrency.
     """
     monthlyPriceCents: Int
+
+    """
+    The currency of monthlyPriceCents, EUR unless another was given.
+    """
+    monthlyPriceCurrency: Currency!
 
     """
     How many months a renewal covers: 1, 2, 4, 6, 12, 24, 36 or 48.
@@ -116,9 +121,9 @@ export const typeDefs = /* GraphQL */ `
   characters, blank or null for none. The datacenter must exist, else NOT_FOUND. publicIpv4, publicIpv6, privateIpv4 and
   privateIpv6 each take up to 32 addresses of their family, none twice in one list, with no netmask or zone id (else
   BAD_USER_INPUT); floatingIps takes the same, of either family; left out or null for none.
-  cpuCount and ramGb are at least 1, monthlyPriceCents at least 0, renewalMonths 1, 2, 4, 6, 12, 24, 36 or 48; disks takes up
-  to 64, each of at least 1 GB; renewalDate is a YYYY-MM-DD date that exists; idIsoImage names an ISO image (else
-  BAD_USER_INPUT). Each is left out or null for none.
+  cpuCount and ramGb are at least 1, monthlyPriceCents at least 0 and in hundredths of monthlyPriceCurrency (EUR when left
+  out or null), renewalMonths 1, 2, 4, 6, 12, 24, 36 or 48; disks takes up to 64, each of at least 1 GB; renewalDate is a
+  YYYY-MM-DD date that exists; idIsoImage names an ISO image (else BAD_USER_INPUT). Each is left out or null for none.
   """
   input ServerInput {
     idDatacenter: ID!
@@ -133,6 +138,7 @@ export const typeDefs = /* GraphQL */ `
     ramGb: Int
     disks: [ServerDiskInput!]
     monthlyPriceCents: Int
+    monthlyPriceCurrency: Currency
     renewalMonths: Int
     renewalDate: String
     idIsoImage: ID
@@ -140,7 +146,7 @@ export const typeDefs = /* GraphQL */ `
 
   """
   A patch: a field left out is unchanged; notes takes null (or a blank text), which clears it, and so does null for a field of
-  the hardware, the price or the ISO image. An address list or disks, when given, replaces the whole list; null or [] empties
+  the hardware, the price or the ISO image; null puts monthlyPriceCurrency back to EUR. An address list or disks, when given, replaces the whole list; null or [] empties
   it. A server does not move to another datacenter.
   """
   input ServerUpdateInput {
@@ -155,6 +161,7 @@ export const typeDefs = /* GraphQL */ `
     ramGb: Int
     disks: [ServerDiskInput!]
     monthlyPriceCents: Int
+    monthlyPriceCurrency: Currency
     renewalMonths: Int
     renewalDate: String
     idIsoImage: ID

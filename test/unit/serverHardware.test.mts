@@ -33,6 +33,7 @@ const ROW = {
   cpu_count: 8,
   ram_gb: 32,
   monthly_price_cents: 4950,
+  monthly_price_currency: 'usd',
   renewal_months: 12,
   renewal_date: '2026-01-31',
   id_iso_image: ISO_ID,
@@ -46,11 +47,13 @@ const DISK_ROWS = [
   { size_gb: 4000, technology: 'hdd' }
 ]
 
-const HARDWARE = 'cpuCount ramGb monthlyPriceCents renewalMonths renewalDate disks { sizeGb technology } isoImage { id name }'
+const HARDWARE =
+  'cpuCount ramGb monthlyPriceCents monthlyPriceCurrency renewalMonths renewalDate disks { sizeGb technology } isoImage { id name }'
 const INPUT = {
   cpuCount: 8,
   ramGb: 32,
   monthlyPriceCents: 4950,
+  monthlyPriceCurrency: 'USD',
   renewalMonths: 12,
   renewalDate: '2026-01-31',
   idIsoImage: ISO_ID,
@@ -100,6 +103,11 @@ describe('readHardware', () => {
       renewalMonths: 1,
       idIsoImage: ISO_ID
     })
+  })
+
+  it('takes the currency of the price, a null as euro', () => {
+    expect(readHardware({ monthlyPriceCurrency: 'chf' })).toEqual({ monthlyPriceCurrency: 'chf' })
+    expect(readHardware({ monthlyPriceCurrency: null })).toEqual({ monthlyPriceCurrency: 'eur' })
   })
 
   it.each([1, 2, 4, 6, 12, 24, 36, 48])('takes a renewal of %i months', (renewalMonths) => {
@@ -178,6 +186,7 @@ describe('Server.disks and Server.isoImage', () => {
           cpuCount: 8,
           ramGb: 32,
           monthlyPriceCents: 4950,
+          monthlyPriceCurrency: 'USD',
           renewalMonths: 12,
           renewalDate: '2026-01-31',
           disks: INPUT.disks,
