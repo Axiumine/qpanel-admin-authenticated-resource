@@ -61,3 +61,30 @@ export function startOfUtcDate(date: string): Date {
 export function endOfUtcDate(date: string): Date {
   return new Date(Date.parse(date) + DAY_MS)
 }
+
+/** The day `months` calendar months after `date`: the same day of the month, or the last one of a month that has no such day. */
+function addMonths(date: string, months: number): string {
+  const start = new Date(Date.parse(date))
+  // Day 0 of the month after the one wanted is the last day of the one wanted.
+  const day = new Date(Date.UTC(start.getUTCFullYear(), start.getUTCMonth() + months + 1, 0))
+
+  day.setUTCDate(Math.min(start.getUTCDate(), day.getUTCDate()))
+
+  return day.toISOString().slice(0, 10)
+}
+
+/**
+ * The first day, `today` or later, that is `first` or a whole number of periods of `months` after it. Each one is counted from
+ * `first`, not from the one before: a monthly renewal of a 31 January falls on 28 February and then on 31 March, and a yearly one
+ * of a 29 February comes back to the 29th in a leap year.
+ */
+export function nextRenewal(first: string, months: number, today: string): string {
+  const start = new Date(Date.parse(first))
+  const now = new Date(Date.parse(today))
+  const between = (now.getUTCFullYear() - start.getUTCFullYear()) * 12 + now.getUTCMonth() - start.getUTCMonth()
+  // The whole periods between the two months, none while `first` is to come. The day may still put the last one before today.
+  const periods = Math.max(0, Math.floor(between / months))
+  const day = addMonths(first, periods * months)
+
+  return day >= today ? day : addMonths(first, (periods + 1) * months)
+}

@@ -49,7 +49,7 @@ async function clean() {
   await db.deleteFrom('isoImage').where('name', 'like', `${PREFIX}%`).execute()
 }
 
-const FIELDS = 'id cpuCount ramGb monthlyPriceCents renewalMonths disks { sizeGb technology } isoImage { id name }'
+const FIELDS = 'id cpuCount ramGb monthlyPriceCents renewalMonths renewalDate disks { sizeGb technology } isoImage { id name }'
 const CREATE_SERVER = `mutation ($input: ServerInput!) { createServer(input: $input) { ${FIELDS} } }`
 const UPDATE_SERVER = `mutation ($id: ID!, $input: ServerUpdateInput!) { updateServer(id: $id, input: $input) { ${FIELDS} } }`
 const CREATE_ISO = 'mutation ($input: IsoImageInput!) { createIsoImage(input: $input) { id name } }'
@@ -78,7 +78,7 @@ describe('the hardware of a server, for real', () => {
       { sizeGb: 4000, technology: 'HDD' },
       { sizeGb: 960, technology: 'SATA' }
     ]
-    const hardware = { cpuCount: 8, ramGb: 32, monthlyPriceCents: 4950, renewalMonths: 48 }
+    const hardware = { cpuCount: 8, ramGb: 32, monthlyPriceCents: 4950, renewalMonths: 48, renewalDate: '2028-02-29' }
 
     const created = await run(CREATE_SERVER, {
       input: { idDatacenter: await datacenter(), name: 'web1', idIsoImage: image.id, disks, ...hardware }
@@ -93,7 +93,7 @@ describe('the hardware of a server, for real', () => {
 
     expect(replaced.data).toEqual({ updateServer: { id, ...hardware, disks: [disks[2]], isoImage: image } })
 
-    const cleared = { cpuCount: null, ramGb: null, monthlyPriceCents: null, renewalMonths: null }
+    const cleared = { cpuCount: null, ramGb: null, monthlyPriceCents: null, renewalMonths: null, renewalDate: null }
     const emptied = await run(UPDATE_SERVER, { id, input: { ...cleared, idIsoImage: null, disks: [] } })
 
     expect(emptied.data).toEqual({ updateServer: { id, ...cleared, disks: [], isoImage: null } })

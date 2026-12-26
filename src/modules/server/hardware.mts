@@ -4,7 +4,9 @@ import type { Kysely } from 'kysely'
 import type { RequestContext } from '../../context.mts'
 import { AppError } from '../../errors/appError.mts'
 import { readPriceCents } from '../../input/billing.mts'
+import { nextRenewal, readCalendarDate, utcDate } from '../../input/date.mts'
 import { readId } from '../../input/id.mts'
+import { orInvalid } from '../../input/text.mts'
 import { type IsoImageView, toIsoImage } from '../isoImage/model.mts'
 
 // What is known of a server's machine and of what it costs, every item optional.
@@ -24,6 +26,7 @@ export interface HardwareFieldsInput {
   readonly ramGb?: number | null
   readonly monthlyPriceCents?: number | null
   readonly renewalMonths?: number | null
+  readonly renewalDate?: string | null
   readonly idIsoImage?: string | null
   readonly disks?: readonly Disk[] | null
 }
@@ -34,6 +37,7 @@ export interface HardwareValues {
   ramGb?: number | null
   monthlyPriceCents?: number | null
   renewalMonths?: number | null
+  renewalDate?: string | null
   idIsoImage?: string | null
 }
 
@@ -51,6 +55,11 @@ function readRenewalMonths(raw: number): number {
   return raw
 }
 
+/** The day a server renews: a calendar date that exists, `YYYY-MM-DD`. */
+function readRenewalDate(raw: string): string {
+  return orInvalid(readCalendarDate(raw))
+}
+
 /** `null` stays `null` (the column is cleared); anything else is what `read` makes of it. */
 function orCleared<In, Out>(raw: In | null, read: (value: In) => Out): Out | null {
   return raw === null ? null : read(raw)
@@ -64,6 +73,7 @@ export function readHardware(input: HardwareFieldsInput): HardwareValues {
   if (input.ramGb !== undefined) values.ramGb = orCleared(input.ramGb, readAmount)
   if (input.monthlyPriceCents !== undefined) values.monthlyPriceCents = orCleared(input.monthlyPriceCents, readPriceCents)
   if (input.renewalMonths !== undefined) values.renewalMonths = orCleared(input.renewalMonths, readRenewalMonths)
+  if (input.renewalDate !== undefined) values.renewalDate = orCleared(input.renewalDate, readRenewalDate)
   if (input.idIsoImage !== undefined) values.idIsoImage = orCleared(input.idIsoImage, readId)
 
   return values
@@ -114,6 +124,17 @@ export async function disksOfServer(server: { id: string }, _args: unknown, { db
     .where('idServer', '=', server.id)
     .orderBy('position')
     .execute()
+}
+
+/** `Server.nextRenewalOn`, by today's date (UTC): `null` until both the day and the period are known. */
+export function nextRenewalOfServer(
+  { renewalDate, renewalMonths }: { renewalDate: string | null; renewalMonths: number | null },
+  _args: unknown,
+  { now }: RequestContext
+): string | null {
+  if (renewalDate === null || renewalMonths === null) return null
+
+  return nextRenewal(renewalDate, renewalMonths, utcDate(now()))
 }
 
 /** `Server.isoImage`. No statement for a server that names none. */

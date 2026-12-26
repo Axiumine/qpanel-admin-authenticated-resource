@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest'
 import {
   daysUntil,
   endOfUtcDate,
+  nextRenewal,
   readCalendarDate,
   startOfUtcDate,
   utcDate,
@@ -130,5 +131,26 @@ describe('utcYearBefore', () => {
     ['an instant of the year 1000', '1000-03-01T12:00:00.000Z', '0999-03-01T12:00:00.000Z']
   ])('goes back twelve calendar months from %s', (_label, now, expected) => {
     expect(utcYearBefore(Date.parse(now))).toBe(expected)
+  })
+})
+
+describe('nextRenewal', () => {
+  it.each([
+    ['a day still to come', '2027-03-15', 1, '2026-12-26', '2027-03-15'],
+    ['a day a year and more to come, with no step back', '2029-01-05', 12, '2026-12-26', '2029-01-05'],
+    ['today itself', '2026-12-26', 1, '2026-12-26', '2026-12-26'],
+    ['a monthly renewal later in the month', '2026-01-28', 1, '2026-12-26', '2026-12-28'],
+    ['a monthly renewal already past this month, over the year', '2026-01-05', 1, '2026-12-26', '2027-01-05'],
+    ['a monthly 31st in February: its last day', '2026-01-31', 1, '2026-02-01', '2026-02-28'],
+    ['a monthly 31st after February: the 31st again', '2026-01-31', 1, '2026-03-01', '2026-03-31'],
+    ['a monthly 31st on the last day of a shorter month', '2026-01-31', 1, '2026-04-30', '2026-04-30'],
+    ['an annual renewal still to come this year', '2024-12-30', 12, '2026-12-26', '2026-12-30'],
+    ['an annual renewal already past this year', '2024-03-10', 12, '2026-12-26', '2027-03-10'],
+    ['an annual 29 February in a year with none', '2028-02-29', 12, '2029-01-01', '2029-02-28'],
+    ['an annual 29 February in the next leap year', '2028-02-29', 12, '2032-01-01', '2032-02-29'],
+    ['a quarter of the way through a period of two years', '2026-06-01', 24, '2026-12-26', '2028-06-01'],
+    ['a period of four months counted from the first day', '2026-01-31', 4, '2026-06-01', '2026-09-30']
+  ])('answers %s', (_label, first, months, today, expected) => {
+    expect(nextRenewal(first, months, today)).toBe(expected)
   })
 })
