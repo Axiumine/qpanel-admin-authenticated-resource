@@ -15,6 +15,7 @@ import { dbAccountModule } from '../../src/modules/dbAccount/index.mts'
 import { dbInstanceModule } from '../../src/modules/dbInstance/index.mts'
 import { domainModule } from '../../src/modules/domain/index.mts'
 import { isoImageModule } from '../../src/modules/isoImage/index.mts'
+import { pageNoteModule } from '../../src/modules/pageNote/index.mts'
 import { registrarModule } from '../../src/modules/registrar/index.mts'
 import { secretModule } from '../../src/modules/secret/index.mts'
 import { serverModule } from '../../src/modules/server/index.mts'
@@ -118,7 +119,8 @@ describe('buildSchema', () => {
       'revealSecret',
       'createServiceCredential',
       'updateServiceCredential',
-      'deleteServiceCredential'
+      'deleteServiceCredential',
+      'savePageNote'
     ])
   })
 
@@ -149,7 +151,8 @@ describe('buildSchema', () => {
       secretModule,
       auditModule,
       statsModule,
-      serviceCredentialModule
+      serviceCredentialModule,
+      pageNoteModule
     ])
     expect(sessionModule.name).toBe('session')
     expect(accountModule.name).toBe('account')
@@ -170,6 +173,7 @@ describe('buildSchema', () => {
     expect(secretModule.name).toBe('secret')
     expect(auditModule.name).toBe('audit')
     expect(statsModule.name).toBe('stats')
+    expect(pageNoteModule.name).toBe('pageNote')
     expect(Object.keys(buildSchema(MODULES).getQueryType()?.getFields() ?? {})).toEqual([
       'session',
       'me',
@@ -200,7 +204,8 @@ describe('buildSchema', () => {
       'auditActions',
       'globalStats',
       'clientStats',
-      'engineStats'
+      'engineStats',
+      'pageNote'
     ])
   })
 
