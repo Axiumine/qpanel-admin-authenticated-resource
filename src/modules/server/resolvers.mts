@@ -14,7 +14,15 @@ import {
   type SortArg,
   type SortExpressions
 } from '../../lists/lists.mts'
-import { disksOfServer, insertDisks, isoImageOfServer, readDisks, replaceDisks, requireIsoImage } from './hardware.mts'
+import {
+  disksOfServer,
+  insertDisks,
+  isoImageOfServer,
+  nextRenewalOfServer,
+  readDisks,
+  replaceDisks,
+  requireIsoImage
+} from './hardware.mts'
 import { readServerCreate, readServerUpdate, type ServerCreateInput, type ServerUpdateInput } from './input.mts'
 import { type ServerView, toServer } from './model.mts'
 import { serverRows, serversWithDatacenter } from './query.mts'
@@ -163,5 +171,5 @@ export async function deleteServer(_parent: unknown, args: { id: string }, { db 
 export const resolvers = {
   Query: { servers: listServers, server: getServer },
   Mutation: { createServer, updateServer, deleteServer },
-  Server: { disks: disksOfServer, isoImage: isoImageOfServer }
+  Server: { disks: disksOfServer, isoImage: isoImageOfServer, nextRenewalOn: nextRenewalOfServer }
 }

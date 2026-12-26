@@ -590,6 +590,8 @@ describe('the server schema', () => {
       disks: '[ServerDisk!]!',
       monthlyPriceCents: 'Int',
       renewalMonths: 'Int',
+      renewalDate: 'String',
+      nextRenewalOn: 'String',
       isoImage: 'IsoImage',
       createdAt: 'String!',
       updatedAt: 'String!',
@@ -612,6 +614,7 @@ describe('the server schema', () => {
       disks: '[ServerDiskInput!]',
       monthlyPriceCents: 'Int',
       renewalMonths: 'Int',
+      renewalDate: 'String',
       idIsoImage: 'ID'
     })
     expect(typesOf('ServerUpdateInput')).toEqual({
@@ -627,6 +630,7 @@ describe('the server schema', () => {
       disks: '[ServerDiskInput!]',
       monthlyPriceCents: 'Int',
       renewalMonths: 'Int',
+      renewalDate: 'String',
       idIsoImage: 'ID'
     })
     expect(typesOf('ServerPage')).toEqual({ items: '[Server!]!', total: 'Int!' })

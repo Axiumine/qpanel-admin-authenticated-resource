@@ -52,6 +52,17 @@ export const typeDefs = /* GraphQL */ `
     renewalMonths: Int
 
     """
+    A day the server renews, YYYY-MM-DD: renewalMonths count from it.
+    """
+    renewalDate: String
+
+    """
+    The first renewal, today (UTC) or later, YYYY-MM-DD: renewalDate or a whole number of renewalMonths after it, each counted
+    from renewalDate, on the last day of a month that has no such day. Null until both are known.
+    """
+    nextRenewalOn: String
+
+    """
     The ISO image the server was installed from.
     """
     isoImage: IsoImage
@@ -106,7 +117,8 @@ export const typeDefs = /* GraphQL */ `
   privateIpv6 each take up to 32 addresses of their family, none twice in one list, with no netmask or zone id (else
   BAD_USER_INPUT); floatingIps takes the same, of either family; left out or null for none.
   cpuCount and ramGb are at least 1, monthlyPriceCents at least 0, renewalMonths 1, 2, 4, 6, 12, 24, 36 or 48; disks takes up
-  to 64, each of at least 1 GB; idIsoImage names an ISO image (else BAD_USER_INPUT). Each is left out or null for none.
+  to 64, each of at least 1 GB; renewalDate is a YYYY-MM-DD date that exists; idIsoImage names an ISO image (else
+  BAD_USER_INPUT). Each is left out or null for none.
   """
   input ServerInput {
     idDatacenter: ID!
@@ -122,6 +134,7 @@ export const typeDefs = /* GraphQL */ `
     disks: [ServerDiskInput!]
     monthlyPriceCents: Int
     renewalMonths: Int
+    renewalDate: String
     idIsoImage: ID
   }
 
@@ -143,6 +156,7 @@ export const typeDefs = /* GraphQL */ `
     disks: [ServerDiskInput!]
     monthlyPriceCents: Int
     renewalMonths: Int
+    renewalDate: String
     idIsoImage: ID
   }
 

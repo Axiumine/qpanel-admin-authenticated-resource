@@ -34,6 +34,7 @@ const ROW = {
   ram_gb: 32,
   monthly_price_cents: 4950,
   renewal_months: 12,
+  renewal_date: '2026-01-31',
   id_iso_image: ISO_ID,
   created_at: AT,
   updated_at: AT,
@@ -45,12 +46,13 @@ const DISK_ROWS = [
   { size_gb: 4000, technology: 'hdd' }
 ]
 
-const HARDWARE = 'cpuCount ramGb monthlyPriceCents renewalMonths disks { sizeGb technology } isoImage { id name }'
+const HARDWARE = 'cpuCount ramGb monthlyPriceCents renewalMonths renewalDate disks { sizeGb technology } isoImage { id name }'
 const INPUT = {
   cpuCount: 8,
   ramGb: 32,
   monthlyPriceCents: 4950,
   renewalMonths: 12,
+  renewalDate: '2026-01-31',
   idIsoImage: ISO_ID,
   disks: [
     { sizeGb: 512, technology: 'NVME' },
@@ -81,7 +83,14 @@ describe('readHardware', () => {
   it('names only what the input names, and clears with a null', () => {
     expect(readHardware({})).toEqual({})
 
-    const cleared = { cpuCount: null, ramGb: null, monthlyPriceCents: null, renewalMonths: null, idIsoImage: null }
+    const cleared = {
+      cpuCount: null,
+      ramGb: null,
+      monthlyPriceCents: null,
+      renewalMonths: null,
+      renewalDate: null,
+      idIsoImage: null
+    }
 
     expect(readHardware(cleared)).toEqual(cleared)
     expect(readHardware({ cpuCount: 1, ramGb: 1, monthlyPriceCents: 0, renewalMonths: 1, idIsoImage: ISO_ID })).toEqual({
@@ -114,6 +123,33 @@ describe('readHardware', () => {
   })
 })
 
+describe('the day a server renews', () => {
+  it('is a calendar date that exists', () => {
+    expect(readHardware({ renewalDate: '2028-02-29' })).toEqual({ renewalDate: '2028-02-29' })
+  })
+
+  it.each(['', '2027-02-29', '2027-13-01', '31/01/2027', '2027-01-31T00:00:00Z'])('refuses %o as bad input', (renewalDate) => {
+    expect(() => readHardware({ renewalDate })).toThrow(expect.objectContaining({ code: 'BAD_USER_INPUT' }))
+  })
+
+  const next = async (row: Record<string, unknown>) => {
+    const app = await start({ db: { rows: () => [{ ...ROW, ...row }] } })
+
+    return (await app.post({ query: `{ server(id: "${ID}") { nextRenewalOn } }` })).json()
+  }
+
+  // The clock of the test app stands at 27 November 2026.
+  it('gives the next renewal from today, once the day and the period are both known', async () => {
+    expect(await next({ renewal_date: '2026-01-31', renewal_months: 1 })).toEqual({
+      data: { server: { nextRenewalOn: '2026-11-30' } }
+    })
+  })
+
+  it.each([{ renewal_date: null }, { renewal_months: null }])('gives none with %o', async (row) => {
+    expect(await next(row)).toEqual({ data: { server: { nextRenewalOn: null } } })
+  })
+})
+
 describe('readDisks', () => {
   const disk = { sizeGb: 1, technology: 'sata' } as const
 
@@ -143,6 +179,7 @@ describe('Server.disks and Server.isoImage', () => {
           ramGb: 32,
           monthlyPriceCents: 4950,
           renewalMonths: 12,
+          renewalDate: '2026-01-31',
           disks: INPUT.disks,
           isoImage: { id: ISO_ID, name: 'Debian' }
         }
