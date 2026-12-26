@@ -111,6 +111,7 @@ const CASES: readonly Case[] = [
   ['datacenterProviders', `createdAt: ${DAYS}`, instants('"created_at"'), [FIRST, AFTER]],
 
   ['servers', 'name: "web"', `(${SERVER}."name" ilike $1 or ${SERVER}."notes" ilike $2)`, ['%web%', '%web%']],
+  ['servers', 'datacenterName: "milan"', '"qpanel"."datacenter"."name" ilike $1', ['%milan%']],
   [
     'servers',
     'isoImage: "debian"',

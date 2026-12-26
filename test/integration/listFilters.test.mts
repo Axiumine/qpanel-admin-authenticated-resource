@@ -50,7 +50,7 @@ const LISTS: readonly (readonly [string, string, readonly string[]])[] = [
   ],
   [
     'servers',
-    `name: $text, isoImage: "a", cpuCount: ${RANGE}, ramGb: ${RANGE}, diskGb: ${RANGE}, createdAt: ${DAYS}`,
+    `name: $text, datacenterName: "a", isoImage: "a", cpuCount: ${RANGE}, ramGb: ${RANGE}, diskGb: ${RANGE}, createdAt: ${DAYS}`,
     ['NAME', 'DATACENTER_NAME', 'ISO_IMAGE', 'CPU_COUNT', 'RAM_GB', 'DISK_GB', 'CREATED_AT', 'UPDATED_AT']
   ],
   [
