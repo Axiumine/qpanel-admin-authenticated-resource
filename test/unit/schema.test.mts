@@ -10,6 +10,7 @@ import { auditModule } from '../../src/modules/audit/index.mts'
 import { CLIENT_FIELD_NAMES } from '../../src/modules/client/fields.mts'
 import { clientModule } from '../../src/modules/client/index.mts'
 import { datacenterModule } from '../../src/modules/datacenter/index.mts'
+import { datacenterProviderModule } from '../../src/modules/datacenterProvider/index.mts'
 import { dbAccountModule } from '../../src/modules/dbAccount/index.mts'
 import { dbInstanceModule } from '../../src/modules/dbInstance/index.mts'
 import { domainModule } from '../../src/modules/domain/index.mts'
@@ -71,6 +72,9 @@ describe('buildSchema', () => {
       'createService',
       'updateService',
       'deleteService',
+      'createDatacenterProvider',
+      'updateDatacenterProvider',
+      'deleteDatacenterProvider',
       'createDatacenter',
       'updateDatacenter',
       'deleteDatacenter',
@@ -134,6 +138,7 @@ describe('buildSchema', () => {
       domainModule,
       subdomainModule,
       serviceModule,
+      datacenterProviderModule,
       datacenterModule,
       serverModule,
       isoImageModule,
@@ -155,6 +160,7 @@ describe('buildSchema', () => {
     expect(serviceModule.name).toBe('service')
     expect(serviceCredentialModule.name).toBe('serviceCredential')
     expect(datacenterModule.name).toBe('datacenter')
+    expect(datacenterProviderModule.name).toBe('datacenterProvider')
     expect(serverModule.name).toBe('server')
     expect(isoImageModule.name).toBe('isoImage')
     expect(sshModule.name).toBe('ssh')
@@ -173,6 +179,8 @@ describe('buildSchema', () => {
       'client',
       'domains',
       'domain',
+      'datacenterProviders',
+      'datacenterProvider',
       'datacenters',
       'datacenter',
       'datacenterMap',
@@ -806,7 +814,8 @@ describe('the datacenter schema', () => {
     expect(typesOf('Datacenter')).toEqual({
       id: 'ID!',
       name: 'String!',
-      provider: 'String',
+      idDatacenterProvider: 'ID',
+      providerName: 'String',
       region: 'String',
       geoRegion: 'GeoRegion',
       notes: 'String',
@@ -818,24 +827,49 @@ describe('the datacenter schema', () => {
     expect(typesOf('DatacenterLocation')).toEqual({
       id: 'ID!',
       name: 'String!',
-      provider: 'String',
+      providerName: 'String',
       geoRegion: 'GeoRegion!',
       servers: '[String!]!'
     })
     expect(typesOf('DatacenterMapView')).toEqual({ latitude: 'Float!', longitude: 'Float!', zoom: 'Int!' })
     expect(typesOf('DatacenterInput')).toEqual({
       name: 'String!',
-      provider: 'String',
+      idDatacenterProvider: 'ID',
       region: 'String',
       geoRegion: 'GeoRegionInput',
       notes: 'String'
     })
     expect(typesOf('DatacenterUpdateInput')).toEqual({
       name: 'String',
-      provider: 'String',
+      idDatacenterProvider: 'ID',
       region: 'String',
       geoRegion: 'GeoRegionInput',
       notes: 'String'
+    })
+  })
+
+  it('asks a datacenter provider for its name alone, and answers no password', () => {
+    expect(typesOf('DatacenterProvider')).toEqual({
+      id: 'ID!',
+      name: 'String!',
+      websiteUrl: 'String',
+      username: 'String',
+      hasPassword: 'Boolean!',
+      secretId: 'ID',
+      createdAt: 'String!',
+      updatedAt: 'String!'
+    })
+    expect(typesOf('DatacenterProviderInput')).toEqual({
+      name: 'String!',
+      websiteUrl: 'String',
+      username: 'String',
+      password: 'String'
+    })
+    expect(typesOf('DatacenterProviderUpdateInput')).toEqual({
+      name: 'String',
+      websiteUrl: 'String',
+      username: 'String',
+      password: 'String'
     })
   })
 
@@ -1279,7 +1313,8 @@ describe('the statistics schema', () => {
       ['SERVICE_CREDENTIAL_SECRET', 'service_credential.secret'],
       ['SSH_IDENTITY_PRIVATE_KEY', 'ssh_identity.private_key'],
       ['SSH_IDENTITY_PASSPHRASE', 'ssh_identity.passphrase'],
-      ['SSH_IDENTITY_PIN', 'ssh_identity.pin']
+      ['SSH_IDENTITY_PIN', 'ssh_identity.pin'],
+      ['DATACENTER_PROVIDER_PASSWORD', 'datacenter_provider.password']
     ])
   })
 

@@ -21,13 +21,19 @@ async function start(config: Parameters<typeof startTestApp>[0] = {}): Promise<T
 }
 
 const ID = '0190aaaa-bbbb-7ccc-8ddd-eeeeffff0000'
+const PROVIDER = '0190aaaa-bbbb-7ccc-8ddd-eeeeffff0009'
+const PROVIDERS = '"qpanel"."datacenter_provider"'
+/** The subquery that names a row's provider, as every read and write adds it. */
+const NAME_OF_PROVIDER = `(select ${PROVIDERS}."name" from ${PROVIDERS} where ${PROVIDERS}."id" = "qpanel"."datacenter"."id_datacenter_provider"`
+const PROVIDER_NAME = `${NAME_OF_PROVIDER}) as "provider_name"`
 const CREATED = new Date('2026-11-28T10:00:00.123Z')
 const UPDATED = new Date('2026-11-28T11:30:00.456Z')
 
 const ROW = {
   id: ID,
   name: 'Hetzner FSN1',
-  provider: 'Hetzner',
+  id_datacenter_provider: PROVIDER,
+  provider_name: 'Hetzner',
   region: 'fsn1',
   geo_region: 'Falkenstein, Saxony, Germany',
   latitude: 50.4779,
@@ -37,12 +43,13 @@ const ROW = {
   updated_at: UPDATED
 }
 
-const FIELDS = 'id name provider region geoRegion { name latitude longitude } notes createdAt updatedAt'
+const FIELDS = 'id name idDatacenterProvider providerName region geoRegion { name latitude longitude } notes createdAt updatedAt'
 const GEO_REGION = { name: 'Falkenstein, Saxony, Germany', latitude: 50.4779, longitude: 12.3713 }
 const EXPECTED = {
   id: ID,
   name: 'Hetzner FSN1',
-  provider: 'Hetzner',
+  idDatacenterProvider: PROVIDER,
+  providerName: 'Hetzner',
   region: 'fsn1',
   geoRegion: GEO_REGION,
   notes: 'main rack',
@@ -97,9 +104,11 @@ describe('datacenter operations over a fake PostgreSQL', () => {
 
     expect(items?.parameters).toEqual([pattern, pattern, pattern, pattern, 10, 20])
     expect(count?.parameters).toEqual([pattern, pattern, pattern, pattern])
-    expect(items?.sql).toContain('"name" ilike $1 or "provider" ilike $2 or "region" ilike $3 or "geo_region" ilike $4')
+    expect(items?.sql).toContain(
+      `"name" ilike $1 or exists ${NAME_OF_PROVIDER} and ${PROVIDERS}."name" ilike $2) or "region" ilike $3 or "geo_region" ilike $4`
+    )
     expect(items?.sql).toContain('order by lower("name") asc nulls last, "id" asc')
-    expect(items?.sql).toMatch(/^select \* from "qpanel"."datacenter" where /u)
+    expect(items?.sql.startsWith(`select *, ${PROVIDER_NAME} from "qpanel"."datacenter" where `)).toBe(true)
   })
 
   it('lists everything when there is no search, with no where clause', async () => {
@@ -110,7 +119,7 @@ describe('datacenter operations over a fake PostgreSQL', () => {
     const [items, count] = [...app.fakeDb.queries].sort((a) => (a.sql.includes('count(') ? 1 : -1))
 
     expect(items?.sql).toBe(
-      'select * from "qpanel"."datacenter" order by lower("name") asc nulls last, "id" asc limit $1 offset $2'
+      `select *, ${PROVIDER_NAME} from "qpanel"."datacenter" order by lower("name") asc nulls last, "id" asc limit $1 offset $2`
     )
     expect(items?.parameters).toEqual([25, 0])
     expect(count?.sql).toBe('select count(*) as "total" from "qpanel"."datacenter"')
@@ -144,8 +153,8 @@ describe('datacenter operations over a fake PostgreSQL', () => {
       ['a blank name', 'mutation { createDatacenter(input: { name: "  " }) { id } }'],
       ['a name over 100 characters', `mutation { createDatacenter(input: { name: "${'x'.repeat(101)}" }) { id } }`],
       [
-        'a provider over 100 characters',
-        `mutation { createDatacenter(input: { name: "x", provider: "${'x'.repeat(101)}" }) { id } }`
+        'a provider that is no id',
+        'mutation { createDatacenter(input: { name: "x", idDatacenterProvider: "Hetzner" }) { id } }'
       ],
       ['no region of either kind', 'mutation { createDatacenter(input: { name: "x" }) { id } }'],
       ['a null name on an update', `mutation { updateDatacenter(id: "${ID}", input: { name: null }) { id } }`]
@@ -189,7 +198,7 @@ describe('datacenter operations over a fake PostgreSQL', () => {
       data: { datacenter: EXPECTED }
     })
     expect(some.fakeDb.queries[0]).toEqual({
-      sql: 'select * from "qpanel"."datacenter" where "id" = $1',
+      sql: `select *, ${PROVIDER_NAME} from "qpanel"."datacenter" where "id" = $1`,
       parameters: [ID]
     })
     expect((await some.post({ query: `mutation { deleteDatacenter(id: "${ID}") }` })).json()).toEqual({
@@ -205,14 +214,17 @@ describe('datacenter operations over a fake PostgreSQL', () => {
     const app = await start({ db: { rows: () => [ROW] } })
     const response = await app.post({
       query: `mutation ($input: DatacenterInput!) { createDatacenter(input: $input) { ${FIELDS} } }`,
-      variables: { input: { name: ' Hetzner FSN1 ', provider: ' Hetzner ', region: ' fsn1 ', notes: null } }
+      variables: { input: { name: ' Hetzner FSN1 ', idDatacenterProvider: PROVIDER, region: ' fsn1 ', notes: null } }
     })
 
     expect(response.json()).toEqual({ data: { createDatacenter: EXPECTED } })
-    expect(app.fakeDb.queries[0]).toEqual({
-      sql: 'insert into "qpanel"."datacenter" ("provider", "region", "notes", "name") values ($1, $2, $3, $4) returning *',
-      parameters: ['Hetzner', 'fsn1', null, 'Hetzner FSN1']
-    })
+    expect(app.fakeDb.queries).toEqual([
+      { sql: `select "id" from ${PROVIDERS} where "id" = $1`, parameters: [PROVIDER] },
+      {
+        sql: `insert into "qpanel"."datacenter" ("id_datacenter_provider", "region", "notes", "name") values ($1, $2, $3, $4) returning *, ${PROVIDER_NAME}`,
+        parameters: [PROVIDER, 'fsn1', null, 'Hetzner FSN1']
+      }
+    ])
   })
 
   it('writes what the input names and always touches updated_at', async () => {
@@ -223,9 +235,23 @@ describe('datacenter operations over a fake PostgreSQL', () => {
 
     expect(response.json()).toEqual({ data: { updateDatacenter: EXPECTED } })
     expect(app.fakeDb.queries[0]).toEqual({
-      sql: 'update "qpanel"."datacenter" set "region" = $1, "updated_at" = now() where "id" = $2 returning *',
+      sql: `update "qpanel"."datacenter" set "region" = $1, "updated_at" = now() where "id" = $2 returning *, ${PROVIDER_NAME}`,
       parameters: ['fsn1', ID]
     })
+  })
+
+  it.each([
+    [
+      'createDatacenter',
+      `mutation { createDatacenter(input: { name: "x", region: "r", idDatacenterProvider: "${PROVIDER}" }) { id } }`
+    ],
+    ['updateDatacenter', `mutation { updateDatacenter(id: "${ID}", input: { idDatacenterProvider: "${PROVIDER}" }) { id } }`]
+  ])('%s refuses a provider that does not exist, and writes nothing', async (_name, query) => {
+    const app = await start()
+    const response = await app.post({ query })
+
+    expect(response.json()).toMatchObject({ errors: [{ extensions: { code: 'BAD_USER_INPUT' } }] })
+    expect(app.fakeDb.queries).toEqual([{ sql: `select "id" from ${PROVIDERS} where "id" = $1`, parameters: [PROVIDER] }])
   })
 
   it.each([
@@ -260,7 +286,7 @@ describe('datacenter operations over a fake PostgreSQL', () => {
 
 describe('the datacenter map over a fake PostgreSQL and Redis', () => {
   const MAP =
-    '{ datacenterMap { view { latitude longitude zoom } locations { id name provider geoRegion { name latitude longitude } servers } } }'
+    '{ datacenterMap { view { latitude longitude zoom } locations { id name providerName geoRegion { name latitude longitude } servers } } }'
   const OTHER = '0190aaaa-bbbb-7ccc-8ddd-eeeeffff0001'
   const SEARCH = 'query ($query: String!) { geoRegionSearch(query: $query) { name latitude longitude } }'
   const SAVE = 'mutation ($view: DatacenterMapViewInput!) { saveDatacenterMapView(view: $view) }'
@@ -277,12 +303,12 @@ describe('the datacenter map over a fake PostgreSQL and Redis', () => {
               { id_datacenter: ID, name: 'db1' }
             ]
 
-          return [ROW, { ...ROW, id: OTHER, name: 'OVH', provider: null }]
+          return [ROW, { ...ROW, id: OTHER, name: 'OVH', provider_name: null }]
         }
       }
     })
     const response = await app.post({ query: MAP })
-    const location = { id: ID, name: 'Hetzner FSN1', provider: 'Hetzner', geoRegion: GEO_REGION }
+    const location = { id: ID, name: 'Hetzner FSN1', providerName: 'Hetzner', geoRegion: GEO_REGION }
 
     expect(response.json()).toEqual({
       data: {
@@ -290,7 +316,7 @@ describe('the datacenter map over a fake PostgreSQL and Redis', () => {
           view: { latitude: 45, longitude: 9, zoom: 6 },
           locations: [
             { ...location, servers: ['app1', 'db1'] },
-            { ...location, id: OTHER, name: 'OVH', provider: null, servers: [] }
+            { ...location, id: OTHER, name: 'OVH', providerName: null, servers: [] }
           ]
         }
       }
@@ -300,7 +326,10 @@ describe('the datacenter map over a fake PostgreSQL and Redis', () => {
         sql: 'select "latitude", "longitude", "zoom" from "qpanel"."datacenter_map_view" where "id_admin" = $1',
         parameters: [1]
       },
-      { sql: 'select * from "qpanel"."datacenter" where "geo_region" is not null order by lower("name"), "id"', parameters: [] },
+      {
+        sql: `select *, ${PROVIDER_NAME} from "qpanel"."datacenter" where "geo_region" is not null order by lower("name"), "id"`,
+        parameters: []
+      },
       { sql: 'select "id_datacenter", "name" from "qpanel"."server" order by "name", "id"', parameters: [] }
     ])
   })

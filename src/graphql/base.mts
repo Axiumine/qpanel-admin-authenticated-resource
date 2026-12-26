@@ -45,7 +45,7 @@ export const BASE_TYPE_DEFS = /* GraphQL */ `
   """
   What a stored secret is: the password of a management account or of a user of an application database; an SSH user's password
   or one-time-code secret; the private key, passphrase or security-key PIN of an SSH key or of a shared SSH identity; the secret
-  of a service credential.
+  of a service credential; the password of a datacenter provider.
   """
   enum SecretPurpose {
     DB_ACCOUNT_PASSWORD
@@ -59,6 +59,7 @@ export const BASE_TYPE_DEFS = /* GraphQL */ `
     SSH_IDENTITY_PRIVATE_KEY
     SSH_IDENTITY_PASSPHRASE
     SSH_IDENTITY_PIN
+    DATACENTER_PROVIDER_PASSWORD
   }
 
   """

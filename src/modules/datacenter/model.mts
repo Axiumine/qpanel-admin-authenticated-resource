@@ -12,7 +12,8 @@ export interface GeoRegionView {
 export interface DatacenterView {
   readonly id: string
   readonly name: string
-  readonly provider: string | null
+  readonly idDatacenterProvider: string | null
+  readonly providerName: string | null
   readonly region: string | null
   readonly geoRegion: GeoRegionView | null
   readonly notes: string | null
@@ -27,11 +28,15 @@ export function toGeoRegion(row: Selectable<DatacenterTable>): GeoRegionView | n
     : { name: row.geoRegion, latitude: row.latitude as number, longitude: row.longitude as number }
 }
 
-export function toDatacenter(row: Selectable<DatacenterTable>): DatacenterView {
+/** A `datacenter` row with the name of the provider it points at, which every read and write adds (`query.mts`). */
+export type DatacenterRow = Selectable<DatacenterTable> & { readonly providerName: string | null }
+
+export function toDatacenter(row: DatacenterRow): DatacenterView {
   return {
     id: row.id,
     name: row.name,
-    provider: row.provider,
+    idDatacenterProvider: row.idDatacenterProvider,
+    providerName: row.providerName,
     region: row.region,
     geoRegion: toGeoRegion(row),
     notes: row.notes,

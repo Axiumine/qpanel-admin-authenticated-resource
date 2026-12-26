@@ -2,7 +2,6 @@ import { describe, expect, it } from 'vitest'
 
 import {
   DATACENTER_NAME_MAX,
-  DATACENTER_PROVIDER_MAX,
   DATACENTER_REGION_MAX,
   GEO_REGION_NAME_MAX,
   GEO_SEARCH_MAX,
@@ -15,6 +14,7 @@ import {
 import { toDatacenter } from '../../src/modules/datacenter/model.mts'
 
 const BAD_USER_INPUT = expect.objectContaining({ code: 'BAD_USER_INPUT' }) as unknown
+const PROVIDER = '0190aaaa-bbbb-7ccc-8ddd-eeeeffff0009'
 
 describe('readDatacenterName', () => {
   it('trims, and takes 1 to 100 characters', () => {
@@ -32,18 +32,18 @@ describe('readDatacenterName', () => {
 describe('readDatacenterCreate', () => {
   it('writes only the columns the input names, trimmed, with the name always there', () => {
     expect(readDatacenterCreate({ name: ' A ', region: 'r' })).toStrictEqual({ name: 'A', region: 'r' })
-    expect(readDatacenterCreate({ name: 'A', provider: ' Hetzner ', region: ' fsn1 ', notes: ' n ' })).toStrictEqual({
+    expect(readDatacenterCreate({ name: 'A', idDatacenterProvider: PROVIDER, region: ' fsn1 ', notes: ' n ' })).toStrictEqual({
       name: 'A',
-      provider: 'Hetzner',
+      idDatacenterProvider: PROVIDER,
       region: 'fsn1',
       notes: 'n'
     })
   })
 
-  it('clears a text with null or a blank text', () => {
-    expect(readDatacenterCreate({ name: 'A', provider: null, region: 'r', notes: '' })).toStrictEqual({
+  it('takes no provider for a null, and clears a text with null or a blank text', () => {
+    expect(readDatacenterCreate({ name: 'A', idDatacenterProvider: null, region: 'r', notes: '' })).toStrictEqual({
       name: 'A',
-      provider: null,
+      idDatacenterProvider: null,
       region: 'r',
       notes: null
     })
@@ -80,19 +80,19 @@ describe('readDatacenterCreate', () => {
     expect(() => readDatacenterCreate({ name: ' ', region: 'r' })).toThrow(BAD_USER_INPUT)
   })
 
-  it('caps the provider and the region at 100 characters and the notes at 10000', () => {
-    expect(DATACENTER_PROVIDER_MAX).toBe(100)
+  it.each([[''], ['Hetzner'], ['0190aaaa']])('refuses %j as a provider: it is an id', (idDatacenterProvider) => {
+    expect(() => readDatacenterCreate({ name: 'A', region: 'r', idDatacenterProvider })).toThrow(BAD_USER_INPUT)
+  })
+
+  it('caps the region at 100 characters and the notes at 10000', () => {
     expect(DATACENTER_REGION_MAX).toBe(100)
-    expect(readDatacenterCreate({ name: 'A', region: 'r', provider: 'p'.repeat(100) }).provider).toHaveLength(100)
     expect(readDatacenterCreate({ name: 'A', region: 'r'.repeat(100) }).region).toHaveLength(100)
     expect(readDatacenterCreate({ name: 'A', region: 'r', notes: 'n'.repeat(10_000) }).notes).toHaveLength(10_000)
-    expect(() => readDatacenterCreate({ name: 'A', region: 'r', provider: 'p'.repeat(101) })).toThrow(BAD_USER_INPUT)
     expect(() => readDatacenterCreate({ name: 'A', region: 'r'.repeat(101) })).toThrow(BAD_USER_INPUT)
     expect(() => readDatacenterCreate({ name: 'A', region: 'r', notes: 'n'.repeat(10_001) })).toThrow(BAD_USER_INPUT)
   })
 
   it('refuses a NUL, which PostgreSQL refuses in text', () => {
-    expect(() => readDatacenterCreate({ name: 'A', region: 'r', provider: 'a\u0000b' })).toThrow(BAD_USER_INPUT)
     expect(() => readDatacenterCreate({ name: 'A', region: 'a\u0000b' })).toThrow(BAD_USER_INPUT)
   })
 })
@@ -101,19 +101,18 @@ describe('readDatacenterUpdate', () => {
   it('writes only the columns the input names', () => {
     expect(readDatacenterUpdate({})).toStrictEqual({})
     expect(readDatacenterUpdate({ name: ' B ' })).toStrictEqual({ name: 'B' })
-    expect(readDatacenterUpdate({ provider: 'p' })).toStrictEqual({ provider: 'p' })
+    expect(readDatacenterUpdate({ idDatacenterProvider: PROVIDER })).toStrictEqual({ idDatacenterProvider: PROVIDER })
     expect(readDatacenterUpdate({ region: 'r' })).toStrictEqual({ region: 'r' })
     expect(readDatacenterUpdate({ notes: 'n' })).toStrictEqual({ notes: 'n' })
   })
 
-  it('clears the provider, the region and the notes with null or a blank text, and never the name', () => {
-    expect(readDatacenterUpdate({ provider: null, region: null, notes: null })).toStrictEqual({
-      provider: null,
+  it('clears the provider with null, the texts with null or a blank one, and never the name', () => {
+    expect(readDatacenterUpdate({ idDatacenterProvider: null, region: null, notes: null })).toStrictEqual({
+      idDatacenterProvider: null,
       region: null,
       notes: null
     })
-    expect(readDatacenterUpdate({ provider: ' ', region: ' ', notes: ' ' })).toStrictEqual({
-      provider: null,
+    expect(readDatacenterUpdate({ region: ' ', notes: ' ' })).toStrictEqual({
       region: null,
       notes: null
     })
@@ -128,7 +127,8 @@ describe('toDatacenter', () => {
       toDatacenter({
         id: 'i',
         name: 'n',
-        provider: 'p',
+        idDatacenterProvider: PROVIDER,
+        providerName: 'p',
         region: 'r',
         notes: 'o',
         geoRegion: null,
@@ -140,7 +140,8 @@ describe('toDatacenter', () => {
     ).toStrictEqual({
       id: 'i',
       name: 'n',
-      provider: 'p',
+      idDatacenterProvider: PROVIDER,
+      providerName: 'p',
       region: 'r',
       geoRegion: null,
       notes: 'o',

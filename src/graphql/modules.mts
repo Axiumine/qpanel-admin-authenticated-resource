@@ -3,6 +3,7 @@ import { appDatabaseModule } from '../modules/appDatabase/index.mts'
 import { auditModule } from '../modules/audit/index.mts'
 import { clientModule } from '../modules/client/index.mts'
 import { datacenterModule } from '../modules/datacenter/index.mts'
+import { datacenterProviderModule } from '../modules/datacenterProvider/index.mts'
 import { dbAccountModule } from '../modules/dbAccount/index.mts'
 import { dbInstanceModule } from '../modules/dbInstance/index.mts'
 import { domainModule } from '../modules/domain/index.mts'
@@ -30,6 +31,7 @@ export const MODULES: readonly GraphQLModule[] = [
   domainModule,
   subdomainModule,
   serviceModule,
+  datacenterProviderModule,
   datacenterModule,
   serverModule,
   isoImageModule,

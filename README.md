@@ -109,6 +109,7 @@ Authentication runs before the body is read. A Redis failure is a 500 `INTERNAL_
 | `createSubdomain`, `updateSubdomain`, `deleteSubdomain`, `Domain.subdomains` | `subdomain` | [Subdomains and services](#subdomains-and-services) |
 | `createService`, `updateService`, `deleteService`, `Subdomain.services` | `service` | [Subdomains and services](#subdomains-and-services) |
 | `createServiceCredential`, `updateServiceCredential`, `deleteServiceCredential`, `Service.credentials` | `serviceCredential` | [Service credentials](#service-credentials) |
+| `datacenterProviders`, `datacenterProvider`, `createDatacenterProvider`, `updateDatacenterProvider`, `deleteDatacenterProvider` | `datacenterProvider` | [Datacenters, database instances and accounts](#datacenters-database-instances-and-accounts) |
 | `datacenters`, `datacenter`, `datacenterMap`, `geoRegionSearch`, `createDatacenter`, `updateDatacenter`, `deleteDatacenter`, `saveDatacenterMapView` | `datacenter` | [Datacenters, database instances and accounts](#datacenters-database-instances-and-accounts) |
 | `servers`, `server`, `createServer`, `updateServer`, `deleteServer`, `Server.disks`, `Server.isoImage` | `server` | [Datacenters, database instances and accounts](#datacenters-database-instances-and-accounts) |
 | `isoImages`, `isoImage`, `createIsoImage`, `updateIsoImage`, `deleteIsoImage` | `isoImage` | [Datacenters, database instances and accounts](#datacenters-database-instances-and-accounts) |
@@ -327,12 +328,20 @@ The ways into a service: a control panel, SFTP, FTP, an API key. SDL: `src/modul
 
 ## Datacenters, database instances and accounts
 
-The rules of [Registrars and clients](#registrars-and-clients) hold here too (session, **no audit row** for the CRUD, lists, patches, trimmed text, the error codes). The SDL: `src/modules/datacenter/typeDefs.mts`, `src/modules/dbInstance/typeDefs.mts`, `src/modules/dbAccount/typeDefs.mts`; the shared enums `DbEngine` and `DbTopology` and the scalar `JSONObject` are in `src/graphql/base.mts`.
+The rules of [Registrars and clients](#registrars-and-clients) hold here too (session, **no audit row** for the CRUD, lists, patches, trimmed text, the error codes). The SDL: `src/modules/datacenter/typeDefs.mts`, `src/modules/datacenterProvider/typeDefs.mts`, `src/modules/dbInstance/typeDefs.mts`, `src/modules/dbAccount/typeDefs.mts`; the shared enums `DbEngine` and `DbTopology` and the scalar `JSONObject` are in `src/graphql/base.mts`.
 
-**Datacenters.** `datacenters(search, sort, limit, offset)`, `datacenter(id)`, `createDatacenter(input: { name, provider, region, geoRegion, notes })`, `updateDatacenter(id, input)`, `deleteDatacenter(id)`. `name` is 1 to 100
-characters and unique (`CONFLICT`); `provider` and `region` are up to 100 characters, `notes` up to 10000; a blank text or `null` clears an optional field, and `name` cannot be cleared. `search` matches the
-name, the provider, the region and the GEO Region's name; the sort fields ([Sorting](#sorting)) are `NAME`, `PROVIDER`, `REGION`, `GEO_REGION`, `CREATED_AT`, `UPDATED_AT` (default `NAME ASC`). A datacenter that still has a server, or a node of a database instance, cannot be deleted: `CONFLICT`
+**Datacenters.** `datacenters(search, sort, limit, offset)`, `datacenter(id)`, `createDatacenter(input: { name, idDatacenterProvider, region, geoRegion, notes })`, `updateDatacenter(id, input)`, `deleteDatacenter(id)`. `name` is 1 to 100
+characters and unique (`CONFLICT`); `idDatacenterProvider` names a datacenter provider (below) or is `null`, and one that does not exist is `BAD_USER_INPUT`; `region` is up to 100 characters, `notes` up to 10000; a blank text or `null` clears an optional field, and `name` cannot be cleared. `search` matches the
+name, the provider's name, the region and the GEO Region's name; the sort fields ([Sorting](#sorting)) are `NAME`, `PROVIDER`, `REGION`, `GEO_REGION`, `CREATED_AT`, `UPDATED_AT` (default `NAME ASC`). A datacenter that still has a server, or a node of a database instance, cannot be deleted: `CONFLICT`
 (`server.id_datacenter` and `db_instance_node.id_datacenter` are `ON DELETE RESTRICT`).
+
+**Datacenter providers** (ADR-084), the list kept in the settings: `datacenterProviders(search, sort, limit, offset)`,
+`datacenterProvider(id)`, `createDatacenterProvider(input: { name, websiteUrl, username, password })`,
+`updateDatacenterProvider(id, input)`, `deleteDatacenterProvider(id)`. Only `name` is required (1 to 100 characters, unique
+ignoring case, `CONFLICT`); `websiteUrl` follows the rule of a registrar's, `username` is up to 128 characters. `password` is
+write-only, as a management account's: stored under `datacenter_provider.password`, answered as `hasPassword` and `secretId`, and
+shown by `revealSecret` alone. A provider a datacenter names cannot be deleted (`CONFLICT`). `search` matches the name, the
+website and the user name; the sort fields are `NAME`, `WEBSITE_URL`, `USERNAME`, `CREATED_AT`, `UPDATED_AT` (default `NAME ASC`).
 
 **GEO Region and the map.** `geoRegion: { name, latitude, longitude }` is a datacenter's place in the world (name up to 300 characters, latitude -90 to 90, longitude -180 to
 180). A datacenter has a `region`, a `geoRegion` or both: a create with neither is `BAD_USER_INPUT`, and so is an update that would leave neither (the table's

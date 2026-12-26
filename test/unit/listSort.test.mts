@@ -35,6 +35,8 @@ const DOMAIN = '"qpanel"."domain"'
 const NODE = '"qpanel"."db_instance_node"'
 
 const DATACENTER_NAMES = `(select string_agg(lower("hosted"."name"), ', ' order by "hosted"."position", "hosted"."id") as "names" from (select distinct on (${NODE}."id_datacenter") "qpanel"."datacenter"."name", ${NODE}."position", ${NODE}."id" from ${NODE} inner join "qpanel"."datacenter" on "qpanel"."datacenter"."id" = ${NODE}."id_datacenter" where ${NODE}."id_db_instance" = "qpanel"."db_instance"."id" order by ${NODE}."id_datacenter", ${NODE}."position", ${NODE}."id") as "hosted")`
+const PROVIDERS = '"qpanel"."datacenter_provider"'
+const PROVIDER_NAME = `lower((select ${PROVIDERS}."name" from ${PROVIDERS} where ${PROVIDERS}."id" = "qpanel"."datacenter"."id_datacenter_provider"))`
 const NODE_COUNT = `(select count(*) as "nodes" from ${NODE} where ${NODE}."id_db_instance" = "qpanel"."db_instance"."id")`
 
 interface List {
@@ -98,10 +100,16 @@ const LISTS: readonly List[] = [
     fields: { NAME: ['lower("name")'], WEBSITE_URL: ['lower("website_url")'], ...dates }
   },
   {
+    name: 'datacenterProviders',
+    id: '"id"',
+    unsorted: 'lower("name") asc nulls last, "id" asc',
+    fields: { NAME: ['lower("name")'], WEBSITE_URL: ['lower("website_url")'], USERNAME: ['lower("username")'], ...dates }
+  },
+  {
     name: 'datacenters',
     id: '"id"',
     unsorted: 'lower("name") asc nulls last, "id" asc',
-    fields: { NAME: ['lower("name")'], PROVIDER: ['lower("provider")'], REGION: ['lower("region")'], ...dates }
+    fields: { NAME: ['lower("name")'], PROVIDER: [PROVIDER_NAME], REGION: ['lower("region")'], ...dates }
   },
   {
     name: 'auditEvents',
