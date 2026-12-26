@@ -366,9 +366,10 @@ answers an empty page. `search` matches the server's name and the datacenter's; 
 service or a database node still runs on cannot be deleted, nor one that another server is reached through: `CONFLICT`. Its SSH data goes with it ([SSH access](#ssh-access)). The SDL: `src/modules/server/typeDefs.mts`.
 
 **Hardware, price and ISO image of a server.** All optional, on `createServer` and `updateServer`: `cpuCount` and `ramGb` (at least 1), `disks`
-(up to 64 `{ sizeGb, technology: HDD | SATA | NVME }`, in order), `monthlyPriceCents` (euro cents, at least 0), `renewalMonths` (1, 2, 4, 6, 12,
-24, 36 or 48), `renewalDate` (`YYYY-MM-DD`, a day it renews) and `idIsoImage`. `Server.nextRenewalOn` is the first renewal from today (UTC), counted in
-whole periods from `renewalDate`, on the last day of a month that has no such day; `null` until both are known. On an update a field left out is unchanged and `null` clears it; `disks`, when given, replaces the whole list, in
+(up to 64 `{ sizeGb, technology: HDD | SATA | NVME }`, in order), `monthlyPriceCents` (at least 0, in hundredths of `monthlyPriceCurrency`: `EUR`,
+the default, `USD`, `GBP` or `CHF`), `renewalMonths` (1, 2, 4, 6, 12, 24, 36 or 48), `renewalDate` (`YYYY-MM-DD`, a day it renews) and `idIsoImage`.
+`Server.nextRenewalOn` is the first renewal from today (UTC), counted in whole periods from `renewalDate`, on the last day of a month that has no such
+day; `null` until both are known. On an update a field left out is unchanged and `null` clears it; `disks`, when given, replaces the whole list, in
 one transaction with the server. An `idIsoImage` that names no image is `BAD_USER_INPUT`. `Server.disks` and `Server.isoImage` are read only when
 they are asked for.
 

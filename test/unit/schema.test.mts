@@ -589,6 +589,7 @@ describe('the server schema', () => {
       ramGb: 'Int',
       disks: '[ServerDisk!]!',
       monthlyPriceCents: 'Int',
+      monthlyPriceCurrency: 'Currency!',
       renewalMonths: 'Int',
       renewalDate: 'String',
       nextRenewalOn: 'String',
@@ -613,6 +614,7 @@ describe('the server schema', () => {
       ramGb: 'Int',
       disks: '[ServerDiskInput!]',
       monthlyPriceCents: 'Int',
+      monthlyPriceCurrency: 'Currency',
       renewalMonths: 'Int',
       renewalDate: 'String',
       idIsoImage: 'ID'
@@ -629,6 +631,7 @@ describe('the server schema', () => {
       ramGb: 'Int',
       disks: '[ServerDiskInput!]',
       monthlyPriceCents: 'Int',
+      monthlyPriceCurrency: 'Currency',
       renewalMonths: 'Int',
       renewalDate: 'String',
       idIsoImage: 'ID'

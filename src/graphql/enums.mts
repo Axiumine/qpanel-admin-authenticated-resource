@@ -1,5 +1,6 @@
 import { KNOCK_PROTOCOLS, SSH_AUTH_METHODS } from '@axiumine/qpanel-common/catalogues/ssh'
 import {
+  CURRENCIES,
   DB_ENGINES,
   DB_TOPOLOGIES,
   DISK_TECHNOLOGIES,
@@ -24,6 +25,7 @@ function enumValues<Value extends string>(values: readonly Value[]): Record<stri
 /** The resolver map of the enums of `base.mts`. */
 export const ENUM_RESOLVERS = {
   Environment: enumValues(ENVIRONMENTS),
+  Currency: enumValues(CURRENCIES),
   DbEngine: enumValues(DB_ENGINES),
   DbTopology: enumValues(DB_TOPOLOGIES),
   DiskTechnology: enumValues(DISK_TECHNOLOGIES),
