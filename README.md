@@ -410,10 +410,13 @@ answered with `datacenterName` and `serverName` joined in and in the order the a
   `STANDALONE`, `REPLICA_SET`, `CLUSTER`. `replicaSetName` goes with a MongoDB `REPLICA_SET` (the set's name) or a Redis `SENTINEL` (the master's name) and with nothing else; `srvHost` goes with MongoDB and with no other
   engine. All three rules are `BAD_USER_INPUT`, and on an update they are checked against the instance **as it would be after the update** (the stored engine, and the new or the stored topology, replica set name and SRV
   host): moving a MongoDB replica set or a Redis Sentinel setup to another topology takes `replicaSetName: null` in the same call, and an instance of another engine that still has an SRV host stored takes `srvHost: null`.
+- **A `STANDALONE` instance has exactly one node**, for every engine (`assertNodeCount`): any other number is `BAD_USER_INPUT`, on create and, judged on the instance as it would be after the update, on update. A change of
+  the topology alone counts the stored nodes (inside the transaction, after the row lock), and `nodes` alone are judged against the stored topology. The database has no such constraint: a `STANDALONE` instance stored
+  with several nodes refuses **every** update, a change of its name or notes too, until one call gives it one node or another topology.
 - **An instance serves one or more environments** (parent ADR-033). `environments` has at least one of `DEVELOPMENT`, `TESTING`, `STAGING`, `PRODUCTION` and names none twice: an empty list or a repeated name is `BAD_USER_INPUT`
   (`readEnvironments`). Any order is taken; the enum's order is stored and answered. A create requires it; on an update an absent `environments` leaves the list alone, a present one **replaces** it, and `null` is `BAD_USER_INPUT`.
   An instance used by every environment names all four: there is no "no environment".
-- **Nodes** are 1 to 50. Each names the **server** it runs on (`idServer`, `BAD_USER_INPUT` when it names none) and is in that server's datacenter. `nodeRole` is free text up to 100. On create **and update** the
+- **Nodes** are 1 to 50 (exactly 1 on `STANDALONE`). Each names the **server** it runs on (`idServer`, `BAD_USER_INPUT` when it names none) and is in that server's datacenter. `nodeRole` is free text up to 100. On create **and update** the
   list **replaces** the old one in the same transaction (the old rows are deleted, the new ones inserted, so their ids change); on an update an absent `nodes` leaves the list alone, and an empty or `null` one is `BAD_USER_INPUT`.
   A failure anywhere (a taken name, a server that is not there) rolls the whole update back, nodes included.
 - **Addresses of a node.** `addresses` are up to 32 `{ host, port }`, none written twice, stored as written: a `null`, blank or absent part is the default. `host` is a host name (one or more labels) or an IP literal,
