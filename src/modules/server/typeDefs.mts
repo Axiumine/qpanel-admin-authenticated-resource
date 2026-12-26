@@ -121,11 +121,16 @@ export const typeDefs = /* GraphQL */ `
   }
 
   """
-  What servers can be sorted by. Text is compared case-insensitively.
+  What servers can be sorted by. Text is compared case-insensitively. ISO_IMAGE is the name of the server's ISO image and DISK_GB
+  what all of its disks hold together; a server with no value for the field comes last.
   """
   enum ServerSortField {
     NAME
     DATACENTER_NAME
+    ISO_IMAGE
+    CPU_COUNT
+    RAM_GB
+    DISK_GB
     CREATED_AT
     UPDATED_AT
   }
@@ -190,6 +195,20 @@ export const typeDefs = /* GraphQL */ `
     idIsoImage: ID
   }
 
+  """
+  The column filters of servers. Each field given narrows the list, and all of them apply with the search and the two ids. A text
+  matches anywhere in the value, ignoring case (% and _ match themselves), and a blank one is as absent as null: name matches the
+  server's name or its notes, isoImage the name of its ISO image. diskGb is what all of the server's disks hold together.
+  """
+  input ServerFilter {
+    name: String
+    isoImage: String
+    cpuCount: IntRange
+    ramGb: IntRange
+    diskGb: IntRange
+    createdAt: DayRange
+  }
+
   extend type Query {
     """
     A page of the servers of one datacenter (idDatacenter), of every datacenter of one provider (idDatacenterProvider), or of all
@@ -202,6 +221,7 @@ export const typeDefs = /* GraphQL */ `
       idDatacenter: ID
       idDatacenterProvider: ID
       search: String
+      filter: ServerFilter
       sort: [ServerSort!]
       limit: Int = 25
       offset: Int = 0
