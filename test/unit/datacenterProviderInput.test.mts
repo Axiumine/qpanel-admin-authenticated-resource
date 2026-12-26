@@ -3,13 +3,17 @@ import { describe, expect, it } from 'vitest'
 import {
   DATACENTER_PROVIDER_NAME_MAX,
   DATACENTER_PROVIDER_USERNAME_MAX,
+  readColor,
   readDatacenterProviderCreate,
   readDatacenterProviderUpdate,
   readProviderName
 } from '../../src/modules/datacenterProvider/input.mts'
 import { toDatacenterProvider } from '../../src/modules/datacenterProvider/model.mts'
+import { pngBytes } from '../support/gql.mts'
 
 const BAD_USER_INPUT = expect.objectContaining({ code: 'BAD_USER_INPUT' }) as unknown
+const PNG = pngBytes()
+const LOGO = { mime: 'image/png', base64: PNG.toString('base64') }
 
 describe('readProviderName', () => {
   it('trims, and takes 1 to 100 characters', () => {
@@ -21,6 +25,38 @@ describe('readProviderName', () => {
 
   it.each([[''], ['   '], [null], ['a\u0000b']])('refuses %j: a provider has a name', (raw) => {
     expect(() => readProviderName(raw)).toThrow(BAD_USER_INPUT)
+  })
+})
+
+describe('readColor', () => {
+  it('takes #rrggbb in either case, trimmed, in lower case, and no value for a blank one', () => {
+    expect(readColor(' #1A2b3C ')).toBe('#1a2b3c')
+    expect(readColor('#000000')).toBe('#000000')
+    expect(readColor('  ')).toBeNull()
+  })
+
+  it.each([['red'], ['#fff'], ['000000'], ['#0000000'], ['#00000g'], ['x#000000']])('refuses %j', (raw) => {
+    expect(() => readColor(raw)).toThrow(BAD_USER_INPUT)
+  })
+})
+
+describe('the logo and the colour of a provider', () => {
+  it('are written as two columns and one, and cleared with null', () => {
+    expect(readDatacenterProviderCreate({ name: 'OVH', logo: LOGO, color: '#FF0000' }).values).toStrictEqual({
+      name: 'OVH',
+      logoMime: 'image/png',
+      logoBytes: PNG,
+      color: '#ff0000'
+    })
+    expect(readDatacenterProviderUpdate({ logo: null, color: null }).values).toStrictEqual({
+      logoMime: null,
+      logoBytes: null,
+      color: null
+    })
+  })
+
+  it('refuses a logo that is not the picture it says it is', () => {
+    expect(() => readDatacenterProviderUpdate({ logo: { mime: 'image/png', base64: 'aGVsbG8=' } })).toThrow(BAD_USER_INPUT)
   })
 })
 
@@ -88,6 +124,9 @@ describe('toDatacenterProvider', () => {
     websiteUrl: null,
     username: null,
     idSecret: null,
+    logoMime: null,
+    logoBytes: null,
+    color: null,
     createdAt: new Date('2026-11-28T10:00:00.123Z'),
     updatedAt: new Date('2026-11-28T11:30:00.456Z')
   }
@@ -100,9 +139,15 @@ describe('toDatacenterProvider', () => {
       username: null,
       hasPassword: false,
       secretId: null,
+      logoDataUrl: null,
+      color: null,
       createdAt: '2026-11-28T10:00:00.123Z',
       updatedAt: '2026-11-28T11:30:00.456Z'
     })
     expect(toDatacenterProvider({ ...row, idSecret: 's' })).toMatchObject({ hasPassword: true, secretId: 's' })
+    expect(toDatacenterProvider({ ...row, logoMime: 'image/png', logoBytes: PNG, color: '#ff0000' })).toMatchObject({
+      logoDataUrl: `data:image/png;base64,${PNG.toString('base64')}`,
+      color: '#ff0000'
+    })
   })
 })

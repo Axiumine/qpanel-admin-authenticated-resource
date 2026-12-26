@@ -26,6 +26,7 @@ const PROVIDERS = '"qpanel"."datacenter_provider"'
 /** The subquery that names a row's provider, as every read and write adds it. */
 const NAME_OF_PROVIDER = `(select ${PROVIDERS}."name" from ${PROVIDERS} where ${PROVIDERS}."id" = "qpanel"."datacenter"."id_datacenter_provider"`
 const PROVIDER_NAME = `${NAME_OF_PROVIDER}) as "provider_name"`
+const PROVIDER_COLOR = `(select ${PROVIDERS}."color" from ${PROVIDERS} where ${PROVIDERS}."id" = "qpanel"."datacenter"."id_datacenter_provider") as "provider_color"`
 const CREATED = new Date('2026-11-28T10:00:00.123Z')
 const UPDATED = new Date('2026-11-28T11:30:00.456Z')
 
@@ -286,7 +287,7 @@ describe('datacenter operations over a fake PostgreSQL', () => {
 
 describe('the datacenter map over a fake PostgreSQL and Redis', () => {
   const MAP =
-    '{ datacenterMap { view { latitude longitude zoom } locations { id name providerName geoRegion { name latitude longitude } servers } } }'
+    '{ datacenterMap { view { latitude longitude zoom } locations { id name idDatacenterProvider providerName providerColor geoRegion { name latitude longitude } servers } } }'
   const OTHER = '0190aaaa-bbbb-7ccc-8ddd-eeeeffff0001'
   const SEARCH = 'query ($query: String!) { geoRegionSearch(query: $query) { name latitude longitude } }'
   const SAVE = 'mutation ($view: DatacenterMapViewInput!) { saveDatacenterMapView(view: $view) }'
@@ -303,12 +304,22 @@ describe('the datacenter map over a fake PostgreSQL and Redis', () => {
               { id_datacenter: ID, name: 'db1' }
             ]
 
-          return [ROW, { ...ROW, id: OTHER, name: 'OVH', provider_name: null }]
+          return [
+            { ...ROW, provider_color: '#ff0000' },
+            { ...ROW, id: OTHER, name: 'OVH', id_datacenter_provider: null, provider_name: null, provider_color: null }
+          ]
         }
       }
     })
     const response = await app.post({ query: MAP })
-    const location = { id: ID, name: 'Hetzner FSN1', providerName: 'Hetzner', geoRegion: GEO_REGION }
+    const location = {
+      id: ID,
+      name: 'Hetzner FSN1',
+      idDatacenterProvider: PROVIDER,
+      providerName: 'Hetzner',
+      providerColor: '#ff0000',
+      geoRegion: GEO_REGION
+    }
 
     expect(response.json()).toEqual({
       data: {
@@ -316,7 +327,15 @@ describe('the datacenter map over a fake PostgreSQL and Redis', () => {
           view: { latitude: 45, longitude: 9, zoom: 6 },
           locations: [
             { ...location, servers: ['app1', 'db1'] },
-            { ...location, id: OTHER, name: 'OVH', providerName: null, servers: [] }
+            {
+              ...location,
+              id: OTHER,
+              name: 'OVH',
+              idDatacenterProvider: null,
+              providerName: null,
+              providerColor: null,
+              servers: []
+            }
           ]
         }
       }
@@ -327,7 +346,7 @@ describe('the datacenter map over a fake PostgreSQL and Redis', () => {
         parameters: [1]
       },
       {
-        sql: `select *, ${PROVIDER_NAME} from "qpanel"."datacenter" where "geo_region" is not null order by lower("name"), "id"`,
+        sql: `select *, ${PROVIDER_NAME}, ${PROVIDER_COLOR} from "qpanel"."datacenter" where "geo_region" is not null order by lower("name"), "id"`,
         parameters: []
       },
       { sql: 'select "id_datacenter", "name" from "qpanel"."server" order by "name", "id"', parameters: [] }

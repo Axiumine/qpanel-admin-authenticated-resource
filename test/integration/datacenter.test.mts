@@ -507,7 +507,7 @@ describe('the datacenter map', () => {
   useEmptyAdminTable(() => db)
 
   const MAP = `{ datacenterMap { view { latitude longitude zoom }
-    locations { id name providerName geoRegion { name latitude longitude } servers } } }`
+    locations { id name idDatacenterProvider providerName providerColor geoRegion { name latitude longitude } servers } } }`
   const SAVE = 'mutation ($view: DatacenterMapViewInput!) { saveDatacenterMapView(view: $view) }'
 
   interface Shown {
@@ -523,6 +523,9 @@ describe('the datacenter map', () => {
       { name: 'Unmapped', region: 'r' }
     ])
     const mapped = ids.get('Mapped') as string
+    const p = await providerId('p')
+
+    await db.updateTable('datacenterProvider').set({ color: '#ff0000' }).where('id', '=', p).execute()
 
     await db
       .insertInto('server')
@@ -536,7 +539,15 @@ describe('the datacenter map', () => {
       const mine = (await map()).locations.filter((location) => location.name.startsWith(PREFIX))
 
       expect(mine).toEqual([
-        { id: mapped, name: `${PREFIX}Mapped`, providerName: `${PREFIX}p`, geoRegion: GEO_REGION, servers: ['App1', 'db1'] }
+        {
+          id: mapped,
+          name: `${PREFIX}Mapped`,
+          idDatacenterProvider: p,
+          providerName: `${PREFIX}p`,
+          providerColor: '#ff0000',
+          geoRegion: GEO_REGION,
+          servers: ['App1', 'db1']
+        }
       ])
     } finally {
       await db.deleteFrom('server').where('idDatacenter', '=', mapped).execute()

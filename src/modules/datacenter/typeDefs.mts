@@ -78,7 +78,13 @@ export const typeDefs = /* GraphQL */ `
   type DatacenterLocation {
     id: ID!
     name: String!
+    idDatacenterProvider: ID
     providerName: String
+
+    """
+    The provider's map colour, #rrggbb, or null: the marker then has the map's own.
+    """
+    providerColor: String
     geoRegion: GeoRegion!
     servers: [String!]!
   }

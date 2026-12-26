@@ -336,11 +336,13 @@ name, the provider's name, the region and the GEO Region's name; the sort fields
 (`server.id_datacenter` and `db_instance_node.id_datacenter` are `ON DELETE RESTRICT`).
 
 **Datacenter providers** (ADR-084), the list kept in the settings: `datacenterProviders(search, sort, limit, offset)`,
-`datacenterProvider(id)`, `createDatacenterProvider(input: { name, websiteUrl, username, password })`,
+`datacenterProvider(id)`, `createDatacenterProvider(input: { name, websiteUrl, username, password, logo, color })`,
 `updateDatacenterProvider(id, input)`, `deleteDatacenterProvider(id)`. Only `name` is required (1 to 100 characters, unique
 ignoring case, `CONFLICT`); `websiteUrl` follows the rule of a registrar's, `username` is up to 128 characters. `password` is
 write-only, as a management account's: stored under `datacenter_provider.password`, answered as `hasPassword` and `secretId`, and
-shown by `revealSecret` alone. A provider a datacenter names cannot be deleted (`CONFLICT`). `search` matches the name, the
+shown by `revealSecret` alone. `logo` is as a registrar's icon (answered as `logoDataUrl`), and `color` is `#rrggbb` (kept in
+lower case): the colour of the provider's datacenters on the map, answered as `providerColor` of `datacenterMap`'s locations. A
+provider a datacenter names cannot be deleted (`CONFLICT`). `search` matches the name, the
 website and the user name; the sort fields are `NAME`, `WEBSITE_URL`, `USERNAME`, `CREATED_AT`, `UPDATED_AT` (default `NAME ASC`).
 
 **GEO Region and the map.** `geoRegion: { name, latitude, longitude }` is a datacenter's place in the world (name up to 300 characters, latitude -90 to 90, longitude -180 to

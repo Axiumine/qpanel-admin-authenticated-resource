@@ -827,7 +827,9 @@ describe('the datacenter schema', () => {
     expect(typesOf('DatacenterLocation')).toEqual({
       id: 'ID!',
       name: 'String!',
+      idDatacenterProvider: 'ID',
       providerName: 'String',
+      providerColor: 'String',
       geoRegion: 'GeoRegion!',
       servers: '[String!]!'
     })
@@ -855,6 +857,8 @@ describe('the datacenter schema', () => {
       websiteUrl: 'String',
       username: 'String',
       hasPassword: 'Boolean!',
+      logoDataUrl: 'String',
+      color: 'String',
       secretId: 'ID',
       createdAt: 'String!',
       updatedAt: 'String!'
@@ -863,13 +867,17 @@ describe('the datacenter schema', () => {
       name: 'String!',
       websiteUrl: 'String',
       username: 'String',
-      password: 'String'
+      password: 'String',
+      logo: 'IconInput',
+      color: 'String'
     })
     expect(typesOf('DatacenterProviderUpdateInput')).toEqual({
       name: 'String',
       websiteUrl: 'String',
       username: 'String',
-      password: 'String'
+      password: 'String',
+      logo: 'IconInput',
+      color: 'String'
     })
   })
 

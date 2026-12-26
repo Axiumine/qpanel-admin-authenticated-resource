@@ -6,7 +6,7 @@ import { AppError } from '../../errors/appError.mts'
 import { readRequiredText } from '../../input/text.mts'
 import { GEO_SEARCH_MAX, type MapViewInput, readMapView } from './input.mts'
 import { type GeoRegionView, toGeoRegion } from './model.mts'
-import { providerName } from './query.mts'
+import { providerColor, providerName } from './query.mts'
 
 /** The key of the admin's one view: `admin.id`, which `ADMIN_ID` names as text. */
 const MAP_VIEW_ADMIN = Number(ADMIN_ID)
@@ -18,7 +18,9 @@ export const GEO_SEARCH_IDENTITY = 'openstreetmap'
 export interface DatacenterLocationView {
   readonly id: string
   readonly name: string
+  readonly idDatacenterProvider: string | null
   readonly providerName: string | null
+  readonly providerColor: string | null
   readonly geoRegion: GeoRegionView
   readonly servers: readonly string[]
 }
@@ -39,7 +41,7 @@ export async function getDatacenterMap(_parent: unknown, _args: unknown, { db }:
     db
       .selectFrom('datacenter')
       .selectAll()
-      .select(providerName)
+      .select([providerName, providerColor])
       .where('geoRegion', 'is not', null)
       .orderBy((eb) => eb.fn('lower', ['name']))
       .orderBy('id')
@@ -53,7 +55,9 @@ export async function getDatacenterMap(_parent: unknown, _args: unknown, { db }:
     locations: datacenters.map((row) => ({
       id: row.id,
       name: row.name,
+      idDatacenterProvider: row.idDatacenterProvider,
       providerName: row.providerName,
+      providerColor: row.providerColor,
       geoRegion: toGeoRegion(row) as GeoRegionView,
       servers: (names.get(row.id) ?? []).map((server) => server.name)
     }))
