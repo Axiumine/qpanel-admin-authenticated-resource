@@ -828,9 +828,9 @@ Not in a transaction: the audit row is the only write, so there is nothing to ro
 `.github/workflows/gates.yml` runs on the owner's self-hosted runners only (documentation-only changes excepted, above): semgrep, trivy,
 lint and types on every pull request, on main and on a tag; `yarn test:cov` (unit and integration) on a pull request alone (parent ADR-096); `yarn test:mutation` on a `v*` tag only. A failed mutation run keeps `reports/mutation/mutation.json` as the artifact `mutation-report` for 7 days. Qodana runs once per release in CI (parent ADR-057); there is no local Qodana gate.
 
-- **Redis**: a throwaway three-master Redis 8.10.3 cluster in one Docker container (ports published on 127.0.0.1, derived from the run id), with the `qpanel_dev` ACL user
+- **Redis**: a throwaway three-master Redis 8.10.3 cluster in one Docker container (ports published on 127.0.0.1, derived from the run id, the next block if one does not bind), with the `qpanel_dev` ACL user
   created as qpanel-db-setup's `redis/bootstrap-acl.sh` does, and checked with `ACL DRYRUN` (prefix allowed, another key refused, `SCAN` refused).
-- **PostgreSQL**: a 18.7 `services:` container pinned by digest. The real schema is built from the public package
+- **PostgreSQL**: a 18.7 `docker run` container pinned by digest, started again if its host port does not bind (parent ADR-099). The real schema is built from the public package
   `@axiumine/qpanel-db-setup` (a devDependency, `^0.11.0`; no token is needed): its
   `sql/bootstrap.sql -v env=test` runs through `docker exec` as the container's superuser with throwaway passwords, then `yarn qpanel-db-setup migrate up --test`
   applies every migration as `qpanel_test_migrator`. The tests connect as `qpanel_test_app`. There is no hand copy of a table or a role here, and the tests that
