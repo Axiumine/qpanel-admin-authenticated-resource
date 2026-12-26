@@ -4,6 +4,10 @@ import { type Kysely, sql } from 'kysely'
 import type { RequestContext } from '../../context.mts'
 import { orNotFound, readId } from '../../input/id.mts'
 import {
+  type DayRangeArg,
+  type FilterConditions,
+  instantFilter,
+  narrowByFilter,
   orderBySort,
   type Page,
   type PagingArgs,
@@ -11,15 +15,23 @@ import {
   readSearchPattern,
   readSort,
   type SortArg,
-  type SortExpressions
+  type SortExpressions,
+  textFilter
 } from '../../lists/lists.mts'
 import { readRegistrarCreate, readRegistrarUpdate, type RegistrarCreateInput, type RegistrarUpdateInput } from './input.mts'
 import { type RegistrarView, toRegistrar } from './model.mts'
 
 export type RegistrarSortField = 'NAME' | 'WEBSITE_URL' | 'CREATED_AT' | 'UPDATED_AT'
 
+export interface RegistrarFilter {
+  readonly name?: string | null
+  readonly websiteUrl?: string | null
+  readonly createdAt?: DayRangeArg | null
+}
+
 export interface RegistrarsArgs extends PagingArgs {
   readonly search?: string | null
+  readonly filter?: RegistrarFilter | null
   readonly sort?: readonly SortArg<RegistrarSortField>[] | null
 }
 
@@ -29,6 +41,13 @@ const SORTS: SortExpressions<Database, 'registrar', RegistrarSortField> = {
   WEBSITE_URL: (eb) => eb.fn('lower', ['websiteUrl']),
   CREATED_AT: (eb) => eb.ref('createdAt'),
   UPDATED_AT: (eb) => eb.ref('updatedAt')
+}
+
+/** What each column filter keeps (`FilterConditions`). */
+const FILTERS: FilterConditions<Database, 'registrar', RegistrarFilter> = {
+  name: textFilter((eb) => eb.ref('name')),
+  websiteUrl: textFilter((eb) => eb.ref('websiteUrl')),
+  createdAt: instantFilter((eb) => eb.ref('createdAt'))
 }
 
 const DEFAULT_SORT: readonly SortArg<RegistrarSortField>[] = [{ field: 'NAME', direction: 'ASC' }]
@@ -49,7 +68,7 @@ export async function listRegistrars(
   { db }: RequestContext
 ): Promise<Page<RegistrarView>> {
   const { limit, offset } = readPaging(args)
-  const matches = matching(db, readSearchPattern(args.search))
+  const matches = narrowByFilter(matching(db, readSearchPattern(args.search)), args.filter, FILTERS)
   const sort = readSort(args.sort, DEFAULT_SORT)
 
   const [rows, count] = await Promise.all([
