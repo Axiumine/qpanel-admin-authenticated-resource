@@ -1,5 +1,5 @@
 import { defaultServerAddress } from '@axiumine/qpanel-common/connection/defaults'
-import type { Database, DbEngine, Environment } from '@axiumine/qpanel-common/db/schema'
+import type { Database, DbEngine, DbTopology, Environment } from '@axiumine/qpanel-common/db/schema'
 import { type ExpressionBuilder, type Kysely, sql } from 'kysely'
 
 import type { RequestContext } from '../../context.mts'
@@ -7,6 +7,14 @@ import { AppError } from '../../errors/appError.mts'
 import { orBadReference, orNotFound, readId, readReferenceId } from '../../input/id.mts'
 import { ifGiven } from '../../input/text.mts'
 import {
+  containing,
+  type DayRangeArg,
+  equalFilter,
+  type FilterConditions,
+  instantFilter,
+  intFilter,
+  type IntRangeArg,
+  narrowByFilter,
   orderBySort,
   type Page,
   type PagingArgs,
@@ -14,7 +22,8 @@ import {
   readSearchPattern,
   readSort,
   type SortArg,
-  type SortExpressions
+  type SortExpressions,
+  textFilter
 } from '../../lists/lists.mts'
 import { serversById } from '../server/query.mts'
 import {
@@ -30,8 +39,19 @@ import { type DbInstanceView, type DbNodeRow, toDbInstance } from './model.mts'
 export type DbInstanceSortField =
   'NAME' | 'ENGINE' | 'TOPOLOGY' | 'DATACENTERS' | 'ENVIRONMENTS' | 'NODE_COUNT' | 'CREATED_AT' | 'UPDATED_AT'
 
+export interface DbInstanceFilter {
+  readonly name?: string | null
+  readonly engine?: DbEngine | null
+  readonly topology?: DbTopology | null
+  readonly datacenter?: string | null
+  readonly environment?: Environment | null
+  readonly nodeCount?: IntRangeArg | null
+  readonly createdAt?: DayRangeArg | null
+}
+
 export interface DbInstancesArgs extends PagingArgs {
   readonly search?: string | null
+  readonly filter?: DbInstanceFilter | null
   readonly sort?: readonly SortArg<DbInstanceSortField>[] | null
   readonly engine?: DbEngine | null
   readonly environment?: Environment | null
@@ -65,6 +85,42 @@ function datacenterNames(eb: ExpressionBuilder<Database, 'dbInstance'>) {
     )
 }
 
+/** How many nodes an instance has. One correlated subquery of the list's own statement. */
+function nodeCount(eb: ExpressionBuilder<Database, 'dbInstance'>) {
+  return eb
+    .selectFrom('dbInstanceNode')
+    .select((node) => node.fn.countAll().as('nodes'))
+    .whereRef('dbInstanceNode.idDbInstance', '=', 'dbInstance.id')
+}
+
+/** Whether the instance has a node in a datacenter whose name matches a pattern. */
+function datacenterMatches(eb: ExpressionBuilder<Database, 'dbInstance'>, pattern: string) {
+  return eb.exists(
+    eb
+      .selectFrom('dbInstanceNode')
+      .innerJoin('datacenter', 'datacenter.id', 'dbInstanceNode.idDatacenter')
+      .select('dbInstanceNode.id')
+      .whereRef('dbInstanceNode.idDbInstance', '=', 'dbInstance.id')
+      .where('datacenter.name', 'ilike', pattern)
+  )
+}
+
+/** Whether the instance serves the environment, alone or among others. */
+function serves(eb: ExpressionBuilder<Database, 'dbInstance'>, environment: Environment) {
+  return eb(eb.val(environment), '=', eb.fn.any('dbInstance.environments'))
+}
+
+/** What each column filter keeps (`FilterConditions`). `datacenter` keeps an instance with a node in any datacenter so named. */
+const FILTERS: FilterConditions<Database, 'dbInstance', DbInstanceFilter> = {
+  name: textFilter((eb) => eb.ref('dbInstance.name')),
+  engine: equalFilter((eb) => eb.ref('dbInstance.engine')),
+  topology: equalFilter((eb) => eb.ref('dbInstance.topology')),
+  datacenter: containing(datacenterMatches),
+  environment: (environment) => (eb) => serves(eb, environment),
+  nodeCount: intFilter(nodeCount),
+  createdAt: instantFilter((eb) => eb.ref('dbInstance.createdAt'))
+}
+
 /**
  * What each sortable field orders by (`SortExpressions`). `ENGINE` is alphabetical, so the enum is read as text, while `TOPOLOGY`
  * keeps the order the database enum declares. `ENVIRONMENTS` compares the lists element by element in the order of the environment
@@ -76,11 +132,7 @@ const SORTS: SortExpressions<Database, 'dbInstance', DbInstanceSortField> = {
   TOPOLOGY: (eb) => eb.ref('topology'),
   DATACENTERS: datacenterNames,
   ENVIRONMENTS: (eb) => eb.cast(eb.ref('environments'), sql`qpanel.environment[]`),
-  NODE_COUNT: (eb) =>
-    eb
-      .selectFrom('dbInstanceNode')
-      .select((node) => node.fn.countAll().as('nodes'))
-      .whereRef('dbInstanceNode.idDbInstance', '=', 'dbInstance.id'),
+  NODE_COUNT: nodeCount,
   CREATED_AT: (eb) => eb.ref('createdAt'),
   UPDATED_AT: (eb) => eb.ref('updatedAt')
 }
@@ -135,9 +187,7 @@ function matching(db: Kysely<Database>, filters: Filters) {
   }
 
   if (engine !== undefined) instances = instances.where('dbInstance.engine', '=', engine)
-  if (environment !== undefined) {
-    instances = instances.where((eb) => eb(eb.val(environment), '=', eb.fn.any('dbInstance.environments')))
-  }
+  if (environment !== undefined) instances = instances.where((eb) => serves(eb, environment))
 
   if (idDatacenter !== undefined) {
     instances = instances.where((eb) =>
@@ -202,12 +252,13 @@ export async function listDbInstances(
   { db }: RequestContext
 ): Promise<Page<DbInstanceView>> {
   const { limit, offset } = readPaging(args)
-  const matches = matching(db, {
+  const searched = matching(db, {
     pattern: readSearchPattern(args.search),
     engine: args.engine ?? undefined,
     environment: args.environment ?? undefined,
     idDatacenter: ifGiven(args.idDatacenter, readReferenceId)
   })
+  const matches = narrowByFilter(searched, args.filter, FILTERS)
   const sort = readSort(args.sort, DEFAULT_SORT)
 
   const [rows, count] = await Promise.all([
