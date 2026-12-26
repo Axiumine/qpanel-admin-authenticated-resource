@@ -706,8 +706,9 @@ The hooks run only light gates: `pre-commit` the secret guard and lint of the st
 `v*` tag only. Run `yarn test:cov` yourself before a push. Never lower a threshold or remove a gate.
 A Dependabot pull request runs its jobs on the CI runners outside the LAN (label `dependabot-ci`).
 
-A documentation-only change (a root `*.md` or a `docs/**/*.md`, added or edited) runs lint alone in `pre-push`,
-and semgrep, trivy and lint in CI (workspace ADR-032, `.githooks/docs-only.sh`).
+A change that only adds or edits Markdown runs no gate and no CodeQL analysis in CI, and lint alone in `pre-push` (workspace
+ADR-085, `.githooks/docs-only.sh`). A `*.md` under `src/`, `test/`, `migrations/`, `sql/` or `redis/`, a new root `README*` or
+`LICENSE*`, and anything in doubt runs every gate.
 
 ### Tests
 
