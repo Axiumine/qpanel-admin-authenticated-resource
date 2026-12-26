@@ -826,6 +826,7 @@ describe('the datacenter schema', () => {
       region: 'String',
       geoRegion: 'GeoRegion',
       notes: 'String',
+      mapView: 'DatacenterMapView',
       createdAt: 'String!',
       updatedAt: 'String!'
     })
