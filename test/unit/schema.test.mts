@@ -1084,11 +1084,12 @@ describe('the management account schema', () => {
       .filter((type) => type instanceof GraphQLObjectType && !type.name.startsWith('__'))
       .flatMap((type) => Object.keys((type as InstanceType<typeof GraphQLObjectType>).getFields()))
 
-    // `hasPassword` of a management account, of an application database user and of an SSH way to log in; the rest of the SSH ids
-    // are those of a way to log in and of an SSH key.
+    // `hasPassword` of a management account, of an application database user, of an SSH way to log in and of a datacenter
+    // provider; the rest of the SSH ids are those of a way to log in and of an SSH key.
     expect(names.filter((name) => /password|plaintext|cipher|secret|dek|authTag|iv$/iu.test(name)).sort()).toEqual([
       'changePassword',
       'confirmPassword',
+      'hasPassword',
       'hasPassword',
       'hasPassword',
       'hasPassword',
@@ -1101,6 +1102,7 @@ describe('the management account schema', () => {
       'privateKeySecretId',
       'privateKeySecretId',
       'revealSecret',
+      'secretId',
       'secretId',
       'secretId',
       'secretId'
