@@ -20,7 +20,7 @@ authenticated GraphQL endpoint, plus a health endpoint. Port **4143**. Koa 3 + A
 
 ```text
 src/
-  index.mts              process entry: env files, main(), signal handlers (wiring only, exempt from coverage)
+  index.mts              process entry: env files, main(), signal handlers (wiring only)
   cli/                   domainReminders.mts, the entry of the reminder command
   reminders/             the domain expiry reminder: what is due, the run, the command
   main.mts               config + startServer, or one fixed line saying why not

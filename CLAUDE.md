@@ -11,7 +11,7 @@ Workspace rules (git flow, secrets, gates, CI): `../../CLAUDE.md`, not repeated 
 - ⚠️ Authenticate before the body is read; every Redis key comes from the keyspace, one command per key (no `DEL a b`, `MULTI`, Lua). (docs/traps.md#auth-redis-and-the-datastore-singletons)
 - ⚠️ SQL values are parameters, a sort is an enum mapped to a column in code, PostgreSQL errors go through `classifyError`. (docs/traps.md#lists-sql-and-postgresql-errors)
 - GraphQL enums are upper case, the database's lower (`ENUM_RESOLVERS`); a new enum value goes into the SDL in the same change. "Today" is `utcDate(ctx.now())`. (docs/traps.md#graphql-enums-and-dates)
-- `.mts` sources run as they are under Node; `src/index.mts` is exempt from coverage, so start the service by hand after changing an import. (docs/traps.md#running-the-sources-and-the-tests)
+- `.mts` sources run as they are under Node; tests load `src/index.mts` with its imports mocked, so start the service by hand after changing an import. (docs/traps.md#running-the-sources-and-the-tests)
 - Integration tests: Redis only as `qpanel_dev` under `qpanel_dev:test:<run id>:`, PostgreSQL only as `qpanel_test_app`, never DDL. (same section)
 - `qpanel-common` arrives only by being published; a missing helper is local, marked `// TODO(common):`. (docs/traps.md#qpanel-common)
 
