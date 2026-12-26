@@ -37,9 +37,14 @@ export const typeDefs = /* GraphQL */ `
     ramGb: Int
 
     """
-    In the order they were given. Empty for none.
+    The disks that are in no RAID group, in the order they were given. Empty for none.
     """
     disks: [ServerDisk!]!
+
+    """
+    The RAID groups, in the order they were given, each with its own disks. Empty for none.
+    """
+    raidGroups: [ServerRaidGroup!]!
 
     """
     What a month of the server costs, in hundredths of monthlyPriceCurrency.
@@ -93,6 +98,18 @@ export const typeDefs = /* GraphQL */ `
     technology: DiskTechnology!
   }
 
+  type ServerRaidGroup {
+    kind: RaidKind!
+    level: RaidLevel!
+    disks: [ServerDisk!]!
+  }
+
+  input ServerRaidGroupInput {
+    kind: RaidKind!
+    level: RaidLevel!
+    disks: [ServerDiskInput!]!
+  }
+
   """
   One page of servers and how many match in all.
   """
@@ -122,8 +139,10 @@ export const typeDefs = /* GraphQL */ `
   privateIpv6 each take up to 32 addresses of their family, none twice in one list, with no netmask or zone id (else
   BAD_USER_INPUT); floatingIps takes the same, of either family; left out or null for none.
   cpuCount and ramGb are at least 1, monthlyPriceCents at least 0 and in hundredths of monthlyPriceCurrency (EUR when left
-  out or null), renewalMonths 1, 2, 4, 6, 12, 24, 36 or 48; disks takes up to 64, each of at least 1 GB; renewalDate is a
-  YYYY-MM-DD date that exists; idIsoImage names an ISO image (else BAD_USER_INPUT). Each is left out or null for none.
+  out or null), renewalMonths 1, 2, 4, 6, 12, 24, 36 or 48; disks, those in no RAID group, takes up to 64, each of at least
+  1 GB; renewalDate is a YYYY-MM-DD date that exists; idIsoImage names an ISO image (else BAD_USER_INPUT). raidGroups takes
+  up to 16, with up to 64 disks among them, each group with at least the disks of its level: 2 for RAID0 and RAID1, 3 for
+  RAID5, 4 for RAID6 and RAID10, 6 for RAID50, 8 for RAID60 (else BAD_USER_INPUT). Each is left out or null for none.
   """
   input ServerInput {
     idDatacenter: ID!
@@ -137,6 +156,7 @@ export const typeDefs = /* GraphQL */ `
     cpuCount: Int
     ramGb: Int
     disks: [ServerDiskInput!]
+    raidGroups: [ServerRaidGroupInput!]
     monthlyPriceCents: Int
     monthlyPriceCurrency: Currency
     renewalMonths: Int
@@ -146,8 +166,9 @@ export const typeDefs = /* GraphQL */ `
 
   """
   A patch: a field left out is unchanged; notes takes null (or a blank text), which clears it, and so does null for a field of
-  the hardware, the price or the ISO image; null puts monthlyPriceCurrency back to EUR. An address list or disks, when given, replaces the whole list; null or [] empties
-  it. A server does not move to another datacenter.
+  the hardware, the price or the ISO image; null puts monthlyPriceCurrency back to EUR. An address list, disks or raidGroups,
+  when given, replaces the whole list; null or [] empties it. disks and raidGroups are replaced apart: one leaves the disks of
+  the other as they are. A server does not move to another datacenter.
   """
   input ServerUpdateInput {
     name: String
@@ -160,6 +181,7 @@ export const typeDefs = /* GraphQL */ `
     cpuCount: Int
     ramGb: Int
     disks: [ServerDiskInput!]
+    raidGroups: [ServerRaidGroupInput!]
     monthlyPriceCents: Int
     monthlyPriceCurrency: Currency
     renewalMonths: Int

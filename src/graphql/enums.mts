@@ -6,6 +6,8 @@ import {
   DISK_TECHNOLOGIES,
   ENVIRONMENTS,
   INVOICE_FREQUENCIES,
+  RAID_KINDS,
+  RAID_LEVELS,
   SERVICE_CREDENTIAL_KINDS,
   SSH_KEY_KINDS
 } from '@axiumine/qpanel-common/db/schema'
@@ -30,6 +32,8 @@ export const ENUM_RESOLVERS = {
   DbTopology: enumValues(DB_TOPOLOGIES),
   DiskTechnology: enumValues(DISK_TECHNOLOGIES),
   InvoiceFrequency: enumValues(INVOICE_FREQUENCIES),
+  RaidKind: enumValues(RAID_KINDS),
+  RaidLevel: enumValues(RAID_LEVELS),
   SecretPurpose: enumValues(SECRET_PURPOSES),
   SshAuthMethod: enumValues(SSH_AUTH_METHODS),
   SshKeyKind: enumValues(SSH_KEY_KINDS),

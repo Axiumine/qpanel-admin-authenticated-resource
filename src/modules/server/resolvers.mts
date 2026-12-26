@@ -17,10 +17,14 @@ import {
 import {
   disksOfServer,
   insertDisks,
+  insertRaidGroups,
   isoImageOfServer,
   nextRenewalOfServer,
+  raidGroupsOfServer,
   readDisks,
+  readRaidGroups,
   replaceDisks,
+  replaceRaidGroups,
   requireIsoImage
 } from './hardware.mts'
 import { readServerCreate, readServerUpdate, type ServerCreateInput, type ServerUpdateInput } from './input.mts'
@@ -100,6 +104,7 @@ export async function createServer(
   const idDatacenter = readId(args.input.idDatacenter)
   const values = readServerCreate(args.input)
   const disks = readDisks(args.input.disks ?? null)
+  const raidGroups = readRaidGroups(args.input.raidGroups ?? null)
   const datacenter = orNotFound(
     await db.selectFrom('datacenter').select('name').where('id', '=', idDatacenter).executeTakeFirst()
   )
@@ -113,11 +118,13 @@ export async function createServer(
       .executeTakeFirstOrThrow()
 
     await insertDisks(executor, created.id, disks)
+    await insertRaidGroups(executor, created.id, raidGroups)
 
     return created
   }
   // A server and its disks are written together; alone, the server is one statement and needs no transaction.
-  const row = disks.length === 0 ? await insert(db) : await db.transaction().execute(insert)
+  const alone = disks.length === 0 && raidGroups.length === 0
+  const row = alone ? await insert(db) : await db.transaction().execute(insert)
 
   return toServer({ ...row, datacenterName: datacenter.name })
 }
@@ -132,6 +139,7 @@ export async function updateServer(
   const values = readServerUpdate(args.input)
 
   const disks = args.input.disks === undefined ? undefined : readDisks(args.input.disks)
+  const raidGroups = args.input.raidGroups === undefined ? undefined : readRaidGroups(args.input.raidGroups)
 
   await requireIsoImage(db, values.idIsoImage)
 
@@ -147,9 +155,10 @@ export async function updateServer(
 
     // After the update, which locks the server's row: two writes of its disks take turns.
     if (disks !== undefined) await replaceDisks(executor, id, disks)
+    if (raidGroups !== undefined) await replaceRaidGroups(executor, id, raidGroups)
   }
 
-  if (disks === undefined) await write(db)
+  if (disks === undefined && raidGroups === undefined) await write(db)
   else await db.transaction().execute(write)
 
   return await loadServer(db, id)
@@ -171,5 +180,10 @@ export async function deleteServer(_parent: unknown, args: { id: string }, { db 
 export const resolvers = {
   Query: { servers: listServers, server: getServer },
   Mutation: { createServer, updateServer, deleteServer },
-  Server: { disks: disksOfServer, isoImage: isoImageOfServer, nextRenewalOn: nextRenewalOfServer }
+  Server: {
+    disks: disksOfServer,
+    raidGroups: raidGroupsOfServer,
+    isoImage: isoImageOfServer,
+    nextRenewalOn: nextRenewalOfServer
+  }
 }

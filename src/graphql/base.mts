@@ -104,6 +104,27 @@ export const BASE_TYPE_DEFS = /* GraphQL */ `
   }
 
   """
+  Who runs a RAID group: a controller (HARDWARE) or the operating system (SOFTWARE).
+  """
+  enum RaidKind {
+    HARDWARE
+    SOFTWARE
+  }
+
+  """
+  The level of a RAID group.
+  """
+  enum RaidLevel {
+    RAID0
+    RAID1
+    RAID5
+    RAID6
+    RAID10
+    RAID50
+    RAID60
+  }
+
+  """
   What a credential of a service is for.
   """
   enum ServiceCredentialKind {

@@ -111,7 +111,7 @@ Authentication runs before the body is read. A Redis failure is a 500 `INTERNAL_
 | `createServiceCredential`, `updateServiceCredential`, `deleteServiceCredential`, `Service.credentials` | `serviceCredential` | [Service credentials](#service-credentials) |
 | `datacenterProviders`, `datacenterProvider`, `createDatacenterProvider`, `updateDatacenterProvider`, `deleteDatacenterProvider` | `datacenterProvider` | [Datacenters, database instances and accounts](#datacenters-database-instances-and-accounts) |
 | `datacenters`, `datacenter`, `datacenterMap`, `geoRegionSearch`, `createDatacenter`, `updateDatacenter`, `deleteDatacenter`, `saveDatacenterMapView`, `saveDatacenterDetailMapView` | `datacenter` | [Datacenters, database instances and accounts](#datacenters-database-instances-and-accounts) |
-| `servers`, `server`, `createServer`, `updateServer`, `deleteServer`, `Server.disks`, `Server.isoImage` | `server` | [Datacenters, database instances and accounts](#datacenters-database-instances-and-accounts) |
+| `servers`, `server`, `createServer`, `updateServer`, `deleteServer`, `Server.disks`, `Server.raidGroups`, `Server.isoImage` | `server` | [Datacenters, database instances and accounts](#datacenters-database-instances-and-accounts) |
 | `isoImages`, `isoImage`, `createIsoImage`, `updateIsoImage`, `deleteIsoImage` | `isoImage` | [Datacenters, database instances and accounts](#datacenters-database-instances-and-accounts) |
 | `dbInstances`, `dbInstance`, `createDbInstance`, `updateDbInstance`, `deleteDbInstance`, `DbInstance.accounts`, `DbInstance.appDatabases` | `dbInstance` | [Datacenters, database instances and accounts](#datacenters-database-instances-and-accounts) |
 | `dbAccount`, `createDbAccount`, `updateDbAccount`, `deleteDbAccount`, `DbAccount.instance` | `dbAccount` | [Datacenters, database instances and accounts](#datacenters-database-instances-and-accounts) |
@@ -370,8 +370,12 @@ service or a database node still runs on cannot be deleted, nor one that another
 the default, `USD`, `GBP` or `CHF`), `renewalMonths` (1, 2, 4, 6, 12, 24, 36 or 48), `renewalDate` (`YYYY-MM-DD`, a day it renews) and `idIsoImage`.
 `Server.nextRenewalOn` is the first renewal from today (UTC), counted in whole periods from `renewalDate`, on the last day of a month that has no such
 day; `null` until both are known. On an update a field left out is unchanged and `null` clears it; `disks`, when given, replaces the whole list, in
-one transaction with the server. An `idIsoImage` that names no image is `BAD_USER_INPUT`. `Server.disks` and `Server.isoImage` are read only when
-they are asked for.
+one transaction with the server. An `idIsoImage` that names no image is `BAD_USER_INPUT`. `Server.disks`, `Server.raidGroups` and `Server.isoImage` are read only
+when they are asked for.
+
+**RAID groups.** `raidGroups` is a list of `{ kind: HARDWARE | SOFTWARE, level: RAID0 | RAID1 | RAID5 | RAID6 | RAID10 | RAID50 | RAID60,
+disks }`, 16 at most with 64 disks among them, each group with at least the disks of its level (2, 2, 3, 4, 4, 6 and 8), else
+`BAD_USER_INPUT`. `disks` is only the disks in no group. On an update each of the two lists is replaced apart from the other.
 
 **ISO images.** The list of the settings: `isoImages(search, sort, limit, offset)`, `isoImage(id)`, `createIsoImage(input: { name, image })`,
 `updateIsoImage`, `deleteIsoImage`. `name` is 1 to 100 characters, unique ignoring case (`CONFLICT`); `image` follows the rules of a registrar's

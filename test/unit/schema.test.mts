@@ -440,6 +440,19 @@ describe('the domain schema', () => {
       ['CLUSTER', 'cluster'],
       ['SENTINEL', 'sentinel']
     ])
+    expect(values('RaidKind').map((value) => [value.name, value.value])).toEqual([
+      ['HARDWARE', 'hardware'],
+      ['SOFTWARE', 'software']
+    ])
+    expect(values('RaidLevel').map((value) => [value.name, value.value])).toEqual([
+      ['RAID0', 'raid0'],
+      ['RAID1', 'raid1'],
+      ['RAID5', 'raid5'],
+      ['RAID6', 'raid6'],
+      ['RAID10', 'raid10'],
+      ['RAID50', 'raid50'],
+      ['RAID60', 'raid60']
+    ])
   })
 })
 
@@ -588,6 +601,7 @@ describe('the server schema', () => {
       cpuCount: 'Int',
       ramGb: 'Int',
       disks: '[ServerDisk!]!',
+      raidGroups: '[ServerRaidGroup!]!',
       monthlyPriceCents: 'Int',
       monthlyPriceCurrency: 'Currency!',
       renewalMonths: 'Int',
@@ -613,6 +627,7 @@ describe('the server schema', () => {
       cpuCount: 'Int',
       ramGb: 'Int',
       disks: '[ServerDiskInput!]',
+      raidGroups: '[ServerRaidGroupInput!]',
       monthlyPriceCents: 'Int',
       monthlyPriceCurrency: 'Currency',
       renewalMonths: 'Int',
@@ -630,12 +645,15 @@ describe('the server schema', () => {
       cpuCount: 'Int',
       ramGb: 'Int',
       disks: '[ServerDiskInput!]',
+      raidGroups: '[ServerRaidGroupInput!]',
       monthlyPriceCents: 'Int',
       monthlyPriceCurrency: 'Currency',
       renewalMonths: 'Int',
       renewalDate: 'String',
       idIsoImage: 'ID'
     })
+    expect(typesOf('ServerRaidGroup')).toEqual({ kind: 'RaidKind!', level: 'RaidLevel!', disks: '[ServerDisk!]!' })
+    expect(typesOf('ServerRaidGroupInput')).toEqual({ kind: 'RaidKind!', level: 'RaidLevel!', disks: '[ServerDiskInput!]!' })
     expect(typesOf('ServerPage')).toEqual({ items: '[Server!]!', total: 'Int!' })
   })
 

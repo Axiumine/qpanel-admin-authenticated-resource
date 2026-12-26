@@ -108,6 +108,38 @@ describe('the hardware of a server, for real', () => {
     expect((await run(DELETE_ISO, { id: image.id })).data).toEqual({ deleteIsoImage: true })
   })
 
+  it('keeps several RAID groups beside the disks in none, and replaces each of the two lists apart', async () => {
+    const fields = 'id disks { sizeGb technology } raidGroups { kind level disks { sizeGb technology } }'
+    const nvme = { sizeGb: 512, technology: 'NVME' }
+    const hdd = { sizeGb: 4000, technology: 'HDD' }
+    const mirror = { kind: 'SOFTWARE', level: 'RAID1', disks: [nvme, nvme] }
+    const parity = { kind: 'HARDWARE', level: 'RAID5', disks: [hdd, hdd, hdd] }
+    const update = `mutation ($id: ID!, $input: ServerUpdateInput!) { updateServer(id: $id, input: $input) { ${fields} } }`
+
+    const created = await run(`mutation ($input: ServerInput!) { createServer(input: $input) { ${fields} } }`, {
+      input: { idDatacenter: await datacenter(), name: 'raid1', disks: [hdd], raidGroups: [mirror, parity] }
+    })
+    const server = created.data!['createServer'] as { id: string }
+    const { id } = server
+
+    expect(server).toEqual({ id, disks: [hdd], raidGroups: [mirror, parity] })
+
+    const regrouped = await run(update, { id, input: { raidGroups: [parity] } })
+
+    expect(regrouped.data).toEqual({ updateServer: { id, disks: [hdd], raidGroups: [parity] } })
+
+    const loose = await run(update, { id, input: { disks: [nvme] } })
+
+    expect(loose.data).toEqual({ updateServer: { id, disks: [nvme], raidGroups: [parity] } })
+
+    const emptied = await run(update, { id, input: { disks: [], raidGroups: [] } })
+
+    expect(emptied.data).toEqual({ updateServer: { id, disks: [], raidGroups: [] } })
+    expect(codesOf(await run(update, { id, input: { raidGroups: [{ ...parity, disks: [hdd, hdd] }] } }))).toEqual([
+      'BAD_USER_INPUT'
+    ])
+  })
+
   it('refuses a name of an ISO image already taken, whatever its case', async () => {
     await isoImage()
 
