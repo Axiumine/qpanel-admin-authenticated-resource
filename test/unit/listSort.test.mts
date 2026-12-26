@@ -37,6 +37,10 @@ const NODE = '"qpanel"."db_instance_node"'
 const DATACENTER_NAMES = `(select string_agg(lower("hosted"."name"), ', ' order by "hosted"."position", "hosted"."id") as "names" from (select distinct on (${NODE}."id_datacenter") "qpanel"."datacenter"."name", ${NODE}."position", ${NODE}."id" from ${NODE} inner join "qpanel"."datacenter" on "qpanel"."datacenter"."id" = ${NODE}."id_datacenter" where ${NODE}."id_db_instance" = "qpanel"."db_instance"."id" order by ${NODE}."id_datacenter", ${NODE}."position", ${NODE}."id") as "hosted")`
 const PROVIDERS = '"qpanel"."datacenter_provider"'
 const PROVIDER_NAME = `lower((select ${PROVIDERS}."name" from ${PROVIDERS} where ${PROVIDERS}."id" = "qpanel"."datacenter"."id_datacenter_provider"))`
+const SERVER = '"qpanel"."server"'
+const ISO = '"qpanel"."iso_image"'
+const ISO_NAME = `lower((select ${ISO}."name" from ${ISO} where ${ISO}."id" = ${SERVER}."id_iso_image"))`
+const DISKS = `(select sum("qpanel"."server_disk"."size_gb") as "total_gb" from "qpanel"."server_disk" where "qpanel"."server_disk"."id_server" = ${SERVER}."id")`
 const NODE_COUNT = `(select count(*) as "nodes" from ${NODE} where ${NODE}."id_db_instance" = "qpanel"."db_instance"."id")`
 
 interface List {
@@ -103,7 +107,13 @@ const LISTS: readonly List[] = [
     name: 'datacenterProviders',
     id: '"id"',
     unsorted: 'lower("name") asc nulls last, "id" asc',
-    fields: { NAME: ['lower("name")'], WEBSITE_URL: ['lower("website_url")'], USERNAME: ['lower("username")'], ...dates }
+    fields: {
+      NAME: ['lower("name")'],
+      WEBSITE_URL: ['lower("website_url")'],
+      USERNAME: ['lower("username")'],
+      HAS_PASSWORD: ['"id_secret" is not null'],
+      ...dates
+    }
   },
   {
     name: 'gpus',
@@ -116,6 +126,21 @@ const LISTS: readonly List[] = [
     id: '"id"',
     unsorted: 'lower("name") asc nulls last, "id" asc',
     fields: { NAME: ['lower("name")'], PROVIDER: [PROVIDER_NAME], REGION: ['lower("region")'], ...dates }
+  },
+  {
+    name: 'servers',
+    id: `${SERVER}."id"`,
+    unsorted: `lower("qpanel"."datacenter"."name") asc nulls last, lower(${SERVER}."name") asc nulls last, ${SERVER}."id" asc`,
+    fields: {
+      NAME: [`lower(${SERVER}."name")`],
+      DATACENTER_NAME: ['lower("qpanel"."datacenter"."name")'],
+      ISO_IMAGE: [ISO_NAME],
+      CPU_COUNT: [`${SERVER}."cpu_count"`],
+      RAM_GB: [`${SERVER}."ram_gb"`],
+      DISK_GB: [DISKS],
+      CREATED_AT: [`${SERVER}."created_at"`],
+      UPDATED_AT: [`${SERVER}."updated_at"`]
+    }
   },
   {
     name: 'auditEvents',
