@@ -293,12 +293,14 @@ describe('the registrar and client schema', () => {
   it('gives every list the same arguments, with the defaults of the brief', () => {
     expect(argsOf('registrars')).toEqual({
       search: { type: 'String', default: undefined },
+      filter: { type: 'RegistrarFilter', default: undefined },
       sort: { type: '[RegistrarSort!]', default: undefined },
       limit: { type: 'Int', default: 25 },
       offset: { type: 'Int', default: 0 }
     })
     expect(argsOf('clients')).toEqual({
       search: { type: 'String', default: undefined },
+      filter: { type: 'ClientFilter', default: undefined },
       sort: { type: '[ClientSort!]', default: undefined },
       limit: { type: 'Int', default: 25 },
       offset: { type: 'Int', default: 0 },
@@ -398,6 +400,7 @@ describe('the domain schema', () => {
 
     expect(args).toEqual({
       search: { type: 'String', default: undefined },
+      filter: { type: 'DomainFilter', default: undefined },
       sort: { type: '[DomainSort!]', default: undefined },
       limit: { type: 'Int', default: 25 },
       offset: { type: 'Int', default: 0 },
@@ -656,6 +659,7 @@ describe('the server schema', () => {
       ['idDatacenter', 'ID', undefined],
       ['idDatacenterProvider', 'ID', undefined],
       ['search', 'String', undefined],
+      ['filter', 'ServerFilter', undefined],
       ['sort', '[ServerSort!]', undefined],
       ['limit', 'Int', 25],
       ['offset', 'Int', 0]
@@ -664,7 +668,7 @@ describe('the server schema', () => {
       (schema.getType('ServerSortField') as unknown as { getValues(): { name: string }[] })
         .getValues()
         .map((value) => value.name)
-    ).toEqual(['NAME', 'DATACENTER_NAME', 'CREATED_AT', 'UPDATED_AT'])
+    ).toEqual(['NAME', 'DATACENTER_NAME', 'ISO_IMAGE', 'CPU_COUNT', 'RAM_GB', 'DISK_GB', 'CREATED_AT', 'UPDATED_AT'])
   })
 })
 
@@ -916,6 +920,7 @@ describe('the datacenter schema', () => {
 
     expect(args).toEqual({
       search: { type: 'String', default: undefined },
+      filter: { type: 'DatacenterFilter', default: undefined },
       sort: { type: '[DatacenterSort!]', default: undefined },
       limit: { type: 'Int', default: 25 },
       offset: { type: 'Int', default: 0 }
@@ -1017,6 +1022,7 @@ describe('the database instance schema', () => {
 
     expect(args).toEqual({
       search: { type: 'String', default: undefined },
+      filter: { type: 'DbInstanceFilter', default: undefined },
       sort: { type: '[DbInstanceSort!]', default: undefined },
       limit: { type: 'Int', default: 25 },
       offset: { type: 'Int', default: 0 },
@@ -1255,13 +1261,17 @@ describe('the audit log schema', () => {
     expect(typesOf('AuditEventPage')).toEqual({ items: '[AuditEvent!]!', total: 'Int!' })
   })
 
-  it('filters by action, entity, and a range of days, every one of them optional', () => {
+  it('filters by action, entity, a range of days and the columns of the table, every one of them optional', () => {
     expect(typesOf('AuditEventFilter')).toEqual({
       actions: '[String!]',
       entityType: 'String',
       entityId: 'String',
       from: 'String',
-      to: 'String'
+      to: 'String',
+      action: 'String',
+      about: 'String',
+      ip: 'String',
+      occurredAt: 'DayRange'
     })
   })
 
