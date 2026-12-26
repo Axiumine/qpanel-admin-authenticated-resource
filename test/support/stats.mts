@@ -157,7 +157,8 @@ export function expectedByPurpose(dbAccounts = 0, appDatabaseUsers = 0) {
       'SERVICE_CREDENTIAL_SECRET',
       'SSH_IDENTITY_PRIVATE_KEY',
       'SSH_IDENTITY_PASSPHRASE',
-      'SSH_IDENTITY_PIN'
+      'SSH_IDENTITY_PIN',
+      'DATACENTER_PROVIDER_PASSWORD'
     ].map((purpose) => ({
       purpose,
       count: 0
