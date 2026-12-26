@@ -25,6 +25,9 @@ const providerRow = (extra: Record<string, unknown> = {}): Record<string, unknow
   website_url: 'https://hetzner.example',
   username: 'ada',
   id_secret: SECRET,
+  logo_mime: null,
+  logo_bytes: null,
+  color: '#ff0000',
   created_at: new Date('2026-11-28T10:00:00.123Z'),
   updated_at: new Date('2026-11-28T11:30:00.456Z'),
   ...extra
@@ -37,6 +40,8 @@ const ANSWER = {
   username: 'ada',
   hasPassword: true,
   secretId: SECRET,
+  logoDataUrl: null,
+  color: '#ff0000',
   createdAt: '2026-11-28T10:00:00.123Z',
   updatedAt: '2026-11-28T11:30:00.456Z'
 }
@@ -72,7 +77,7 @@ async function start(scene: Scene = {}): Promise<TestApp> {
   return running
 }
 
-const FIELDS = 'id name websiteUrl username hasPassword secretId createdAt updatedAt'
+const FIELDS = 'id name websiteUrl username hasPassword secretId logoDataUrl color createdAt updatedAt'
 const CREATE = `mutation ($input: DatacenterProviderInput!) { createDatacenterProvider(input: $input) { ${FIELDS} } }`
 const UPDATE = `mutation ($id: ID!, $input: DatacenterProviderUpdateInput!) { updateDatacenterProvider(id: $id, input: $input) { ${FIELDS} } }`
 const DELETE = 'mutation ($id: ID!) { deleteDatacenterProvider(id: $id) }'

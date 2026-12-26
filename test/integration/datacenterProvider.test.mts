@@ -3,7 +3,7 @@ import type { Kysely } from 'kysely'
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest'
 
 import { openTestDatabase } from '../support/db.mts'
-import { codesOf, gql, newRunPrefix } from '../support/gql.mts'
+import { codesOf, gql, newRunPrefix, pngBytes } from '../support/gql.mts'
 import { type LiveService, startLiveService } from '../support/service.mts'
 import { FAKE, OTHER_FAKE } from '../support/vault.mts'
 
@@ -36,7 +36,7 @@ async function clean() {
   await db.deleteFrom('datacenterProvider').where('name', 'like', `${PREFIX}%`).execute()
 }
 
-const FIELDS = 'id name websiteUrl username hasPassword secretId createdAt updatedAt'
+const FIELDS = 'id name websiteUrl username hasPassword secretId logoDataUrl color createdAt updatedAt'
 const CREATE = `mutation ($input: DatacenterProviderInput!) { createDatacenterProvider(input: $input) { ${FIELDS} } }`
 const UPDATE = `mutation ($id: ID!, $input: DatacenterProviderUpdateInput!) { updateDatacenterProvider(id: $id, input: $input) { ${FIELDS} } }`
 const DELETE = 'mutation ($id: ID!) { deleteDatacenterProvider(id: $id) }'
@@ -106,6 +106,24 @@ describe('datacenter providers', () => {
       codesOf(await gql(service, authorization, CREATE, { input: { name: `${PREFIX}Site`, websiteUrl: 'ftp://x.example' } }))
     ).toEqual(['BAD_USER_INPUT'])
     expect(service.reported).toEqual([])
+  })
+
+  it('keeps a logo and a colour, and removes each with null', async () => {
+    const base64 = pngBytes().toString('base64')
+    const provider = await create('Painted', { logo: { mime: 'image/png', base64 }, color: '#00FF00' })
+
+    expect(provider).toMatchObject({ logoDataUrl: `data:image/png;base64,${base64}`, color: '#00ff00' })
+
+    const kept = await gql(service, authorization, UPDATE, { id: provider.id, input: {} })
+
+    expect(kept.data?.['updateDatacenterProvider']).toMatchObject({ logoDataUrl: `data:image/png;base64,${base64}` })
+
+    const cleared = await gql(service, authorization, UPDATE, { id: provider.id, input: { logo: null, color: null } })
+
+    expect(cleared.data?.['updateDatacenterProvider']).toMatchObject({ logoDataUrl: null, color: null })
+    expect(codesOf(await gql(service, authorization, UPDATE, { id: provider.id, input: { color: 'red' } }))).toEqual([
+      'BAD_USER_INPUT'
+    ])
   })
 
   it('searches and sorts by the name, the website and the user name', async () => {

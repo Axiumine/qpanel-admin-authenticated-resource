@@ -14,6 +14,15 @@ export function providerName(eb: ExpressionBuilder<Database, 'datacenter'>) {
   return nameOfProvider(eb).as('providerName')
 }
 
+/** `providerColor`, the colour of the provider a datacenter names, for the map. */
+export function providerColor(eb: ExpressionBuilder<Database, 'datacenter'>) {
+  return eb
+    .selectFrom('datacenterProvider')
+    .select('datacenterProvider.color')
+    .whereRef('datacenterProvider.id', '=', 'datacenter.idDatacenterProvider')
+    .as('providerColor')
+}
+
 /** What the list orders by for the provider: its name in lower case, no value for a datacenter with none. */
 export function providerSort(eb: ExpressionBuilder<Database, 'datacenter'>) {
   return eb.fn('lower', [nameOfProvider(eb)])
