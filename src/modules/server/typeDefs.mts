@@ -198,10 +198,11 @@ export const typeDefs = /* GraphQL */ `
   """
   The column filters of servers. Each field given narrows the list, and all of them apply with the search and the two ids. A text
   matches anywhere in the value, ignoring case (% and _ match themselves), and a blank one is as absent as null: name matches the
-  server's name or its notes, isoImage the name of its ISO image. diskGb is what all of the server's disks hold together.
+  server's name or its notes, datacenterName its datacenter's name, isoImage the name of its ISO image. diskGb is what all of the server's disks hold together.
   """
   input ServerFilter {
     name: String
+    datacenterName: String
     isoImage: String
     cpuCount: IntRange
     ramGb: IntRange

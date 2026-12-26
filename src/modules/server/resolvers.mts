@@ -45,6 +45,7 @@ export type ServerSortField =
 
 export interface ServerFilter {
   readonly name?: string | null
+  readonly datacenterName?: string | null
   readonly isoImage?: string | null
   readonly cpuCount?: IntRangeArg | null
   readonly ramGb?: IntRangeArg | null
@@ -81,6 +82,7 @@ const FILTERS: FilterConditions<Database, 'server' | 'datacenter', ServerFilter>
     (eb) => eb.ref('server.name'),
     (eb) => eb.ref('server.notes')
   ),
+  datacenterName: textFilter((eb) => eb.ref('datacenter.name')),
   isoImage: containing(isoImageMatches),
   cpuCount: intFilter((eb) => eb.ref('server.cpuCount')),
   ramGb: intFilter((eb) => eb.ref('server.ramGb')),
