@@ -5,14 +5,20 @@ import { type Kysely, sql } from 'kysely'
 import type { RequestContext } from '../../context.mts'
 import { orNotFound, readId } from '../../input/id.mts'
 import {
+  type DayRangeArg,
+  type FilterConditions,
+  instantFilter,
+  narrowByFilter,
   orderBySort,
   type Page,
   type PagingArgs,
+  presenceFilter,
   readPaging,
   readSearchPattern,
   readSort,
   type SortArg,
-  type SortExpressions
+  type SortExpressions,
+  textFilter
 } from '../../lists/lists.mts'
 import { storeNewPassword, updateWithPassword } from '../secret/store.mts'
 import {
@@ -26,10 +32,19 @@ import { type DatacenterProviderView, toDatacenterProvider } from './model.mts'
 /** What the password of a datacenter provider is stored for (`SECRET_PURPOSES` of qpanel-common). It is part of what the ciphertext is bound to. */
 const PASSWORD_PURPOSE: SecretPurpose = 'datacenter_provider.password'
 
-export type DatacenterProviderSortField = 'NAME' | 'WEBSITE_URL' | 'USERNAME' | 'CREATED_AT' | 'UPDATED_AT'
+export type DatacenterProviderSortField = 'NAME' | 'WEBSITE_URL' | 'USERNAME' | 'HAS_PASSWORD' | 'CREATED_AT' | 'UPDATED_AT'
+
+export interface DatacenterProviderFilter {
+  readonly name?: string | null
+  readonly websiteUrl?: string | null
+  readonly username?: string | null
+  readonly hasPassword?: boolean | null
+  readonly createdAt?: DayRangeArg | null
+}
 
 export interface DatacenterProvidersArgs extends PagingArgs {
   readonly search?: string | null
+  readonly filter?: DatacenterProviderFilter | null
   readonly sort?: readonly SortArg<DatacenterProviderSortField>[] | null
 }
 
@@ -38,8 +53,19 @@ const SORTS: SortExpressions<Database, 'datacenterProvider', DatacenterProviderS
   NAME: (eb) => eb.fn('lower', ['name']),
   WEBSITE_URL: (eb) => eb.fn('lower', ['websiteUrl']),
   USERNAME: (eb) => eb.fn('lower', ['username']),
+  // Whether there is one, false first: nothing of the password itself is read.
+  HAS_PASSWORD: (eb) => eb('idSecret', 'is not', null),
   CREATED_AT: (eb) => eb.ref('createdAt'),
   UPDATED_AT: (eb) => eb.ref('updatedAt')
+}
+
+/** What each column filter keeps (`FilterConditions`). Of the password only whether there is one. */
+const FILTERS: FilterConditions<Database, 'datacenterProvider', DatacenterProviderFilter> = {
+  name: textFilter((eb) => eb.ref('name')),
+  websiteUrl: textFilter((eb) => eb.ref('websiteUrl')),
+  username: textFilter((eb) => eb.ref('username')),
+  hasPassword: presenceFilter((eb) => eb.ref('idSecret')),
+  createdAt: instantFilter((eb) => eb.ref('createdAt'))
 }
 
 const DEFAULT_SORT: readonly SortArg<DatacenterProviderSortField>[] = [{ field: 'NAME', direction: 'ASC' }]
@@ -62,7 +88,7 @@ export async function listDatacenterProviders(
   { db }: RequestContext
 ): Promise<Page<DatacenterProviderView>> {
   const { limit, offset } = readPaging(args)
-  const matches = matching(db, readSearchPattern(args.search))
+  const matches = narrowByFilter(matching(db, readSearchPattern(args.search)), args.filter, FILTERS)
   const sort = readSort(args.sort, DEFAULT_SORT)
 
   const [rows, count] = await Promise.all([
