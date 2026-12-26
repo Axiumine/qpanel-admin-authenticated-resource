@@ -5,6 +5,13 @@ import type { RequestContext } from '../../context.mts'
 import { orNotFound, readId, readReferenceId } from '../../input/id.mts'
 import { ifGiven } from '../../input/text.mts'
 import {
+  containing,
+  type DayRangeArg,
+  type FilterConditions,
+  instantFilter,
+  intFilter,
+  type IntRangeArg,
+  narrowByFilter,
   orderBySort,
   type Page,
   type PagingArgs,
@@ -12,7 +19,8 @@ import {
   readSearchPattern,
   readSort,
   type SortArg,
-  type SortExpressions
+  type SortExpressions,
+  textFilter
 } from '../../lists/lists.mts'
 import {
   disksOfServer,
@@ -30,14 +38,25 @@ import {
 } from './hardware.mts'
 import { readServerCreate, readServerUpdate, type ServerCreateInput, type ServerUpdateInput } from './input.mts'
 import { type ServerView, toServer } from './model.mts'
-import { serverRows, serversWithDatacenter } from './query.mts'
+import { diskTotalGb, isoImageMatches, isoImageSort, serverRows, serversWithDatacenter } from './query.mts'
 
-export type ServerSortField = 'NAME' | 'DATACENTER_NAME' | 'CREATED_AT' | 'UPDATED_AT'
+export type ServerSortField =
+  'NAME' | 'DATACENTER_NAME' | 'ISO_IMAGE' | 'CPU_COUNT' | 'RAM_GB' | 'DISK_GB' | 'CREATED_AT' | 'UPDATED_AT'
+
+export interface ServerFilter {
+  readonly name?: string | null
+  readonly isoImage?: string | null
+  readonly cpuCount?: IntRangeArg | null
+  readonly ramGb?: IntRangeArg | null
+  readonly diskGb?: IntRangeArg | null
+  readonly createdAt?: DayRangeArg | null
+}
 
 export interface ServersArgs extends PagingArgs {
   readonly idDatacenter?: string | null
   readonly idDatacenterProvider?: string | null
   readonly search?: string | null
+  readonly filter?: ServerFilter | null
   readonly sort?: readonly SortArg<ServerSortField>[] | null
 }
 
@@ -45,8 +64,28 @@ export interface ServersArgs extends PagingArgs {
 const SORTS: SortExpressions<Database, 'server' | 'datacenter', ServerSortField> = {
   NAME: (eb) => eb.fn('lower', ['server.name']),
   DATACENTER_NAME: (eb) => eb.fn('lower', ['datacenter.name']),
+  ISO_IMAGE: isoImageSort,
+  CPU_COUNT: (eb) => eb.ref('server.cpuCount'),
+  RAM_GB: (eb) => eb.ref('server.ramGb'),
+  DISK_GB: diskTotalGb,
   CREATED_AT: (eb) => eb.ref('server.createdAt'),
   UPDATED_AT: (eb) => eb.ref('server.updatedAt')
+}
+
+/**
+ * What each column filter keeps (`FilterConditions`). `name` matches what the Name column shows, the name and the notes under it;
+ * `diskGb` is what all the disks of a server hold together.
+ */
+const FILTERS: FilterConditions<Database, 'server' | 'datacenter', ServerFilter> = {
+  name: textFilter(
+    (eb) => eb.ref('server.name'),
+    (eb) => eb.ref('server.notes')
+  ),
+  isoImage: containing(isoImageMatches),
+  cpuCount: intFilter((eb) => eb.ref('server.cpuCount')),
+  ramGb: intFilter((eb) => eb.ref('server.ramGb')),
+  diskGb: intFilter(diskTotalGb),
+  createdAt: instantFilter((eb) => eb.ref('server.createdAt'))
 }
 
 /** By datacenter, then by name: the order of a picker, and by name alone for one datacenter's servers. */
@@ -79,6 +118,7 @@ export async function listServers(_parent: unknown, args: ServersArgs, { db }: R
   if (idDatacenterProvider !== undefined) matches = matches.where('datacenter.idDatacenterProvider', '=', idDatacenterProvider)
   if (pattern !== undefined)
     matches = matches.where((eb) => eb.or([eb('server.name', 'ilike', pattern), eb('datacenter.name', 'ilike', pattern)]))
+  matches = narrowByFilter(matches, args.filter, FILTERS)
 
   const [rows, count] = await Promise.all([
     orderBySort(serverRows(matches), sort, SORTS, 'server.id').limit(limit).offset(offset).execute(),
