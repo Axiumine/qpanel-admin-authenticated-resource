@@ -3,11 +3,18 @@ import { type Kysely, sql } from 'kysely'
 
 import type { RequestContext } from '../../context.mts'
 import { AppError } from '../../errors/appError.mts'
-import { utcDateAfter } from '../../input/date.mts'
+import { utcDate, utcDateAfter } from '../../input/date.mts'
 import { toAsciiSearch } from '../../input/dns.mts'
 import { orNotFound, readId, readReferenceId } from '../../input/id.mts'
 import { ifGiven } from '../../input/text.mts'
 import {
+  containing,
+  dateFilter,
+  type DayRangeArg,
+  type FilterConditions,
+  intFilter,
+  type IntRangeArg,
+  narrowByFilter,
   orderBySort,
   type Page,
   type PagingArgs,
@@ -15,7 +22,8 @@ import {
   readSearchPattern,
   readSort,
   type SortArg,
-  type SortExpressions
+  type SortExpressions,
+  textFilter
 } from '../../lists/lists.mts'
 import { type DomainCreateInput, type DomainUpdateInput, readDomainCreate, readDomainFields } from './input.mts'
 import { type DomainView, toDomain } from './model.mts'
@@ -26,8 +34,18 @@ type DomainTables = 'domain' | 'registrar' | 'client'
 export type DomainSortField =
   'NAME' | 'REGISTRAR_NAME' | 'CLIENT_NAME' | 'EXPIRES_ON' | 'PRICE_CENTS' | 'CREATED_AT' | 'UPDATED_AT'
 
+export interface DomainFilter {
+  readonly name?: string | null
+  readonly registrarName?: string | null
+  readonly clientName?: string | null
+  readonly expiresOn?: DayRangeArg | null
+  readonly daysToExpiry?: IntRangeArg | null
+  readonly priceCents?: IntRangeArg | null
+}
+
 export interface DomainsArgs extends PagingArgs {
   readonly search?: string | null
+  readonly filter?: DomainFilter | null
   readonly sort?: readonly SortArg<DomainSortField>[] | null
   readonly idClient?: string | null
   readonly idRegistrar?: string | null
@@ -46,6 +64,23 @@ const SORTS: SortExpressions<Database, DomainTables, DomainSortField> = {
   PRICE_CENTS: (eb) => eb.ref('domain.priceCents'),
   CREATED_AT: (eb) => eb.ref('domain.createdAt'),
   UPDATED_AT: (eb) => eb.ref('domain.updatedAt')
+}
+
+/**
+ * What each column filter keeps (`FilterConditions`). `name` is read as the search is, so that a name typed with non-ASCII characters
+ * finds its A-label; `daysToExpiry` counts from `today`, as the column does. The difference of two `date`s is a whole number of days.
+ */
+function columnFilters(today: string): FilterConditions<Database, DomainTables, DomainFilter> {
+  const name = containing<Database, DomainTables>((eb, pattern) => eb('domain.name', 'ilike', pattern))
+
+  return {
+    name: (raw) => name(toAsciiSearch(raw)),
+    registrarName: textFilter((eb) => eb.ref('registrar.name')),
+    clientName: textFilter((eb) => eb.ref('client.legalName')),
+    expiresOn: dateFilter((eb) => eb.ref('domain.expiresOn')),
+    daysToExpiry: intFilter((eb) => sql<number>`${eb.ref('domain.expiresOn')} - ${today}::date`),
+    priceCents: intFilter((eb) => eb.ref('domain.priceCents'))
+  }
 }
 
 const NAME_SORT: readonly SortArg<DomainSortField>[] = [{ field: 'NAME', direction: 'ASC' }]
@@ -98,6 +133,8 @@ export async function listDomains(_parent: unknown, args: DomainsArgs, { db, now
   if (idClient !== undefined) matches = matches.where('domain.idClient', '=', idClient)
   if (idRegistrar !== undefined) matches = matches.where('domain.idRegistrar', '=', idRegistrar)
   if (within !== undefined) matches = matches.where('domain.expiresOn', '<=', utcDateAfter(instant, within))
+
+  matches = narrowByFilter(matches, args.filter, columnFilters(utcDate(instant)))
 
   const sort = readSort(args.sort, within === undefined ? NAME_SORT : EXPIRY_SORT)
 
