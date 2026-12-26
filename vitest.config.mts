@@ -33,7 +33,7 @@ export default defineConfig({
        * vitest in `yarn test:cov`, proves the list is complete.
        */
       // The two scripts are the mutation gate's infrastructure check: a gate that is wrong is silent, so it is covered too.
-      include: ['src/**/*.mts', 'scripts/mutation-infra.mjs', 'scripts/mutation-infra-check.mjs'],
+      include: ['src/**/*.mts', 'scripts/**/*.mjs'],
       /*
        * No `exclude`: every handwritten file counts, the process entry and the check's script included (parent ADR-094).
        * Their tests import them in this process with what they wire replaced: a child process adds nothing to a v8 report.
