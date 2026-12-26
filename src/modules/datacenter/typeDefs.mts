@@ -171,13 +171,31 @@ export const typeDefs = /* GraphQL */ `
     notes: String
   }
 
+  """
+  The column filters of datacenters. Each field given narrows the list, and all of them apply with the search. A text matches
+  anywhere in the value, ignoring case (% and _ match themselves), and a blank one is as absent as null.
+  """
+  input DatacenterFilter {
+    name: String
+    providerName: String
+    region: String
+    geoRegion: String
+    createdAt: DayRange
+  }
+
   extend type Query {
     """
     A page of datacenters. search matches the name, the provider's name, the region and the GEO Region's name anywhere in them, ignoring case (% and _ match
     themselves); sort defaults to NAME ASC (see SortDirection); limit is 1 to 100; ties are broken by id, so pages are stable.
     Errors: BAD_USER_INPUT.
     """
-    datacenters(search: String, sort: [DatacenterSort!], limit: Int = 25, offset: Int = 0): DatacenterPage!
+    datacenters(
+      search: String
+      filter: DatacenterFilter
+      sort: [DatacenterSort!]
+      limit: Int = 25
+      offset: Int = 0
+    ): DatacenterPage!
 
     """
     One datacenter. Errors: NOT_FOUND.
