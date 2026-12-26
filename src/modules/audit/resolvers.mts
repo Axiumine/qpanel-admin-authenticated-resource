@@ -1,14 +1,20 @@
 import type { Database } from '@axiumine/qpanel-common/db/schema'
+import { sql } from 'kysely'
 
 import type { RequestContext } from '../../context.mts'
 import {
+  containing,
+  type FilterConditions,
+  instantFilter,
+  narrowByFilter,
   orderBySort,
   type Page,
   type PagingArgs,
   readPaging,
   readSort,
   type SortArg,
-  type SortExpressions
+  type SortExpressions,
+  textFilter
 } from '../../lists/lists.mts'
 import { AUDIT_ACTIONS } from './actions.mts'
 import { type AuditEventFilterInput, type AuditFilter, readAuditFilter } from './input.mts'
@@ -35,6 +41,22 @@ const SORTS: SortExpressions<Database, 'auditEvent', AuditEventSortField> = {
   IP: (eb) => eb.ref('ip')
 }
 
+/** The filters of the table's columns among the fields of the filter. */
+type ColumnFilter = Pick<AuditEventFilterInput, 'action' | 'about' | 'ip' | 'occurredAt'>
+
+/**
+ * What each column filter keeps (`FilterConditions`). `about` matches what the About column shows, the entity's type and then its id;
+ * `ip` the address without its netmask.
+ */
+const COLUMN_FILTERS: FilterConditions<Database, 'auditEvent', ColumnFilter> = {
+  action: textFilter((eb) => eb.ref('action')),
+  about: containing(
+    (eb, pattern) => sql<boolean>`concat_ws(' ', ${eb.ref('entityType')}, ${eb.ref('entityId')}) ilike ${pattern}`
+  ),
+  ip: textFilter((eb) => eb.fn('host', ['ip'])),
+  occurredAt: instantFilter((eb) => eb.ref('occurredAt'))
+}
+
 /** The rows a filter keeps, still to be counted or selected. Every condition is a parameter: nothing typed reaches the SQL text. */
 function matching(db: RequestContext['db'], filter: AuditFilter) {
   let matches = db.selectFrom('auditEvent')
@@ -59,7 +81,7 @@ export async function listAuditEvents(
   { db }: RequestContext
 ): Promise<Page<AuditEventView>> {
   const { limit, offset } = readPaging(args, AUDIT_DEFAULT_LIMIT)
-  const matches = matching(db, readAuditFilter(args.filter))
+  const matches = narrowByFilter(matching(db, readAuditFilter(args.filter)), args.filter, COLUMN_FILTERS)
   const sort = readSort(args.sort, [])
 
   const [rows, count] = await Promise.all([
