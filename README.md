@@ -749,8 +749,8 @@ with the `.mts` extension, `tsconfig.json` has `erasableSyntaxOnly`, and there i
 | `yarn test:mutation` | Stryker, mutation score 100, then the infrastructure check ("Mutation gate"). **Never by hand**: CI runs it on a `v*` tag |
 
 The hooks run only light gates: `pre-commit` the secret guard and lint of the staged files; `pre-push` lint and types.
-`.github/workflows/gates.yml` runs semgrep, trivy, lint, types and `yarn test:cov` on every pull request and on main, and `yarn test:mutation` on a
-`v*` tag only. Run `yarn test:cov` yourself before a push. Never lower a threshold or remove a gate.
+`.github/workflows/gates.yml` runs semgrep, trivy, lint and types on every pull request, on main and on a tag, `yarn test:cov` on a pull request
+alone (parent ADR-096) and `yarn test:mutation` on a `v*` tag only. Run `yarn test:cov` yourself before a push. Never lower a threshold or remove a gate.
 A Dependabot pull request runs its jobs on the CI runners outside the LAN (label `dependabot-ci`).
 
 A change that only adds or edits Markdown runs no gate and no CodeQL analysis in CI, and lint alone in `pre-push` (workspace
@@ -823,7 +823,7 @@ Not in a transaction: the audit row is the only write, so there is nothing to ro
 ## CI
 
 `.github/workflows/gates.yml` runs on the owner's self-hosted runners only (documentation-only changes excepted, above): semgrep, trivy,
-lint, types and `yarn test:cov` (unit and integration) on every pull request and on main, and `yarn test:mutation` on a `v*` tag only. A failed mutation run keeps `reports/mutation/mutation.json` as the artifact `mutation-report` for 7 days. Qodana runs once per release in CI (parent ADR-057); there is no local Qodana gate.
+lint and types on every pull request, on main and on a tag; `yarn test:cov` (unit and integration) on a pull request alone (parent ADR-096); `yarn test:mutation` on a `v*` tag only. A failed mutation run keeps `reports/mutation/mutation.json` as the artifact `mutation-report` for 7 days. Qodana runs once per release in CI (parent ADR-057); there is no local Qodana gate.
 
 - **Redis**: a throwaway three-master Redis 8.10.3 cluster in one Docker container (ports published on 127.0.0.1, derived from the run id), with the `qpanel_dev` ACL user
   created as qpanel-db-setup's `redis/bootstrap-acl.sh` does, and checked with `ACL DRYRUN` (prefix allowed, another key refused, `SCAN` refused).
