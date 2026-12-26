@@ -150,4 +150,9 @@ describe('toDatacenterProvider', () => {
       color: '#ff0000'
     })
   })
+
+  it('answers no logo unless the row holds both its type and its bytes', () => {
+    expect(toDatacenterProvider({ ...row, logoMime: 'image/png' })).toMatchObject({ logoDataUrl: null })
+    expect(toDatacenterProvider({ ...row, logoBytes: PNG })).toMatchObject({ logoDataUrl: null })
+  })
 })
