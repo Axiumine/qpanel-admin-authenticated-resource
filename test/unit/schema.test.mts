@@ -631,11 +631,12 @@ describe('the server schema', () => {
     expect(typesOf('ServerPage')).toEqual({ items: '[Server!]!', total: 'Int!' })
   })
 
-  it('lists with the arguments every list has, the datacenter to narrow it and the sort of its own', () => {
+  it('lists with the arguments every list has, the datacenter and the provider to narrow it and the sort of its own', () => {
     const servers = schema.getQueryType()?.getFields()['servers']
 
     expect(servers?.args.map((arg) => [arg.name, arg.type.toString(), defaultOf(arg)])).toEqual([
       ['idDatacenter', 'ID', undefined],
+      ['idDatacenterProvider', 'ID', undefined],
       ['search', 'String', undefined],
       ['sort', '[ServerSort!]', undefined],
       ['limit', 'Int', 25],
