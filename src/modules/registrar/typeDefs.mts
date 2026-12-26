@@ -86,13 +86,23 @@ export const typeDefs = /* GraphQL */ `
     icon: IconInput
   }
 
+  """
+  The column filters of registrars. Each field given narrows the list, and all of them apply with the search. A text matches
+  anywhere in the value, ignoring case (% and _ match themselves), and a blank one is as absent as null.
+  """
+  input RegistrarFilter {
+    name: String
+    websiteUrl: String
+    createdAt: DayRange
+  }
+
   extend type Query {
     """
     A page of registrars. search matches the name and the website anywhere in them, ignoring case (% and _ match themselves);
     sort defaults to NAME ASC (see SortDirection); limit is 1 to 100; ties are broken by id, so pages are stable. Errors:
     BAD_USER_INPUT.
     """
-    registrars(search: String, sort: [RegistrarSort!], limit: Int = 25, offset: Int = 0): RegistrarPage!
+    registrars(search: String, filter: RegistrarFilter, sort: [RegistrarSort!], limit: Int = 25, offset: Int = 0): RegistrarPage!
 
     """
     One registrar. Errors: NOT_FOUND.

@@ -4,6 +4,11 @@ import { type Kysely, sql } from 'kysely'
 import type { RequestContext } from '../../context.mts'
 import { orBadReference, orNotFound, readId } from '../../input/id.mts'
 import {
+  containing,
+  type DayRangeArg,
+  type FilterConditions,
+  instantFilter,
+  narrowByFilter,
   orderBySort,
   type Page,
   type PagingArgs,
@@ -11,7 +16,8 @@ import {
   readSearchPattern,
   readSort,
   type SortArg,
-  type SortExpressions
+  type SortExpressions,
+  textFilter
 } from '../../lists/lists.mts'
 import { type DatacenterCreateInput, type DatacenterUpdateInput, readDatacenterCreate, readDatacenterUpdate } from './input.mts'
 import {
@@ -26,8 +32,17 @@ import { providerMatches, providerName, providerSort } from './query.mts'
 
 export type DatacenterSortField = 'NAME' | 'PROVIDER' | 'REGION' | 'GEO_REGION' | 'CREATED_AT' | 'UPDATED_AT'
 
+export interface DatacenterFilter {
+  readonly name?: string | null
+  readonly providerName?: string | null
+  readonly region?: string | null
+  readonly geoRegion?: string | null
+  readonly createdAt?: DayRangeArg | null
+}
+
 export interface DatacentersArgs extends PagingArgs {
   readonly search?: string | null
+  readonly filter?: DatacenterFilter | null
   readonly sort?: readonly SortArg<DatacenterSortField>[] | null
 }
 
@@ -39,6 +54,15 @@ const SORTS: SortExpressions<Database, 'datacenter', DatacenterSortField> = {
   GEO_REGION: (eb) => eb.fn('lower', ['geoRegion']),
   CREATED_AT: (eb) => eb.ref('createdAt'),
   UPDATED_AT: (eb) => eb.ref('updatedAt')
+}
+
+/** What each column filter keeps (`FilterConditions`). */
+const FILTERS: FilterConditions<Database, 'datacenter', DatacenterFilter> = {
+  name: textFilter((eb) => eb.ref('name')),
+  providerName: containing(providerMatches),
+  region: textFilter((eb) => eb.ref('region')),
+  geoRegion: textFilter((eb) => eb.ref('geoRegion')),
+  createdAt: instantFilter((eb) => eb.ref('createdAt'))
 }
 
 const DEFAULT_SORT: readonly SortArg<DatacenterSortField>[] = [{ field: 'NAME', direction: 'ASC' }]
@@ -66,7 +90,7 @@ export async function listDatacenters(
   { db }: RequestContext
 ): Promise<Page<DatacenterView>> {
   const { limit, offset } = readPaging(args)
-  const matches = matching(db, readSearchPattern(args.search))
+  const matches = narrowByFilter(matching(db, readSearchPattern(args.search)), args.filter, FILTERS)
   const sort = readSort(args.sort, DEFAULT_SORT)
 
   const [rows, count] = await Promise.all([

@@ -1,4 +1,5 @@
-// The process entry: wiring only, and exempt from coverage and mutation (coverage-exempt.txt). Everything it calls is tested.
+// The process entry: wiring only. Everything it calls is tested, and the wiring has a test of its own
+// (test/unit/index.test.mts).
 import * as Sentry from '@sentry/node'
 
 import { describeBootFailure } from './boot.mts'

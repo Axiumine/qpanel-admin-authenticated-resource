@@ -14,6 +14,7 @@ import { datacenterProviderModule } from '../../src/modules/datacenterProvider/i
 import { dbAccountModule } from '../../src/modules/dbAccount/index.mts'
 import { dbInstanceModule } from '../../src/modules/dbInstance/index.mts'
 import { domainModule } from '../../src/modules/domain/index.mts'
+import { gpuModule } from '../../src/modules/gpu/index.mts'
 import { isoImageModule } from '../../src/modules/isoImage/index.mts'
 import { pageNoteModule } from '../../src/modules/pageNote/index.mts'
 import { registrarModule } from '../../src/modules/registrar/index.mts'
@@ -87,6 +88,9 @@ describe('buildSchema', () => {
       'createIsoImage',
       'updateIsoImage',
       'deleteIsoImage',
+      'createGpu',
+      'updateGpu',
+      'deleteGpu',
       'setSshEndpoint',
       'deleteSshEndpoint',
       'knockServer',
@@ -145,6 +149,7 @@ describe('buildSchema', () => {
       datacenterModule,
       serverModule,
       isoImageModule,
+      gpuModule,
       sshModule,
       dbInstanceModule,
       dbAccountModule,
@@ -167,6 +172,7 @@ describe('buildSchema', () => {
     expect(datacenterProviderModule.name).toBe('datacenterProvider')
     expect(serverModule.name).toBe('server')
     expect(isoImageModule.name).toBe('isoImage')
+    expect(gpuModule.name).toBe('gpu')
     expect(sshModule.name).toBe('ssh')
     expect(dbInstanceModule.name).toBe('dbInstance')
     expect(dbAccountModule.name).toBe('dbAccount')
@@ -194,6 +200,7 @@ describe('buildSchema', () => {
       'server',
       'isoImages',
       'isoImage',
+      'gpus',
       'sshJumpUsers',
       'sshIdentities',
       'sshIdentity',
@@ -286,12 +293,14 @@ describe('the registrar and client schema', () => {
   it('gives every list the same arguments, with the defaults of the brief', () => {
     expect(argsOf('registrars')).toEqual({
       search: { type: 'String', default: undefined },
+      filter: { type: 'RegistrarFilter', default: undefined },
       sort: { type: '[RegistrarSort!]', default: undefined },
       limit: { type: 'Int', default: 25 },
       offset: { type: 'Int', default: 0 }
     })
     expect(argsOf('clients')).toEqual({
       search: { type: 'String', default: undefined },
+      filter: { type: 'ClientFilter', default: undefined },
       sort: { type: '[ClientSort!]', default: undefined },
       limit: { type: 'Int', default: 25 },
       offset: { type: 'Int', default: 0 },
@@ -391,6 +400,7 @@ describe('the domain schema', () => {
 
     expect(args).toEqual({
       search: { type: 'String', default: undefined },
+      filter: { type: 'DomainFilter', default: undefined },
       sort: { type: '[DomainSort!]', default: undefined },
       limit: { type: 'Int', default: 25 },
       offset: { type: 'Int', default: 0 },
@@ -595,6 +605,7 @@ describe('the server schema', () => {
       notes: 'String',
       publicIpv4: '[String!]!',
       publicIpv6: '[String!]!',
+      publicReverseDns: '[ServerReverseDns!]!',
       privateIpv4: '[String!]!',
       privateIpv6: '[String!]!',
       floatingIps: '[String!]!',
@@ -602,6 +613,7 @@ describe('the server schema', () => {
       ramGb: 'Int',
       disks: '[ServerDisk!]!',
       raidGroups: '[ServerRaidGroup!]!',
+      gpus: '[ServerGpu!]!',
       monthlyPriceCents: 'Int',
       monthlyPriceCurrency: 'Currency!',
       renewalMonths: 'Int',
@@ -621,6 +633,7 @@ describe('the server schema', () => {
       notes: 'String',
       publicIpv4: '[String!]',
       publicIpv6: '[String!]',
+      publicReverseDns: '[ServerReverseDnsInput!]',
       privateIpv4: '[String!]',
       privateIpv6: '[String!]',
       floatingIps: '[String!]',
@@ -628,6 +641,7 @@ describe('the server schema', () => {
       ramGb: 'Int',
       disks: '[ServerDiskInput!]',
       raidGroups: '[ServerRaidGroupInput!]',
+      gpus: '[ServerGpuInput!]',
       monthlyPriceCents: 'Int',
       monthlyPriceCurrency: 'Currency',
       renewalMonths: 'Int',
@@ -639,6 +653,7 @@ describe('the server schema', () => {
       notes: 'String',
       publicIpv4: '[String!]',
       publicIpv6: '[String!]',
+      publicReverseDns: '[ServerReverseDnsInput!]',
       privateIpv4: '[String!]',
       privateIpv6: '[String!]',
       floatingIps: '[String!]',
@@ -646,6 +661,7 @@ describe('the server schema', () => {
       ramGb: 'Int',
       disks: '[ServerDiskInput!]',
       raidGroups: '[ServerRaidGroupInput!]',
+      gpus: '[ServerGpuInput!]',
       monthlyPriceCents: 'Int',
       monthlyPriceCurrency: 'Currency',
       renewalMonths: 'Int',
@@ -664,6 +680,7 @@ describe('the server schema', () => {
       ['idDatacenter', 'ID', undefined],
       ['idDatacenterProvider', 'ID', undefined],
       ['search', 'String', undefined],
+      ['filter', 'ServerFilter', undefined],
       ['sort', '[ServerSort!]', undefined],
       ['limit', 'Int', 25],
       ['offset', 'Int', 0]
@@ -672,7 +689,7 @@ describe('the server schema', () => {
       (schema.getType('ServerSortField') as unknown as { getValues(): { name: string }[] })
         .getValues()
         .map((value) => value.name)
-    ).toEqual(['NAME', 'DATACENTER_NAME', 'CREATED_AT', 'UPDATED_AT'])
+    ).toEqual(['NAME', 'DATACENTER_NAME', 'ISO_IMAGE', 'CPU_COUNT', 'RAM_GB', 'DISK_GB', 'CREATED_AT', 'UPDATED_AT'])
   })
 })
 
@@ -924,6 +941,7 @@ describe('the datacenter schema', () => {
 
     expect(args).toEqual({
       search: { type: 'String', default: undefined },
+      filter: { type: 'DatacenterFilter', default: undefined },
       sort: { type: '[DatacenterSort!]', default: undefined },
       limit: { type: 'Int', default: 25 },
       offset: { type: 'Int', default: 0 }
@@ -1025,6 +1043,7 @@ describe('the database instance schema', () => {
 
     expect(args).toEqual({
       search: { type: 'String', default: undefined },
+      filter: { type: 'DbInstanceFilter', default: undefined },
       sort: { type: '[DbInstanceSort!]', default: undefined },
       limit: { type: 'Int', default: 25 },
       offset: { type: 'Int', default: 0 },
@@ -1263,13 +1282,17 @@ describe('the audit log schema', () => {
     expect(typesOf('AuditEventPage')).toEqual({ items: '[AuditEvent!]!', total: 'Int!' })
   })
 
-  it('filters by action, entity, and a range of days, every one of them optional', () => {
+  it('filters by action, entity, a range of days and the columns of the table, every one of them optional', () => {
     expect(typesOf('AuditEventFilter')).toEqual({
       actions: '[String!]',
       entityType: 'String',
       entityId: 'String',
       from: 'String',
-      to: 'String'
+      to: 'String',
+      action: 'String',
+      about: 'String',
+      ip: 'String',
+      occurredAt: 'DayRange'
     })
   })
 

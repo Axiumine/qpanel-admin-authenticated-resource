@@ -7,6 +7,7 @@ import { datacenterProviderModule } from '../modules/datacenterProvider/index.mt
 import { dbAccountModule } from '../modules/dbAccount/index.mts'
 import { dbInstanceModule } from '../modules/dbInstance/index.mts'
 import { domainModule } from '../modules/domain/index.mts'
+import { gpuModule } from '../modules/gpu/index.mts'
 import { isoImageModule } from '../modules/isoImage/index.mts'
 import { pageNoteModule } from '../modules/pageNote/index.mts'
 import { registrarModule } from '../modules/registrar/index.mts'
@@ -36,6 +37,7 @@ export const MODULES: readonly GraphQLModule[] = [
   datacenterModule,
   serverModule,
   isoImageModule,
+  gpuModule,
   sshModule,
   dbInstanceModule,
   dbAccountModule,

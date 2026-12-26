@@ -20,7 +20,7 @@ authenticated GraphQL endpoint, plus a health endpoint. Port **4143**. Koa 3 + A
 
 ```text
 src/
-  index.mts              process entry: env files, main(), signal handlers (wiring only, exempt from coverage)
+  index.mts              process entry: env files, main(), signal handlers (wiring only)
   cli/                   domainReminders.mts, the entry of the reminder command
   reminders/             the domain expiry reminder: what is due, the run, the command
   main.mts               config + startServer, or one fixed line saying why not
@@ -40,7 +40,7 @@ src/
   input/                 what every module reads its arguments with: text (trim, blank is null, caps, no NUL), ids (a UUID or NOT_FOUND / BAD_USER_INPUT), IBAN,
                          DNS names (IDN, FQDN), calendar dates and the clock's dates, billing (price, payment terms)
   lists/                 what every list shares: paging (limit 1-100, offset), the escaped ILIKE pattern, the `sort` argument
-  modules/<domain>/      one folder per domain: typeDefs.mts, resolvers.mts, index.mts   (today: session, account, registrar, client, domain, subdomain, service, serviceCredential, datacenter, server, isoImage, ssh, dbInstance, dbAccount, appDatabase, secret, audit, stats)
+  modules/<domain>/      one folder per domain: typeDefs.mts, resolvers.mts, index.mts   (today: session, account, registrar, client, domain, subdomain, service, serviceCredential, datacenter, server, isoImage, gpu, ssh, dbInstance, dbAccount, appDatabase, secret, audit, stats)
 test/
   unit/                  the whole Koa + Apollo stack over small fakes of Redis and PostgreSQL, on an ephemeral port
   integration/           the real service against `qpanel_test` and the Redis cluster
@@ -111,8 +111,9 @@ Authentication runs before the body is read. A Redis failure is a 500 `INTERNAL_
 | `createServiceCredential`, `updateServiceCredential`, `deleteServiceCredential`, `Service.credentials` | `serviceCredential` | [Service credentials](#service-credentials) |
 | `datacenterProviders`, `datacenterProvider`, `createDatacenterProvider`, `updateDatacenterProvider`, `deleteDatacenterProvider` | `datacenterProvider` | [Datacenters, database instances and accounts](#datacenters-database-instances-and-accounts) |
 | `datacenters`, `datacenter`, `datacenterMap`, `geoRegionSearch`, `createDatacenter`, `updateDatacenter`, `deleteDatacenter`, `saveDatacenterMapView`, `saveDatacenterDetailMapView` | `datacenter` | [Datacenters, database instances and accounts](#datacenters-database-instances-and-accounts) |
-| `servers`, `server`, `createServer`, `updateServer`, `deleteServer`, `Server.disks`, `Server.raidGroups`, `Server.isoImage` | `server` | [Datacenters, database instances and accounts](#datacenters-database-instances-and-accounts) |
+| `servers`, `server`, `createServer`, `updateServer`, `deleteServer`, `Server.disks`, `Server.raidGroups`, `Server.gpus`, `Server.isoImage`, `Server.publicReverseDns` | `server` | [Datacenters, database instances and accounts](#datacenters-database-instances-and-accounts) |
 | `isoImages`, `isoImage`, `createIsoImage`, `updateIsoImage`, `deleteIsoImage` | `isoImage` | [Datacenters, database instances and accounts](#datacenters-database-instances-and-accounts) |
+| `gpus`, `createGpu`, `updateGpu`, `deleteGpu` | `gpu` | [Datacenters, database instances and accounts](#datacenters-database-instances-and-accounts) |
 | `dbInstances`, `dbInstance`, `createDbInstance`, `updateDbInstance`, `deleteDbInstance`, `DbInstance.accounts`, `DbInstance.appDatabases` | `dbInstance` | [Datacenters, database instances and accounts](#datacenters-database-instances-and-accounts) |
 | `dbAccount`, `createDbAccount`, `updateDbAccount`, `deleteDbAccount`, `DbAccount.instance` | `dbAccount` | [Datacenters, database instances and accounts](#datacenters-database-instances-and-accounts) |
 | `appDatabaseUser`, `createAppDatabase`, `updateAppDatabase`, `deleteAppDatabase`, `createAppDatabaseUser`, `updateAppDatabaseUser`, `deleteAppDatabaseUser`, `linkSubdomainDatabaseUser`, `unlinkSubdomainDatabaseUser`, `AppDatabase.users`, `AppDatabase.instance`, `AppDatabase.subdomains`, `AppDatabaseUser.appDatabase`, `AppDatabaseUser.subdomains`, `Subdomain.databaseUsers` | `appDatabase` | [Application databases, their users and the connection data](#application-databases-their-users-and-the-connection-data) |
@@ -195,6 +196,18 @@ one place (`readSort` and `orderBySort`, `src/lists/lists.mts`):
 - A row with **no value comes last in either direction**, for every key.
 - **Ties after the last key are broken by `id`, in the direction of the last key**, so a page never repeats or skips a row (uuidv7 ids are time-ordered).
 - A new sortable column is a value of the module's enum, an entry of its `SORTS` and, in the SPA, the same value.
+
+## Filtering
+
+The same lists take `filter: XFilter` (`auditEvents` has the fields in its `AuditEventFilter`), one field per column of the SPA's table, read in one place
+(`narrowByFilter` and the helpers beside it, `src/lists/lists.mts`; [ADR-088](../../docs/adr/ADR-088-every-table-column-is-sorted-and-filtered.md)):
+
+- Every field given narrows the list, and **all of them apply together** with `search` and the list's other arguments. An absent, `null` or blank one narrows nothing.
+- A **text** matches anywhere in the value, ignoring case (`%` and `_` match themselves, 200 characters at most); an **enum** or a **boolean** matches exactly.
+- A **date** is a `DayRange { from, to }` of UTC days, both included; a text that is no calendar date is `BAD_USER_INPUT`. A **number** is an `IntRange { min, max }`,
+  both included, and a row with no value is outside every range. A reversed range keeps nothing.
+- Every value is a parameter and **no condition is ever on a secret**: of a password, only whether there is one.
+- A new filterable column is a field of the module's `XFilter` input, an entry of its `FILTERS` and, in the SPA, the same name.
 
 ## Registrars and clients
 
@@ -344,7 +357,7 @@ write-only, as a management account's: stored under `datacenter_provider.passwor
 shown by `revealSecret` alone. `logo` is as a registrar's icon (answered as `logoDataUrl`), and `color` is `#rrggbb` (kept in
 lower case): the colour of the provider's datacenters on the map, answered as `providerColor` of `datacenterMap`'s locations. A
 provider a datacenter names cannot be deleted (`CONFLICT`). `search` matches the name, the
-website and the user name; the sort fields are `NAME`, `WEBSITE_URL`, `USERNAME`, `CREATED_AT`, `UPDATED_AT` (default `NAME ASC`).
+website and the user name; the sort fields are `NAME`, `WEBSITE_URL`, `USERNAME`, `HAS_PASSWORD`, `CREATED_AT`, `UPDATED_AT` (default `NAME ASC`).
 
 **GEO Region and the map.** `geoRegion: { name, latitude, longitude }` is a datacenter's place in the world (name up to 300 characters, latitude -90 to 90, longitude -180 to
 180). A datacenter has a `region`, a `geoRegion` or both: a create with neither is `BAD_USER_INPUT`, and so is an update that would leave neither (the table's
@@ -360,9 +373,10 @@ datacenter's coordinates change.
 **Servers.** The machines of a datacenter that services run on. `servers(idDatacenter, idDatacenterProvider, search, sort, limit, offset)`, `server(id)`, `createServer(input: { idDatacenter, name, notes, publicIpv4, publicIpv6, privateIpv4, privateIpv6, floatingIps })`, `updateServer(id, input)` (the same without `idDatacenter`),
 `deleteServer(id)`; every server answers `datacenterName`, joined in. `name` is 1 to 100 characters, unique **within its datacenter**, ignoring case (`CONFLICT`); `notes` as everywhere, and `name` cannot be cleared. A server has five address lists, public and private by family
 (`publicIpv4`, `publicIpv6`, `privateIpv4`, `privateIpv6`) and `floatingIps` of either family: 32 at most each, none twice in one list, stored canonical and in the order
-given; a list in a patch replaces the whole list, and `null` or `[]` empties it. The datacenter of a new
+given. Each is one host, but for `publicIpv6`, whose entries may carry a prefix length (`2001:db8::/64`, a /128 stored as the
+address alone); a list in a patch replaces the whole list, and `null` or `[]` empties it. The datacenter of a new
 server must exist (`NOT_FOUND`: it is the parent) and a server does not move to another one. `servers` is a datacenter's list (`idDatacenter`), a provider's list across its datacenters (`idDatacenterProvider`) and the picker of a service (with neither); an id that names nothing
-answers an empty page. `search` matches the server's name and the datacenter's; the sort fields are `NAME`, `DATACENTER_NAME`, `CREATED_AT`, `UPDATED_AT`, and the default is `DATACENTER_NAME ASC`, `NAME ASC`. A server a
+answers an empty page. `search` matches the server's name and the datacenter's; the sort fields are `NAME`, `DATACENTER_NAME`, `ISO_IMAGE`, `CPU_COUNT`, `RAM_GB`, `DISK_GB`, `CREATED_AT`, `UPDATED_AT`, and the default is `DATACENTER_NAME ASC`, `NAME ASC`. A server a
 service or a database node still runs on cannot be deleted, nor one that another server is reached through: `CONFLICT`. Its SSH data goes with it ([SSH access](#ssh-access)). The SDL: `src/modules/server/typeDefs.mts`.
 
 **Hardware, price and ISO image of a server.** All optional, on `createServer` and `updateServer`: `cpuCount` and `ramGb` (at least 1), `disks`
@@ -370,17 +384,26 @@ service or a database node still runs on cannot be deleted, nor one that another
 the default, `USD`, `GBP` or `CHF`), `renewalMonths` (1, 2, 4, 6, 12, 24, 36 or 48), `renewalDate` (`YYYY-MM-DD`, a day it renews) and `idIsoImage`.
 `Server.nextRenewalOn` is the first renewal from today (UTC), counted in whole periods from `renewalDate`, on the last day of a month that has no such
 day; `null` until both are known. On an update a field left out is unchanged and `null` clears it; `disks`, when given, replaces the whole list, in
-one transaction with the server. An `idIsoImage` that names no image is `BAD_USER_INPUT`. `Server.disks`, `Server.raidGroups` and `Server.isoImage` are read only
-when they are asked for.
+one transaction with the server. An `idIsoImage` that names no image is `BAD_USER_INPUT`. `gpus` (up to 16 `{ idGpu, quantity }`, in order)
+follows the rules of `disks`: a model named twice, a quantity outside 1 to 64 or an `idGpu` that names no model is `BAD_USER_INPUT`. It is answered as
+`{ idGpu, name, quantity }`. `Server.disks`, `Server.raidGroups`, `Server.gpus` and `Server.isoImage` are read only when they are asked for.
 
 **RAID groups.** `raidGroups` is a list of `{ kind: HARDWARE | SOFTWARE, level: RAID0 | RAID1 | RAID5 | RAID6 | RAID10 | RAID50 | RAID60,
 disks }`, 16 at most with 64 disks among them, each group with at least the disks of its level (2, 2, 3, 4, 4, 6 and 8), else
 `BAD_USER_INPUT`. `disks` is only the disks in no group. On an update each of the two lists is replaced apart from the other.
 
+**Reverse DNS of a server.** `publicReverseDns` (`{ address, name }`), optional on `createServer` and `updateServer`: one name per public
+address at most. `address` is one of `publicIpv4` or `publicIpv6` of the server as it is after the write, `name` a domain name (kept as its
+A-labels, with no final dot), else `BAD_USER_INPUT`. When given, it replaces every name, in one transaction with the server; an address that
+leaves its list loses its name (a database trigger). `Server.publicReverseDns` is read only when it is asked for.
+
 **ISO images.** The list of the settings: `isoImages(search, sort, limit, offset)`, `isoImage(id)`, `createIsoImage(input: { name, image })`,
 `updateIsoImage`, `deleteIsoImage`. `name` is 1 to 100 characters, unique ignoring case (`CONFLICT`); `image` follows the rules of a registrar's
 icon ([Registrars and clients](#registrars-and-clients)) and is answered as `imageDataUrl`. An image a server names cannot be deleted
 (`CONFLICT`).
+
+**GPU models.** The list of the settings: `gpus(search, sort, limit, offset)`, `createGpu(input: { name })`, `updateGpu(id, input: { name })`,
+`deleteGpu(id)`. `name` is 1 to 100 characters, unique ignoring case (`CONFLICT`). A model a server has cannot be deleted (`CONFLICT`).
 
 **Database instances.** `dbInstances(search, sort, limit, offset, engine, environment, idDatacenter)`, `dbInstance(id)`, `createDbInstance(input)`, `updateDbInstance(id, input)`, `deleteDbInstance(id)`.
 An instance is the row (`engine`, `name` unique, `version`, `topology`, `replicaSetName`, `environments`, `tls`, `srvHost`, `params`, `notes`) and its **nodes**: `nodes: [{ idServer, addresses: [{ host, port }], nodeRole }]`,
@@ -391,10 +414,13 @@ answered with `datacenterName` and `serverName` joined in and in the order the a
   `STANDALONE`, `REPLICA_SET`, `CLUSTER`. `replicaSetName` goes with a MongoDB `REPLICA_SET` (the set's name) or a Redis `SENTINEL` (the master's name) and with nothing else; `srvHost` goes with MongoDB and with no other
   engine. All three rules are `BAD_USER_INPUT`, and on an update they are checked against the instance **as it would be after the update** (the stored engine, and the new or the stored topology, replica set name and SRV
   host): moving a MongoDB replica set or a Redis Sentinel setup to another topology takes `replicaSetName: null` in the same call, and an instance of another engine that still has an SRV host stored takes `srvHost: null`.
+- **A `STANDALONE` instance has exactly one node**, for every engine (`assertNodeCount`): any other number is `BAD_USER_INPUT`, on create and, judged on the instance as it would be after the update, on update. A change of
+  the topology alone counts the stored nodes (inside the transaction, after the row lock), and `nodes` alone are judged against the stored topology. The database has no such constraint: a `STANDALONE` instance stored
+  with several nodes refuses **every** update, a change of its name or notes too, until one call gives it one node or another topology.
 - **An instance serves one or more environments** (parent ADR-033). `environments` has at least one of `DEVELOPMENT`, `TESTING`, `STAGING`, `PRODUCTION` and names none twice: an empty list or a repeated name is `BAD_USER_INPUT`
   (`readEnvironments`). Any order is taken; the enum's order is stored and answered. A create requires it; on an update an absent `environments` leaves the list alone, a present one **replaces** it, and `null` is `BAD_USER_INPUT`.
   An instance used by every environment names all four: there is no "no environment".
-- **Nodes** are 1 to 50. Each names the **server** it runs on (`idServer`, `BAD_USER_INPUT` when it names none) and is in that server's datacenter. `nodeRole` is free text up to 100. On create **and update** the
+- **Nodes** are 1 to 50 (exactly 1 on `STANDALONE`). Each names the **server** it runs on (`idServer`, `BAD_USER_INPUT` when it names none) and is in that server's datacenter. `nodeRole` is free text up to 100. On create **and update** the
   list **replaces** the old one in the same transaction (the old rows are deleted, the new ones inserted, so their ids change); on an update an absent `nodes` leaves the list alone, and an empty or `null` one is `BAD_USER_INPUT`.
   A failure anywhere (a taken name, a server that is not there) rolls the whole update back, nodes included.
 - **Addresses of a node.** `addresses` are up to 32 `{ host, port }`, none written twice, stored as written: a `null`, blank or absent part is the default. `host` is a host name (one or more labels) or an IP literal,
@@ -730,8 +756,8 @@ with the `.mts` extension, `tsconfig.json` has `erasableSyntaxOnly`, and there i
 | `yarn test:mutation` | Stryker, mutation score 100, then the infrastructure check ("Mutation gate"). **Never by hand**: CI runs it on a `v*` tag |
 
 The hooks run only light gates: `pre-commit` the secret guard and lint of the staged files; `pre-push` lint and types.
-`.github/workflows/gates.yml` runs semgrep, trivy, lint, types and `yarn test:cov` on every pull request and on main, and `yarn test:mutation` on a
-`v*` tag only. Run `yarn test:cov` yourself before a push. Never lower a threshold or remove a gate.
+`.github/workflows/gates.yml` runs semgrep, trivy, lint and types on every pull request, on main and on a tag, `yarn test:cov` on a pull request
+alone (parent ADR-096) and `yarn test:mutation` on a `v*` tag only. Run `yarn test:cov` yourself before a push. Never lower a threshold or remove a gate.
 A Dependabot pull request runs its jobs on the CI runners outside the LAN (label `dependabot-ci`).
 
 A change that only adds or edits Markdown runs no gate and no CodeQL analysis in CI, and lint alone in `pre-push` (workspace
@@ -804,11 +830,11 @@ Not in a transaction: the audit row is the only write, so there is nothing to ro
 ## CI
 
 `.github/workflows/gates.yml` runs on the owner's self-hosted runners only (documentation-only changes excepted, above): semgrep, trivy,
-lint, types and `yarn test:cov` (unit and integration) on every pull request and on main, and `yarn test:mutation` on a `v*` tag only. A failed mutation run keeps `reports/mutation/mutation.json` as the artifact `mutation-report` for 7 days. Qodana runs once per release in CI (parent ADR-057); there is no local Qodana gate.
+lint and types on every pull request, on main and on a tag; `yarn test:cov` (unit and integration) on a pull request alone (parent ADR-096); `yarn test:mutation` on a `v*` tag only. A failed mutation run keeps `reports/mutation/mutation.json` as the artifact `mutation-report` for 7 days. Qodana runs once per release in CI (parent ADR-057); there is no local Qodana gate.
 
-- **Redis**: a throwaway three-master Redis 8.10.3 cluster in one Docker container (ports published on 127.0.0.1, derived from the run id), with the `qpanel_dev` ACL user
+- **Redis**: a throwaway three-master Redis 8.10.3 cluster in one Docker container (ports published on 127.0.0.1, derived from the run id, the next block if one does not bind), with the `qpanel_dev` ACL user
   created as qpanel-db-setup's `redis/bootstrap-acl.sh` does, and checked with `ACL DRYRUN` (prefix allowed, another key refused, `SCAN` refused).
-- **PostgreSQL**: a 18.7 `services:` container pinned by digest. The real schema is built from the public package
+- **PostgreSQL**: a 18.7 `docker run` container pinned by digest, started again if its host port does not bind (parent ADR-099). The real schema is built from the public package
   `@axiumine/qpanel-db-setup` (a devDependency, `^0.11.0`; no token is needed): its
   `sql/bootstrap.sql -v env=test` runs through `docker exec` as the container's superuser with throwaway passwords, then `yarn qpanel-db-setup migrate up --test`
   applies every migration as `qpanel_test_migrator`. The tests connect as `qpanel_test_app`. There is no hand copy of a table or a role here, and the tests that

@@ -326,6 +326,24 @@ describe('createDbInstance, dbInstance', () => {
     expect((await names({})).total).toBe(13)
   })
 
+  it('refuses a standalone instance with two nodes for every engine, and stores nothing', async () => {
+    for (const engine of ['MONGODB', 'REDIS', 'POSTGRES', 'MYSQL']) {
+      const answer = await gql(service, authorization, CREATE, {
+        input: {
+          engine,
+          name: `${PREFIX}pair`,
+          topology: 'STANDALONE',
+          environments: ['TESTING'],
+          nodes: [node(servers.home, 'a', 5432), node(servers.cloud, 'b', 5432)]
+        }
+      })
+
+      expect(codesOf(answer), engine).toEqual(['BAD_USER_INPUT'])
+    }
+
+    expect((await names({})).total).toBe(0)
+  })
+
   it('takes a replica set name on a MongoDB replica set or a Redis Sentinel setup and on nothing else', async () => {
     const mongo = { engine: 'MONGODB', topology: 'REPLICA_SET', replicaSetName: 'rs0' }
     const sentinel = { engine: 'REDIS', topology: 'SENTINEL', replicaSetName: 'mymaster' }
@@ -401,7 +419,7 @@ describe('createDbInstance, dbInstance', () => {
       input: {
         engine: 'POSTGRES',
         name: `${PREFIX}ghost`,
-        topology: 'STANDALONE',
+        topology: 'CLUSTER',
         environments: ['TESTING'],
         nodes: [node(servers.home, 'a', 5432), node(MISSING, 'b', 5432)]
       }
@@ -467,6 +485,7 @@ describe('the server of a node', () => {
   it("fills the defaults from the server's address and the engine's port, keeps what is written, and follows the server", async () => {
     const idServer = await server('cloud', 'addressed', { privateIpv4: ['10.1.0.7', '10.1.0.8'] })
     const { id } = await create('listens', {
+      topology: 'CLUSTER',
       nodes: [{ idServer, addresses: [{}, { port: 6000 }, { host: 'Public.Example.Test' }] }, { idServer }]
     })
     const read = async () => (await gql(service, authorization, NODES, { id })).data?.['dbInstance']
@@ -725,6 +744,44 @@ describe('updateDbInstance', () => {
     expect(back.data?.['updateDbInstance']).toMatchObject({ topology: 'REPLICA_SET', replicaSetName: 'rs1' })
   })
 
+  it('keeps a standalone instance at one node, whether the call changes the topology, the nodes or both', async () => {
+    const pair = [node(servers.home, 'a', 5432), node(servers.cloud, 'b', 5432)]
+    const cluster = await create('grouped', { topology: 'CLUSTER', nodes: pair })
+    const single = await create('single')
+    const before = await nodeRows(cluster.id)
+
+    expect(codesOf(await gql(service, authorization, UPDATE, { id: cluster.id, input: { topology: 'STANDALONE' } }))).toEqual([
+      'BAD_USER_INPUT'
+    ])
+    expect(codesOf(await gql(service, authorization, UPDATE, { id: single.id, input: { nodes: pair } }))).toEqual([
+      'BAD_USER_INPUT'
+    ])
+    expect(await nodeRows(cluster.id)).toEqual(before)
+    expect(await nodeRows(single.id)).toHaveLength(1)
+
+    const shrunk = await gql(service, authorization, UPDATE, {
+      id: cluster.id,
+      input: { topology: 'STANDALONE', nodes: [node(servers.home, 'a', 5432)] }
+    })
+    const grown = await gql(service, authorization, UPDATE, { id: single.id, input: { topology: 'CLUSTER', nodes: pair } })
+    const kept = await gql(service, authorization, UPDATE, { id: cluster.id, input: { notes: 'x' } })
+
+    expect(shrunk.errors).toBeUndefined()
+    expect(grown.errors).toBeUndefined()
+    expect(kept.data?.['updateDbInstance']).toMatchObject({ topology: 'STANDALONE', notes: 'x' })
+  })
+
+  it('refuses every update of a standalone instance stored with two nodes, until one leaves it coherent', async () => {
+    const ids = await seed([{ name: 'legacy', hosts: ['a', 'b'] }])
+    const id = ids.get('legacy') as string
+
+    expect(codesOf(await gql(service, authorization, UPDATE, { id, input: { notes: 'x' } }))).toEqual(['BAD_USER_INPUT'])
+
+    const repaired = await gql(service, authorization, UPDATE, { id, input: { topology: 'CLUSTER', notes: 'x' } })
+
+    expect(repaired.data?.['updateDbInstance']).toMatchObject({ topology: 'CLUSTER', notes: 'x' })
+  })
+
   // The rules judge the instance as it would be after the update. Read without a lock, two updates that run together are each judged
   // against the row as both found it, and each is allowed what the other makes impossible.
   it('judges two updates that arrive together one after the other, never both against the row both found', async () => {
@@ -782,6 +839,7 @@ describe('updateDbInstance', () => {
     await create('holder')
 
     const target = await create('target', {
+      topology: 'CLUSTER',
       notes: 'before',
       nodes: [node(servers.home, 'keep1', 5432), node(servers.home, 'keep2', 5432)]
     })

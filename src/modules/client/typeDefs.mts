@@ -358,13 +358,34 @@ export const typeDefs = /* GraphQL */ `
     contactEmail: String
   }
 
+  """
+  The column filters of clients. Each field given narrows the list, and all of them apply with the search and includeArchived
+  (archived: true with includeArchived false keeps nothing). A text matches anywhere in the value, ignoring case (% and _ match
+  themselves), and a blank one is as absent as null.
+  """
+  input ClientFilter {
+    legalName: String
+    tradingName: String
+    city: String
+    email: String
+    archived: Boolean
+    createdAt: DayRange
+  }
+
   extend type Query {
     """
     A page of clients. search matches legalName, tradingName, vatNumber, taxCode, city, email, pec, contactName and contactEmail
     anywhere in them, ignoring case (% and _ match themselves); sort defaults to LEGAL_NAME ASC; limit is 1 to 100; ties are
     broken by id, so pages are stable; archived clients are left out unless includeArchived. Errors: BAD_USER_INPUT.
     """
-    clients(search: String, sort: [ClientSort!], limit: Int = 25, offset: Int = 0, includeArchived: Boolean = false): ClientPage!
+    clients(
+      search: String
+      filter: ClientFilter
+      sort: [ClientSort!]
+      limit: Int = 25
+      offset: Int = 0
+      includeArchived: Boolean = false
+    ): ClientPage!
 
     """
     One client, archived or not, with its notes. Errors: NOT_FOUND.

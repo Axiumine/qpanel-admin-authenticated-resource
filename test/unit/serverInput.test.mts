@@ -68,6 +68,42 @@ describe('the address lists of a server', () => {
     })
   })
 
+  it.each([
+    ['2001:0DB8:C015:3025::/64', '2001:db8:c015:3025::/64'],
+    ['2001:db8::1/1', '2001:db8::1/1'],
+    ['2001:db8::1/9', '2001:db8::1/9'],
+    ['2001:db8::1/10', '2001:db8::1/10'],
+    ['2001:db8::1/99', '2001:db8::1/99'],
+    ['2001:db8::1/100', '2001:db8::1/100'],
+    ['2001:db8::1/119', '2001:db8::1/119'],
+    ['2001:db8::1/127', '2001:db8::1/127'],
+    ['2001:db8::1/128', '2001:db8::1']
+  ])('take in publicIpv6 a prefix length: %s', (typed, stored) => {
+    expect(readServerUpdate({ publicIpv6: [typed] })).toStrictEqual({ publicIpv6: [stored] })
+  })
+
+  it('keep an address apart from the network it is written with', () => {
+    expect(readServerUpdate({ publicIpv6: ['2001:db8::', '2001:db8::/64'] }).publicIpv6).toStrictEqual([
+      '2001:db8::',
+      '2001:db8::/64'
+    ])
+  })
+
+  it.each([
+    '2001:db8::/0',
+    '2001:db8::/129',
+    '2001:db8::/200',
+    '2001:db8::/064',
+    '2001:db8::/x64',
+    '2001:db8::/64x',
+    '2001:db8::/',
+    '2001:db8::/64/64',
+    '10.0.0.0/8',
+    '/64'
+  ])('refuses in publicIpv6 %j', (address) => {
+    expect(() => readServerUpdate({ publicIpv6: [address] })).toThrow(BAD_USER_INPUT)
+  })
+
   it('are emptied by null or [], and left alone when left out', () => {
     expect(readServerUpdate({ publicIpv4: null, privateIpv6: [] })).toStrictEqual({ publicIpv4: [], privateIpv6: [] })
   })
@@ -97,6 +133,10 @@ describe('the address lists of a server', () => {
     ['publicIpv6', ['[::1]']],
     ['publicIpv4', ['10.0.0.1', ' 10.0.0.1']],
     ['publicIpv6', ['fd00::1', 'FD00:0::1']],
+    ['publicIpv6', ['fd00::1', 'fd00::1/128']],
+    ['publicIpv6', ['fd00::/64', 'FD00:0::/64']],
+    ['privateIpv6', ['fd00::/64']],
+    ['floatingIps', ['2001:db8::/64']],
     ['floatingIps', ['localhost']],
     ['floatingIps', ['10.0.0.0/8']],
     ['floatingIps', ['db1.example.test']],

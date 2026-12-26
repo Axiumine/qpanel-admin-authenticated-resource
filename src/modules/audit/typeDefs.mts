@@ -49,6 +49,9 @@ export const typeDefs = /* GraphQL */ `
   What auditEvents keeps. Every field is optional and a blank text is as absent as null. actions: one or more of auditActions, any
   other is BAD_USER_INPUT, none is every action. entityType (up to 64 characters) and entityId (up to 128) match exactly. from and to
   are YYYY-MM-DD dates in UTC, both days included; from after to is BAD_USER_INPUT.
+
+  The rest are the filters of the table's columns, which apply with those above: action, about and ip match anywhere in the value,
+  ignoring case (% and _ match themselves), about in the entity's type, a space and its id; occurredAt is a range of days.
   """
   input AuditEventFilter {
     actions: [String!]
@@ -56,6 +59,10 @@ export const typeDefs = /* GraphQL */ `
     entityId: String
     from: String
     to: String
+    action: String
+    about: String
+    ip: String
+    occurredAt: DayRange
   }
 
   """

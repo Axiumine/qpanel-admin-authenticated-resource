@@ -163,7 +163,7 @@ export const typeDefs = /* GraphQL */ `
   A new instance. The topology must be one the engine has (MONGODB: STANDALONE, REPLICA_SET, SHARDED; REDIS: STANDALONE,
   REPLICA_SET, CLUSTER, SENTINEL; POSTGRES and MYSQL: STANDALONE, REPLICA_SET, CLUSTER). replicaSetName goes with a MONGODB
   REPLICA_SET (the set's name) or a REDIS SENTINEL (the master's name) and with nothing else. srvHost goes with MONGODB and with
-  no other engine. nodes has 1 to 50 entries. params is a flat object: keys a letter followed by up to 63 letters, digits or
+  no other engine. nodes has 1 to 50 entries, and exactly 1 when the topology is STANDALONE, whatever the engine. params is a flat object: keys a letter followed by up to 63 letters, digits or
   underscores, values strings, numbers or booleans, 4096 bytes of JSON at most. environments has at least one entry and names none
   twice; any order is taken and the enum's order is stored. A field left out takes the column's default: tls false, params {}. tls
   and params take no null.
@@ -208,7 +208,9 @@ export const typeDefs = /* GraphQL */ `
   (at least one entry, none twice; null and an empty list are refused). nodes, when present, replaces the whole list (1 to 50
   entries). The topology, the replica set name and the SRV host are checked as they would be after the update: moving a MongoDB
   replica set or a Redis Sentinel setup to another topology needs replicaSetName: null in the same call, and an instance of
-  another engine than MongoDB that has an SRV host stored needs srvHost: null.
+  another engine than MongoDB that has an SRV host stored needs srvHost: null. A STANDALONE instance has exactly one node, also
+  checked as the instance would be after the update: the stored nodes count when nodes is absent, so a stored STANDALONE instance
+  with several nodes refuses every update until a call gives it one node or another topology.
   """
   input DbInstanceUpdateInput {
     name: String
@@ -223,6 +225,22 @@ export const typeDefs = /* GraphQL */ `
     nodes: [DbInstanceNodeInput!]
   }
 
+  """
+  The column filters of database instances. Each field given narrows the list, and all of them apply with the search and the other
+  arguments. A text matches anywhere in the value, ignoring case (% and _ match themselves), and a blank one is as absent as null:
+  datacenter matches the name of a datacenter of any node. environment keeps every instance that serves it; nodeCount is how many
+  nodes the instance has.
+  """
+  input DbInstanceFilter {
+    name: String
+    engine: DbEngine
+    topology: DbTopology
+    datacenter: String
+    environment: Environment
+    nodeCount: IntRange
+    createdAt: DayRange
+  }
+
   extend type Query {
     """
     A page of database instances. search matches the name, the version, the replica set name, the SRV host and, of any node, a host
@@ -232,6 +250,7 @@ export const typeDefs = /* GraphQL */ `
     """
     dbInstances(
       search: String
+      filter: DbInstanceFilter
       sort: [DbInstanceSort!]
       limit: Int = 25
       offset: Int = 0

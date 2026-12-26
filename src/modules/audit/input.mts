@@ -1,14 +1,12 @@
 import { AppError } from '../../errors/appError.mts'
-import { endOfUtcDate, readCalendarDate, startOfUtcDate } from '../../input/date.mts'
-import { ifGiven, orInvalid, readOptionalText } from '../../input/text.mts'
+import { endOfUtcDate, startOfUtcDate } from '../../input/date.mts'
+import { ifGiven, readOptionalText } from '../../input/text.mts'
+import { type DayRangeArg, readDay } from '../../lists/lists.mts'
 import { AUDIT_ACTIONS } from './actions.mts'
 
 /** The longest `entityType` and `entityId` a filter takes: the writers' own values are far shorter (`admin`, `secret`, a UUID, `1`). */
 export const ENTITY_TYPE_MAX = 64
 export const ENTITY_ID_MAX = 128
-
-/** `YYYY-MM-DD` is ten characters. */
-const DATE_MAX = 10
 
 /** What `auditEvents(filter:)` receives. Every field is optional, and a blank text is as absent as `null`. */
 export interface AuditEventFilterInput {
@@ -17,6 +15,11 @@ export interface AuditEventFilterInput {
   readonly entityId?: string | null
   readonly from?: string | null
   readonly to?: string | null
+  /** The table's column filters, read with the helpers of `lists.mts`. */
+  readonly action?: string | null
+  readonly about?: string | null
+  readonly ip?: string | null
+  readonly occurredAt?: DayRangeArg | null
 }
 
 /**
@@ -47,21 +50,14 @@ function readText(raw: string, max: number): string | undefined {
   return readOptionalText(raw, max) ?? undefined
 }
 
-/** A `YYYY-MM-DD` date that exists, or `BAD_USER_INPUT`; a blank one is no filter. */
-function readDate(raw: string): string | undefined {
-  const text = readOptionalText(raw, DATE_MAX)
-
-  return text === null ? undefined : orInvalid(readCalendarDate(text))
-}
-
 /**
  * Reads and validates `auditEvents`'s filter: the actions must be known, `entityType` and `entityId` are matched exactly (trimmed and
  * capped), and `from` and `to` are calendar dates in UTC, `to` included. `from` after `to` is `BAD_USER_INPUT`.
  */
 export function readAuditFilter(input: AuditEventFilterInput | null | undefined): AuditFilter {
   const filter = input ?? {}
-  const from = ifGiven(filter.from, readDate)
-  const to = ifGiven(filter.to, readDate)
+  const from = readDay(filter.from)
+  const to = readDay(filter.to)
 
   // `ifGiven` rather than two `!== undefined` guards: `undefined > x` is false in JavaScript, so those guards would only be equivalent mutants
   const reversed = ifGiven(from, (start) => ifGiven(to, (end) => start > end))

@@ -21,6 +21,24 @@ export const BASE_TYPE_DEFS = /* GraphQL */ `
   }
 
   """
+  A range of calendar days, YYYY-MM-DD in UTC, both included, for a list's filter. Either end may be left out; a blank one is as
+  absent as null, and a text that is no calendar date is BAD_USER_INPUT. from after to keeps nothing.
+  """
+  input DayRange {
+    from: String
+    to: String
+  }
+
+  """
+  A range of whole numbers, both ends included, for a list's filter. Either end may be left out, and a row with no value is outside
+  every range.
+  """
+  input IntRange {
+    min: Int
+    max: Int
+  }
+
+  """
   Where a piece of infrastructure runs. A subdomain may carry one; a database instance serves one or more.
   """
   enum Environment {
@@ -155,7 +173,8 @@ export const BASE_TYPE_DEFS = /* GraphQL */ `
 
   """
   How a database instance is laid out. Which ones an engine has is the instance's rule (MongoDB: STANDALONE, REPLICA_SET, SHARDED;
-  Redis: STANDALONE, REPLICA_SET, CLUSTER, SENTINEL; PostgreSQL and MySQL: STANDALONE, REPLICA_SET, CLUSTER).
+  Redis: STANDALONE, REPLICA_SET, CLUSTER, SENTINEL; PostgreSQL and MySQL: STANDALONE, REPLICA_SET, CLUSTER). A STANDALONE
+  instance has exactly one node.
   """
   enum DbTopology {
     STANDALONE
