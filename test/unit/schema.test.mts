@@ -14,6 +14,7 @@ import { datacenterProviderModule } from '../../src/modules/datacenterProvider/i
 import { dbAccountModule } from '../../src/modules/dbAccount/index.mts'
 import { dbInstanceModule } from '../../src/modules/dbInstance/index.mts'
 import { domainModule } from '../../src/modules/domain/index.mts'
+import { gpuModule } from '../../src/modules/gpu/index.mts'
 import { isoImageModule } from '../../src/modules/isoImage/index.mts'
 import { pageNoteModule } from '../../src/modules/pageNote/index.mts'
 import { registrarModule } from '../../src/modules/registrar/index.mts'
@@ -87,6 +88,9 @@ describe('buildSchema', () => {
       'createIsoImage',
       'updateIsoImage',
       'deleteIsoImage',
+      'createGpu',
+      'updateGpu',
+      'deleteGpu',
       'setSshEndpoint',
       'deleteSshEndpoint',
       'knockServer',
@@ -145,6 +149,7 @@ describe('buildSchema', () => {
       datacenterModule,
       serverModule,
       isoImageModule,
+      gpuModule,
       sshModule,
       dbInstanceModule,
       dbAccountModule,
@@ -167,6 +172,7 @@ describe('buildSchema', () => {
     expect(datacenterProviderModule.name).toBe('datacenterProvider')
     expect(serverModule.name).toBe('server')
     expect(isoImageModule.name).toBe('isoImage')
+    expect(gpuModule.name).toBe('gpu')
     expect(sshModule.name).toBe('ssh')
     expect(dbInstanceModule.name).toBe('dbInstance')
     expect(dbAccountModule.name).toBe('dbAccount')
@@ -194,6 +200,7 @@ describe('buildSchema', () => {
       'server',
       'isoImages',
       'isoImage',
+      'gpus',
       'sshJumpUsers',
       'sshIdentities',
       'sshIdentity',
@@ -588,6 +595,7 @@ describe('the server schema', () => {
       cpuCount: 'Int',
       ramGb: 'Int',
       disks: '[ServerDisk!]!',
+      gpus: '[ServerGpu!]!',
       monthlyPriceCents: 'Int',
       monthlyPriceCurrency: 'Currency!',
       renewalMonths: 'Int',
@@ -613,6 +621,7 @@ describe('the server schema', () => {
       cpuCount: 'Int',
       ramGb: 'Int',
       disks: '[ServerDiskInput!]',
+      gpus: '[ServerGpuInput!]',
       monthlyPriceCents: 'Int',
       monthlyPriceCurrency: 'Currency',
       renewalMonths: 'Int',
@@ -630,6 +639,7 @@ describe('the server schema', () => {
       cpuCount: 'Int',
       ramGb: 'Int',
       disks: '[ServerDiskInput!]',
+      gpus: '[ServerGpuInput!]',
       monthlyPriceCents: 'Int',
       monthlyPriceCurrency: 'Currency',
       renewalMonths: 'Int',

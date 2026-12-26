@@ -42,6 +42,11 @@ export const typeDefs = /* GraphQL */ `
     disks: [ServerDisk!]!
 
     """
+    One entry per model, in the order they were given. Empty for none.
+    """
+    gpus: [ServerGpu!]!
+
+    """
     What a month of the server costs, in hundredths of monthlyPriceCurrency.
     """
     monthlyPriceCents: Int
@@ -94,6 +99,20 @@ export const typeDefs = /* GraphQL */ `
   }
 
   """
+  The GPUs of one model in a server: the model, its name and how many of it.
+  """
+  type ServerGpu {
+    idGpu: ID!
+    name: String!
+    quantity: Int!
+  }
+
+  input ServerGpuInput {
+    idGpu: ID!
+    quantity: Int!
+  }
+
+  """
   One page of servers and how many match in all.
   """
   type ServerPage {
@@ -123,8 +142,9 @@ export const typeDefs = /* GraphQL */ `
   BAD_USER_INPUT), but for an entry of publicIpv6, which may carry a prefix length (2001:db8::/64); floatingIps takes the
   same, of either family; left out or null for none.
   cpuCount and ramGb are at least 1, monthlyPriceCents at least 0 and in hundredths of monthlyPriceCurrency (EUR when left
-  out or null), renewalMonths 1, 2, 4, 6, 12, 24, 36 or 48; disks takes up to 64, each of at least 1 GB; renewalDate is a
-  YYYY-MM-DD date that exists; idIsoImage names an ISO image (else BAD_USER_INPUT). Each is left out or null for none.
+  out or null), renewalMonths 1, 2, 4, 6, 12, 24, 36 or 48; disks takes up to 64, each of at least 1 GB; gpus takes up to 16
+  models, none twice, each with a quantity of 1 to 64 and an idGpu that names a GPU model (else BAD_USER_INPUT); renewalDate
+  is a YYYY-MM-DD date that exists; idIsoImage names an ISO image (else BAD_USER_INPUT). Each is left out or null for none.
   """
   input ServerInput {
     idDatacenter: ID!
@@ -138,6 +158,7 @@ export const typeDefs = /* GraphQL */ `
     cpuCount: Int
     ramGb: Int
     disks: [ServerDiskInput!]
+    gpus: [ServerGpuInput!]
     monthlyPriceCents: Int
     monthlyPriceCurrency: Currency
     renewalMonths: Int
@@ -147,8 +168,8 @@ export const typeDefs = /* GraphQL */ `
 
   """
   A patch: a field left out is unchanged; notes takes null (or a blank text), which clears it, and so does null for a field of
-  the hardware, the price or the ISO image; null puts monthlyPriceCurrency back to EUR. An address list or disks, when given, replaces the whole list; null or [] empties
-  it. A server does not move to another datacenter.
+  the hardware, the price or the ISO image; null puts monthlyPriceCurrency back to EUR. An address list, disks or gpus, when
+  given, replaces the whole list; null or [] empties it. A server does not move to another datacenter.
   """
   input ServerUpdateInput {
     name: String
@@ -161,6 +182,7 @@ export const typeDefs = /* GraphQL */ `
     cpuCount: Int
     ramGb: Int
     disks: [ServerDiskInput!]
+    gpus: [ServerGpuInput!]
     monthlyPriceCents: Int
     monthlyPriceCurrency: Currency
     renewalMonths: Int
