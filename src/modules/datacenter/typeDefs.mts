@@ -29,6 +29,12 @@ export const typeDefs = /* GraphQL */ `
     notes: String
 
     """
+    The centre and zoom level the map of this datacenter was left at, on its page. Null until it was first moved or zoomed, and again
+    once the coordinates of its geoRegion change.
+    """
+    mapView: DatacenterMapView
+
+    """
     ISO 8601, UTC.
     """
     createdAt: String!
@@ -210,5 +216,10 @@ export const typeDefs = /* GraphQL */ `
     Keeps the centre and zoom level of the datacenter map. Answers true. Errors: BAD_USER_INPUT.
     """
     saveDatacenterMapView(view: DatacenterMapViewInput!): Boolean!
+
+    """
+    Keeps the centre and zoom level of the map of one datacenter. Answers true. Errors: NOT_FOUND, BAD_USER_INPUT.
+    """
+    saveDatacenterDetailMapView(id: ID!, view: DatacenterMapViewInput!): Boolean!
   }
 `

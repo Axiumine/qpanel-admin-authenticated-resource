@@ -80,6 +80,7 @@ describe('buildSchema', () => {
       'updateDatacenter',
       'deleteDatacenter',
       'saveDatacenterMapView',
+      'saveDatacenterDetailMapView',
       'createServer',
       'updateServer',
       'deleteServer',

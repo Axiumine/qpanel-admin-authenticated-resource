@@ -3,6 +3,7 @@ import { assertUnderRateLimit, RATE_LIMITS } from '@axiumine/qpanel-common/sessi
 
 import type { RequestContext } from '../../context.mts'
 import { AppError } from '../../errors/appError.mts'
+import { orNotFound, readId } from '../../input/id.mts'
 import { readRequiredText } from '../../input/text.mts'
 import { GEO_SEARCH_MAX, type MapViewInput, readMapView } from './input.mts'
 import { type GeoRegionView, toGeoRegion } from './model.mts'
@@ -93,6 +94,41 @@ export async function saveDatacenterMapView(
     .insertInto('datacenterMapView')
     .values({ idAdmin: MAP_VIEW_ADMIN, ...view })
     .onConflict((conflict) => conflict.column('idAdmin').doUpdateSet(view))
+    .execute()
+
+  return true
+}
+
+/** `Datacenter.mapView`: where the map on this datacenter's page was last left, `null` until it was. */
+export async function getDatacenterDetailMapView(
+  parent: { id: string },
+  _args: unknown,
+  { db }: RequestContext
+): Promise<MapViewInput | null> {
+  const view = await db
+    .selectFrom('datacenterDetailMapView')
+    .select(['latitude', 'longitude', 'zoom'])
+    .where('idDatacenter', '=', parent.id)
+    .executeTakeFirst()
+
+  return view ?? null
+}
+
+/** `Mutation.saveDatacenterDetailMapView`: one row per datacenter, replaced on every move of the map on its page. */
+export async function saveDatacenterDetailMapView(
+  _parent: unknown,
+  args: { id: string; view: MapViewInput },
+  { db }: RequestContext
+): Promise<boolean> {
+  const id = readId(args.id)
+  const view = readMapView(args.view)
+
+  orNotFound(await db.selectFrom('datacenter').select('id').where('id', '=', id).executeTakeFirst())
+
+  await db
+    .insertInto('datacenterDetailMapView')
+    .values({ idDatacenter: id, ...view })
+    .onConflict((conflict) => conflict.column('idDatacenter').doUpdateSet(view))
     .execute()
 
   return true

@@ -14,7 +14,13 @@ import {
   type SortExpressions
 } from '../../lists/lists.mts'
 import { type DatacenterCreateInput, type DatacenterUpdateInput, readDatacenterCreate, readDatacenterUpdate } from './input.mts'
-import { getDatacenterMap, saveDatacenterMapView, searchGeoRegions } from './map.mts'
+import {
+  getDatacenterDetailMapView,
+  getDatacenterMap,
+  saveDatacenterDetailMapView,
+  saveDatacenterMapView,
+  searchGeoRegions
+} from './map.mts'
 import { type DatacenterView, toDatacenter } from './model.mts'
 import { providerMatches, providerName, providerSort } from './query.mts'
 
@@ -142,5 +148,6 @@ export const resolvers = {
     datacenterMap: getDatacenterMap,
     geoRegionSearch: searchGeoRegions
   },
-  Mutation: { createDatacenter, updateDatacenter, deleteDatacenter, saveDatacenterMapView }
+  Mutation: { createDatacenter, updateDatacenter, deleteDatacenter, saveDatacenterMapView, saveDatacenterDetailMapView },
+  Datacenter: { mapView: getDatacenterDetailMapView }
 }
