@@ -223,6 +223,22 @@ export const typeDefs = /* GraphQL */ `
     nodes: [DbInstanceNodeInput!]
   }
 
+  """
+  The column filters of database instances. Each field given narrows the list, and all of them apply with the search and the other
+  arguments. A text matches anywhere in the value, ignoring case (% and _ match themselves), and a blank one is as absent as null:
+  datacenter matches the name of a datacenter of any node. environment keeps every instance that serves it; nodeCount is how many
+  nodes the instance has.
+  """
+  input DbInstanceFilter {
+    name: String
+    engine: DbEngine
+    topology: DbTopology
+    datacenter: String
+    environment: Environment
+    nodeCount: IntRange
+    createdAt: DayRange
+  }
+
   extend type Query {
     """
     A page of database instances. search matches the name, the version, the replica set name, the SRV host and, of any node, a host
@@ -232,6 +248,7 @@ export const typeDefs = /* GraphQL */ `
     """
     dbInstances(
       search: String
+      filter: DbInstanceFilter
       sort: [DbInstanceSort!]
       limit: Int = 25
       offset: Int = 0
