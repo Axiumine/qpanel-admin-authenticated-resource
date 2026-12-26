@@ -126,6 +126,20 @@ export const typeDefs = /* GraphQL */ `
     notes: String
   }
 
+  """
+  The column filters of domains. Each field given narrows the list, and all of them apply with the search and the other arguments.
+  A text matches anywhere in the value, ignoring case (% and _ match themselves), and a blank one is as absent as null; name is read
+  as search is. daysToExpiry counts whole days from today (UTC), negative for a domain that has expired; priceCents is in cents.
+  """
+  input DomainFilter {
+    name: String
+    registrarName: String
+    clientName: String
+    expiresOn: DayRange
+    daysToExpiry: IntRange
+    priceCents: IntRange
+  }
+
   extend type Client {
     """
     The domains the client holds, by name.
@@ -142,6 +156,7 @@ export const typeDefs = /* GraphQL */ `
     """
     domains(
       search: String
+      filter: DomainFilter
       sort: [DomainSort!]
       limit: Int = 25
       offset: Int = 0
