@@ -39,6 +39,7 @@ import {
 import { readServerCreate, readServerUpdate, type ServerCreateInput, type ServerUpdateInput } from './input.mts'
 import { type ServerView, toServer } from './model.mts'
 import { diskTotalGb, isoImageMatches, isoImageSort, serverRows, serversWithDatacenter } from './query.mts'
+import { insertReverseDns, readReverseDns, replaceReverseDns, requireHeld, reverseDnsOfServer } from './reverseDns.mts'
 
 export type ServerSortField =
   'NAME' | 'DATACENTER_NAME' | 'ISO_IMAGE' | 'CPU_COUNT' | 'RAM_GB' | 'DISK_GB' | 'CREATED_AT' | 'UPDATED_AT'
@@ -148,6 +149,8 @@ export async function createServer(
   const values = readServerCreate(args.input)
   const disks = readDisks(args.input.disks ?? null)
   const gpus = readGpus(args.input.gpus ?? null)
+  const reverseDns = readReverseDns(args.input.publicReverseDns ?? null)
+  requireHeld(reverseDns, [...(values.publicIpv4 ?? []), ...(values.publicIpv6 ?? [])])
   const datacenter = orNotFound(
     await db.selectFrom('datacenter').select('name').where('id', '=', idDatacenter).executeTakeFirst()
   )
@@ -163,11 +166,13 @@ export async function createServer(
 
     await insertDisks(executor, created.id, disks)
     await insertGpus(executor, created.id, gpus)
+    await insertReverseDns(executor, created.id, reverseDns)
 
     return created
   }
-  // A server, its disks and its GPUs are written together; alone, the server is one statement and needs no transaction.
-  const row = disks.length === 0 && gpus.length === 0 ? await insert(db) : await db.transaction().execute(insert)
+  // A server and its rows (disks, GPUs, reverse DNS names) are written together; alone, it is one statement with no transaction.
+  const alone = disks.length === 0 && gpus.length === 0 && reverseDns.length === 0
+  const row = alone ? await insert(db) : await db.transaction().execute(insert)
 
   return toServer({ ...row, datacenterName: datacenter.name })
 }
@@ -183,6 +188,7 @@ export async function updateServer(
 
   const disks = args.input.disks === undefined ? undefined : readDisks(args.input.disks)
   const gpus = args.input.gpus === undefined ? undefined : readGpus(args.input.gpus)
+  const reverseDns = args.input.publicReverseDns === undefined ? undefined : readReverseDns(args.input.publicReverseDns)
 
   await requireIsoImage(db, values.idIsoImage)
   await requireGpus(db, gpus ?? [])
@@ -197,12 +203,14 @@ export async function updateServer(
         .executeTakeFirst()
     )
 
-    // After the update, which locks the server's row: two writes of its disks or GPUs take turns.
+    // After the update, which locks the server's row: two writes of its rows take turns, and the names are checked against
+    // the public lists as they now are.
     if (disks !== undefined) await replaceDisks(executor, id, disks)
     if (gpus !== undefined) await replaceGpus(executor, id, gpus)
+    if (reverseDns !== undefined) await replaceReverseDns(executor, id, reverseDns)
   }
 
-  if (disks === undefined && gpus === undefined) await write(db)
+  if (disks === undefined && gpus === undefined && reverseDns === undefined) await write(db)
   else await db.transaction().execute(write)
 
   return await loadServer(db, id)
@@ -224,5 +232,11 @@ export async function deleteServer(_parent: unknown, args: { id: string }, { db 
 export const resolvers = {
   Query: { servers: listServers, server: getServer },
   Mutation: { createServer, updateServer, deleteServer },
-  Server: { disks: disksOfServer, gpus: gpusOfServer, isoImage: isoImageOfServer, nextRenewalOn: nextRenewalOfServer }
+  Server: {
+    disks: disksOfServer,
+    gpus: gpusOfServer,
+    isoImage: isoImageOfServer,
+    nextRenewalOn: nextRenewalOfServer,
+    publicReverseDns: reverseDnsOfServer
+  }
 }

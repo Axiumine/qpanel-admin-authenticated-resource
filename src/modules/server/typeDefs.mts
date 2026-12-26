@@ -20,6 +20,11 @@ export const typeDefs = /* GraphQL */ `
     publicIpv6: [String!]!
 
     """
+    The reverse DNS names of the public addresses that have one, IPv4 before IPv6, each by its value.
+    """
+    publicReverseDns: [ServerReverseDns!]!
+
+    """
     The private addresses of each family, in the same form.
     """
     privateIpv4: [String!]!
@@ -88,6 +93,23 @@ export const typeDefs = /* GraphQL */ `
     updatedAt: String!
   }
 
+  type ServerReverseDns {
+    """
+    One of publicIpv4 or publicIpv6, in the same form.
+    """
+    address: String!
+
+    """
+    A domain name in its A-label form, with no final dot.
+    """
+    name: String!
+  }
+
+  input ServerReverseDnsInput {
+    address: String!
+    name: String!
+  }
+
   type ServerDisk {
     sizeGb: Int!
     technology: DiskTechnology!
@@ -150,6 +172,8 @@ export const typeDefs = /* GraphQL */ `
   out or null), renewalMonths 1, 2, 4, 6, 12, 24, 36 or 48; disks takes up to 64, each of at least 1 GB; gpus takes up to 16
   models, none twice, each with a quantity of 1 to 64 and an idGpu that names a GPU model (else BAD_USER_INPUT); renewalDate
   is a YYYY-MM-DD date that exists; idIsoImage names an ISO image (else BAD_USER_INPUT). Each is left out or null for none.
+  publicReverseDns takes the reverse DNS names, one per address at most, each address one of publicIpv4 or publicIpv6 of the
+  server and each name a domain name, else BAD_USER_INPUT. A name goes with its address when the address leaves its list.
   """
   input ServerInput {
     idDatacenter: ID!
@@ -157,6 +181,7 @@ export const typeDefs = /* GraphQL */ `
     notes: String
     publicIpv4: [String!]
     publicIpv6: [String!]
+    publicReverseDns: [ServerReverseDnsInput!]
     privateIpv4: [String!]
     privateIpv6: [String!]
     floatingIps: [String!]
@@ -173,14 +198,15 @@ export const typeDefs = /* GraphQL */ `
 
   """
   A patch: a field left out is unchanged; notes takes null (or a blank text), which clears it, and so does null for a field of
-  the hardware, the price or the ISO image; null puts monthlyPriceCurrency back to EUR. An address list, disks or gpus, when
-  given, replaces the whole list; null or [] empties it. A server does not move to another datacenter.
+  the hardware, the price or the ISO image; null puts monthlyPriceCurrency back to EUR. An address list, publicReverseDns,
+  disks or gpus, when given, replaces the whole list; null or [] empties it. A server does not move to another datacenter.
   """
   input ServerUpdateInput {
     name: String
     notes: String
     publicIpv4: [String!]
     publicIpv6: [String!]
+    publicReverseDns: [ServerReverseDnsInput!]
     privateIpv4: [String!]
     privateIpv6: [String!]
     floatingIps: [String!]
