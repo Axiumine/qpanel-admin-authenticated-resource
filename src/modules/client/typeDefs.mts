@@ -358,6 +358,20 @@ export const typeDefs = /* GraphQL */ `
     contactEmail: String
   }
 
+  """
+  The column filters of clients. Each field given narrows the list, and all of them apply with the search and includeArchived
+  (archived: true with includeArchived false keeps nothing). A text matches anywhere in the value, ignoring case (% and _ match
+  themselves), and a blank one is as absent as null.
+  """
+  input ClientFilter {
+    legalName: String
+    tradingName: String
+    city: String
+    email: String
+    archived: Boolean
+    createdAt: DayRange
+  }
+
   extend type Query {
     """
     A page of clients. search matches legalName, tradingName, vatNumber, taxCode, city, email, pec, contactName and contactEmail

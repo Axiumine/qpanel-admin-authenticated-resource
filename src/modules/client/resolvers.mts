@@ -5,22 +5,38 @@ import type { RequestContext } from '../../context.mts'
 import { orNotFound, readId } from '../../input/id.mts'
 import { readRequiredText } from '../../input/text.mts'
 import {
+  type DayRangeArg,
+  type FilterConditions,
+  instantFilter,
+  narrowByFilter,
   orderBySort,
   type Page,
+  presenceFilter,
   type PagingArgs,
   readPaging,
   readSearchPattern,
   readSort,
   type SortArg,
-  type SortExpressions
+  type SortExpressions,
+  textFilter
 } from '../../lists/lists.mts'
 import { type ClientCreateInput, type ClientUpdateInput, readClientCreate, readClientUpdate } from './input.mts'
 import { type ClientNoteView, type ClientView, toClient, toClientNote } from './model.mts'
 
 export type ClientSortField = 'LEGAL_NAME' | 'TRADING_NAME' | 'CITY' | 'EMAIL' | 'STATUS' | 'CREATED_AT' | 'UPDATED_AT'
 
+export interface ClientFilter {
+  readonly legalName?: string | null
+  readonly tradingName?: string | null
+  readonly city?: string | null
+  readonly email?: string | null
+  readonly archived?: boolean | null
+  readonly createdAt?: DayRangeArg | null
+}
+
 export interface ClientsArgs extends PagingArgs {
   readonly search?: string | null
+  readonly filter?: ClientFilter | null
   readonly sort?: readonly SortArg<ClientSortField>[] | null
   readonly includeArchived?: boolean | null
 }
@@ -37,6 +53,16 @@ const SORTS: SortExpressions<Database, 'client', ClientSortField> = {
   STATUS: (eb) => eb('archivedAt', 'is not', null),
   CREATED_AT: (eb) => eb.ref('createdAt'),
   UPDATED_AT: (eb) => eb.ref('updatedAt')
+}
+
+/** What each column filter keeps (`FilterConditions`). `archived` is the Status column: true is the archived clients. */
+const FILTERS: FilterConditions<Database, 'client', ClientFilter> = {
+  legalName: textFilter((eb) => eb.ref('legalName')),
+  tradingName: textFilter((eb) => eb.ref('tradingName')),
+  city: textFilter((eb) => eb.ref('city')),
+  email: textFilter((eb) => eb.ref('email')),
+  archived: presenceFilter((eb) => eb.ref('archivedAt')),
+  createdAt: instantFilter((eb) => eb.ref('createdAt'))
 }
 
 const DEFAULT_SORT: readonly SortArg<ClientSortField>[] = [{ field: 'LEGAL_NAME', direction: 'ASC' }]
@@ -67,7 +93,8 @@ function matching(db: Kysely<Database>, pattern: string | undefined, includeArch
 /** `Query.clients`: a page and the number of matches. Ties are broken by id; a value-less row sorts last in either direction. */
 export async function listClients(_parent: unknown, args: ClientsArgs, { db }: RequestContext): Promise<Page<ClientView>> {
   const { limit, offset } = readPaging(args)
-  const matches = matching(db, readSearchPattern(args.search), args.includeArchived === true)
+  const searched = matching(db, readSearchPattern(args.search), args.includeArchived === true)
+  const matches = narrowByFilter(searched, args.filter, FILTERS)
   const sort = readSort(args.sort, DEFAULT_SORT)
 
   const [rows, count] = await Promise.all([
