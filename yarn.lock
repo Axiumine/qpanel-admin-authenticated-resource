@@ -328,14 +328,14 @@ __metadata:
   languageName: node
   linkType: hard
 
-"@axiumine/qpanel-common@npm:^0.23.0":
-  version: 0.23.0
-  resolution: "@axiumine/qpanel-common@npm:0.23.0"
+"@axiumine/qpanel-common@npm:^0.24.0":
+  version: 0.24.0
+  resolution: "@axiumine/qpanel-common@npm:0.24.0"
   dependencies:
     "@types/pg": "npm:^8.23.1"
     kysely: "npm:^0.29.9"
     pg: "npm:^8.23.1"
-  checksum: 10c0/f386bd6747a6c506f0680820a9783f2d8da02d7d0f6d1478cad62cba6a0f16718c05df93dd96b0f19aa081a2ca7598c950b9be2cea9a06ef4fb6d9a31f989714
+  checksum: 10c0/034dc44d092fdeaca59a61ddb066d66561952a01c9b2db73ae082b03fb406bc843edc02bfdd4a4da44c3bcfa1eaef3474ff44fed3a12c42ca3327dc18b9b1221
   languageName: node
   linkType: hard
 
@@ -5116,7 +5116,7 @@ __metadata:
     "@as-integrations/koa": "npm:^3.0.0"
     "@axiumine/eslint-config-be": "npm:^2.0.2"
     "@axiumine/koa-utils": "npm:^12.0.0"
-    "@axiumine/qpanel-common": "npm:^0.23.0"
+    "@axiumine/qpanel-common": "npm:^0.24.0"
     "@axiumine/qpanel-db-setup": "npm:^0.17.0"
     "@eslint/eslintrc": "npm:^3.3.6"
     "@eslint/js": "npm:^10.0.1"

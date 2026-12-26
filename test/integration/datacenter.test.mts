@@ -49,9 +49,22 @@ afterEach(clean)
 async function clean() {
   await db.deleteFrom('dbInstance').where('name', 'like', `${PREFIX}%`).execute()
   await db.deleteFrom('datacenter').where('name', 'like', `${PREFIX}%`).execute()
+  await db.deleteFrom('datacenterProvider').where('name', 'like', `${PREFIX}%`).execute()
 }
 
-const FIELDS = 'id name provider region geoRegion { name latitude longitude } notes createdAt updatedAt'
+/** A provider of this file, its name prefixed, made once for a test however many times it is asked for. */
+async function providerId(name: string): Promise<string> {
+  const { id } = await db
+    .insertInto('datacenterProvider')
+    .values({ name: `${PREFIX}${name}` })
+    .onConflict((conflict) => conflict.column('name').doUpdateSet({ username: null }))
+    .returning('id')
+    .executeTakeFirstOrThrow()
+
+  return id
+}
+
+const FIELDS = 'id name idDatacenterProvider providerName region geoRegion { name latitude longitude } notes createdAt updatedAt'
 const GEO_REGION = { name: 'Falkenstein, Saxony, Germany', latitude: 50.4779, longitude: 12.3713 }
 const GEO_COLUMNS = { geoRegion: GEO_REGION.name, latitude: GEO_REGION.latitude, longitude: GEO_REGION.longitude }
 const CREATE = `mutation ($input: DatacenterInput!) { createDatacenter(input: $input) { ${FIELDS} } }`
@@ -59,17 +72,24 @@ const UPDATE = `mutation ($id: ID!, $input: DatacenterUpdateInput!) { updateData
 const DELETE = 'mutation ($id: ID!) { deleteDatacenter(id: $id) }'
 const GET = `query ($id: ID!) { datacenter(id: $id) { ${FIELDS} } }`
 const LIST = `query ($search: String, $sort: [DatacenterSort!], $limit: Int, $offset: Int) {
-  datacenters(search: $search, sort: $sort, limit: $limit, offset: $offset) { total items { id name provider region } }
+  datacenters(search: $search, sort: $sort, limit: $limit, offset: $offset) { total items { id name providerName region } }
 }`
 
 /** Inserts datacenters straight into the table (a list test needs many, and the dates it chooses). Answers their ids by name. */
 async function seed(
   rows: { name: string; provider?: string; region?: string; geoRegion?: string; createdAt?: Date; updatedAt?: Date }[]
 ) {
+  const providers = new Map<string, string>()
+
+  for (const { provider } of rows) {
+    if (provider !== undefined) providers.set(provider, await providerId(provider))
+  }
+
   const inserted = await db
     .insertInto('datacenter')
     .values(
-      rows.map((row) => ({
+      rows.map(({ provider, ...row }) => ({
+        ...(provider === undefined ? {} : { idDatacenterProvider: providers.get(provider) as string }),
         // A datacenter has a region or a GEO Region (`datacenter_region_required`): a row that names neither gets a GEO Region, so
         // that it has no region to be sorted or searched by.
         ...(row.region === undefined && row.geoRegion === undefined ? GEO_COLUMNS : {}),
@@ -93,8 +113,9 @@ async function names(variables: Record<string, unknown>): Promise<{ names: strin
 
 describe('createDatacenter, datacenter, updateDatacenter, deleteDatacenter', () => {
   it('creates a datacenter, trims every text, reads it back and stores it', async () => {
+    const hetzner = await providerId('Hetzner')
     const created = await gql(service, authorization, CREATE, {
-      input: { name: `  ${PREFIX}FSN1  `, provider: ' Hetzner ', region: ' fsn1 ', notes: ' main rack ' }
+      input: { name: `  ${PREFIX}FSN1  `, idDatacenterProvider: hetzner, region: ' fsn1 ', notes: ' main rack ' }
     })
     const datacenter = created.data?.['createDatacenter'] as Record<string, string>
     const row = await db
@@ -107,7 +128,8 @@ describe('createDatacenter, datacenter, updateDatacenter, deleteDatacenter', () 
     expect(datacenter).toEqual({
       id: row.id,
       name: `${PREFIX}FSN1`,
-      provider: 'Hetzner',
+      idDatacenterProvider: hetzner,
+      providerName: `${PREFIX}Hetzner`,
       region: 'fsn1',
       geoRegion: null,
       notes: 'main rack',
@@ -119,12 +141,13 @@ describe('createDatacenter, datacenter, updateDatacenter, deleteDatacenter', () 
 
   it('creates a datacenter with a name and a region and nothing else', async () => {
     const answer = await gql(service, authorization, CREATE, {
-      input: { name: `${PREFIX}Bare`, provider: '  ', region: 'r', notes: null }
+      input: { name: `${PREFIX}Bare`, idDatacenterProvider: null, region: 'r', notes: null }
     })
 
     expect(answer.data?.['createDatacenter']).toMatchObject({
       name: `${PREFIX}Bare`,
-      provider: null,
+      idDatacenterProvider: null,
+      providerName: null,
       geoRegion: null,
       notes: null
     })
@@ -159,42 +182,69 @@ describe('createDatacenter, datacenter, updateDatacenter, deleteDatacenter', () 
     expect(service.reported).toEqual([])
   })
 
+  it('refuses a provider that is not there with BAD_USER_INPUT, and refuses to delete one a datacenter names', async () => {
+    const missing = '0190aaaa-bbbb-7ccc-8ddd-eeeeffff0000'
+
+    expect(
+      codesOf(
+        await gql(service, authorization, CREATE, {
+          input: { name: `${PREFIX}Nobody`, region: 'r', idDatacenterProvider: missing }
+        })
+      )
+    ).toEqual(['BAD_USER_INPUT'])
+
+    const id = await providerId('Named')
+    const created = (
+      await gql(service, authorization, CREATE, { input: { name: `${PREFIX}Uses`, region: 'r', idDatacenterProvider: id } })
+    ).data?.['createDatacenter'] as { id: string }
+    const remove = 'mutation ($id: ID!) { deleteDatacenterProvider(id: $id) }'
+
+    expect(codesOf(await gql(service, authorization, remove, { id }))).toEqual(['CONFLICT'])
+
+    await gql(service, authorization, UPDATE, { id: created.id, input: { idDatacenterProvider: null } })
+
+    expect(await gql(service, authorization, remove, { id })).toEqual({ data: { deleteDatacenterProvider: true } })
+    expect(service.reported).toEqual([])
+  })
+
   it('updates only what the input names, and moves updatedAt', async () => {
+    const me = await providerId('me')
     const created = (
       await gql(service, authorization, CREATE, {
-        input: { name: `${PREFIX}Home`, provider: 'me', region: 'rack 3', notes: 'n' }
+        input: { name: `${PREFIX}Home`, idDatacenterProvider: me, region: 'rack 3', notes: 'n' }
       })
     ).data?.['createDatacenter'] as { id: string; updatedAt: string }
 
     const renamed = await gql(service, authorization, UPDATE, { id: created.id, input: { name: `${PREFIX}Home lab` } })
     const after = renamed.data?.['updateDatacenter'] as Record<string, string>
 
-    expect(after).toMatchObject({ name: `${PREFIX}Home lab`, provider: 'me', region: 'rack 3', notes: 'n' })
+    expect(after).toMatchObject({ name: `${PREFIX}Home lab`, providerName: `${PREFIX}me`, region: 'rack 3', notes: 'n' })
     expect(new Date(after['updatedAt'] as string).getTime()).toBeGreaterThan(new Date(created.updatedAt).getTime())
   })
 
-  it('clears the provider, the region and the notes with null or a blank text', async () => {
+  it('clears the provider with null, and the region and the notes with null or a blank text', async () => {
+    const p = await providerId('p')
     const created = (
       await gql(service, authorization, CREATE, {
-        input: { name: `${PREFIX}Clear`, provider: 'p', region: 'r', geoRegion: GEO_REGION, notes: 'n' }
+        input: { name: `${PREFIX}Clear`, idDatacenterProvider: p, region: 'r', geoRegion: GEO_REGION, notes: 'n' }
       })
     ).data?.['createDatacenter'] as { id: string }
 
     const nulls = await gql(service, authorization, UPDATE, {
       id: created.id,
-      input: { provider: null, region: null, notes: null }
+      input: { idDatacenterProvider: null, region: null, notes: null }
     })
 
-    expect(nulls.data?.['updateDatacenter']).toMatchObject({ provider: null, region: null, notes: null })
+    expect(nulls.data?.['updateDatacenter']).toMatchObject({ providerName: null, region: null, notes: null })
 
-    await gql(service, authorization, UPDATE, { id: created.id, input: { provider: 'p', region: 'r', notes: 'n' } })
+    await gql(service, authorization, UPDATE, { id: created.id, input: { idDatacenterProvider: p, region: 'r', notes: 'n' } })
 
     const blanks = await gql(service, authorization, UPDATE, {
       id: created.id,
-      input: { provider: '  ', region: '  ', notes: '  ' }
+      input: { region: '  ', notes: '  ' }
     })
 
-    expect(blanks.data?.['updateDatacenter']).toMatchObject({ provider: null, region: null, notes: null })
+    expect(blanks.data?.['updateDatacenter']).toMatchObject({ providerName: `${PREFIX}p`, region: null, notes: null })
   })
 
   it('accepts an update that names nothing', async () => {
@@ -268,7 +318,7 @@ describe('createDatacenter, datacenter, updateDatacenter, deleteDatacenter', () 
     const attempts = [
       { name: '   ' },
       { name: `${PREFIX}${'x'.repeat(100)}` },
-      { name: `${PREFIX}Provider`, provider: 'x'.repeat(101) },
+      { name: `${PREFIX}Provider`, idDatacenterProvider: 'Hetzner' },
       { name: `${PREFIX}Region`, region: 'x'.repeat(101) },
       { name: `${PREFIX}Globe`, geoRegion: { ...GEO_REGION, latitude: 91 } }
     ]
@@ -326,8 +376,9 @@ describe('datacenters', () => {
 
   it('searches the name, the provider and both regions anywhere in them, ignoring case, and counts only the matches', async () => {
     await seed([
-      { name: 'one', provider: `${PREFIX}Hetzner`, region: 'fsn1' },
-      { name: 'two', provider: `${PREFIX}OVH`, region: `${PREFIX}gra` },
+      // `seed` prefixes a provider's name too, so a search for the prefix and a word finds it.
+      { name: 'one', provider: 'Hetzner', region: 'fsn1' },
+      { name: 'two', provider: 'OVH', region: `${PREFIX}gra` },
       { name: 'three', provider: 'me', region: 'rack 3' },
       { name: 'four', geoRegion: `${PREFIX}Frankfurt` }
     ])
@@ -360,7 +411,7 @@ describe('datacenters', () => {
   it('shows every field of a datacenter in a list as the datacenter itself shows it', async () => {
     const created = (
       await gql(service, authorization, CREATE, {
-        input: { name: `${PREFIX}Full`, provider: 'p', region: 'r', notes: 'n' }
+        input: { name: `${PREFIX}Full`, idDatacenterProvider: await providerId('p'), region: 'r', notes: 'n' }
       })
     ).data?.['createDatacenter'] as Record<string, unknown>
     const answer = await gql(
@@ -389,7 +440,7 @@ describe('the sort of datacenters', () => {
       { name: 'alfa', provider: 'Ovh', region: 'North' },
       { name: 'echo', provider: 'aruba', region: 'south' },
       { name: 'bravo' },
-      { name: 'charlie', provider: 'ovh', region: 'east' }
+      { name: 'charlie', provider: 'Ovh', region: 'east' }
     ])
   }
 
@@ -456,7 +507,7 @@ describe('the datacenter map', () => {
   useEmptyAdminTable(() => db)
 
   const MAP = `{ datacenterMap { view { latitude longitude zoom }
-    locations { id name provider geoRegion { name latitude longitude } servers } } }`
+    locations { id name providerName geoRegion { name latitude longitude } servers } } }`
   const SAVE = 'mutation ($view: DatacenterMapViewInput!) { saveDatacenterMapView(view: $view) }'
 
   interface Shown {
@@ -485,7 +536,7 @@ describe('the datacenter map', () => {
       const mine = (await map()).locations.filter((location) => location.name.startsWith(PREFIX))
 
       expect(mine).toEqual([
-        { id: mapped, name: `${PREFIX}Mapped`, provider: 'p', geoRegion: GEO_REGION, servers: ['App1', 'db1'] }
+        { id: mapped, name: `${PREFIX}Mapped`, providerName: `${PREFIX}p`, geoRegion: GEO_REGION, servers: ['App1', 'db1'] }
       ])
     } finally {
       await db.deleteFrom('server').where('idDatacenter', '=', mapped).execute()

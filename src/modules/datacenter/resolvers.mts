@@ -2,7 +2,7 @@ import type { Database } from '@axiumine/qpanel-common/db/schema'
 import { type Kysely, sql } from 'kysely'
 
 import type { RequestContext } from '../../context.mts'
-import { orNotFound, readId } from '../../input/id.mts'
+import { orBadReference, orNotFound, readId } from '../../input/id.mts'
 import {
   orderBySort,
   type Page,
@@ -16,6 +16,7 @@ import {
 import { type DatacenterCreateInput, type DatacenterUpdateInput, readDatacenterCreate, readDatacenterUpdate } from './input.mts'
 import { getDatacenterMap, saveDatacenterMapView, searchGeoRegions } from './map.mts'
 import { type DatacenterView, toDatacenter } from './model.mts'
+import { providerMatches, providerName, providerSort } from './query.mts'
 
 export type DatacenterSortField = 'NAME' | 'PROVIDER' | 'REGION' | 'GEO_REGION' | 'CREATED_AT' | 'UPDATED_AT'
 
@@ -27,7 +28,7 @@ export interface DatacentersArgs extends PagingArgs {
 /** What each sortable field orders by (`SortExpressions`). */
 const SORTS: SortExpressions<Database, 'datacenter', DatacenterSortField> = {
   NAME: (eb) => eb.fn('lower', ['name']),
-  PROVIDER: (eb) => eb.fn('lower', ['provider']),
+  PROVIDER: providerSort,
   REGION: (eb) => eb.fn('lower', ['region']),
   GEO_REGION: (eb) => eb.fn('lower', ['geoRegion']),
   CREATED_AT: (eb) => eb.ref('createdAt'),
@@ -45,7 +46,7 @@ function matching(db: Kysely<Database>, pattern: string | undefined) {
     : datacenters.where((eb) =>
         eb.or([
           eb('name', 'ilike', pattern),
-          eb('provider', 'ilike', pattern),
+          providerMatches(eb, pattern),
           eb('region', 'ilike', pattern),
           eb('geoRegion', 'ilike', pattern)
         ])
@@ -63,7 +64,7 @@ export async function listDatacenters(
   const sort = readSort(args.sort, DEFAULT_SORT)
 
   const [rows, count] = await Promise.all([
-    orderBySort(matches.selectAll(), sort, SORTS, 'id').limit(limit).offset(offset).execute(),
+    orderBySort(matches.selectAll().select(providerName), sort, SORTS, 'id').limit(limit).offset(offset).execute(),
     matches.select((eb) => eb.fn.countAll<string>().as('total')).executeTakeFirstOrThrow()
   ])
 
@@ -73,23 +74,37 @@ export async function listDatacenters(
 /** `Query.datacenter`. */
 export async function getDatacenter(_parent: unknown, args: { id: string }, { db }: RequestContext): Promise<DatacenterView> {
   const id = readId(args.id)
-  const row = await db.selectFrom('datacenter').selectAll().where('id', '=', id).executeTakeFirst()
+  const row = await db.selectFrom('datacenter').selectAll().select(providerName).where('id', '=', id).executeTakeFirst()
 
   return toDatacenter(orNotFound(row))
 }
 
-/** `Mutation.createDatacenter`. A taken name is the database's unique violation, which classifies as `CONFLICT`. */
+/** `BAD_USER_INPUT` unless the provider exists, or none is named: a datacenter cannot name one that is not there. */
+async function requireProvider(db: Kysely<Database>, id: string | null | undefined): Promise<void> {
+  if (id === null || id === undefined) return
+
+  orBadReference(await db.selectFrom('datacenterProvider').select('id').where('id', '=', id).executeTakeFirst())
+}
+
+/**
+ * `Mutation.createDatacenter`. The provider, when one is named, must exist. A taken name is the database's unique violation, which
+ * classifies as `CONFLICT`.
+ */
 export async function createDatacenter(
   _parent: unknown,
   args: { input: DatacenterCreateInput },
   { db }: RequestContext
 ): Promise<DatacenterView> {
-  const row = await db.insertInto('datacenter').values(readDatacenterCreate(args.input)).returningAll().executeTakeFirstOrThrow()
+  const values = readDatacenterCreate(args.input)
+
+  await requireProvider(db, values.idDatacenterProvider)
+
+  const row = await db.insertInto('datacenter').values(values).returningAll().returning(providerName).executeTakeFirstOrThrow()
 
   return toDatacenter(row)
 }
 
-/** `Mutation.updateDatacenter`: sets what the input names. `updated_at` is always set (see `updateRegistrar`). */
+/** `Mutation.updateDatacenter`: sets what the input names. A named provider must exist. `updated_at` is always set (see `updateRegistrar`). */
 export async function updateDatacenter(
   _parent: unknown,
   args: { id: string; input: DatacenterUpdateInput },
@@ -97,11 +112,15 @@ export async function updateDatacenter(
 ): Promise<DatacenterView> {
   const id = readId(args.id)
   const values = readDatacenterUpdate(args.input)
+
+  await requireProvider(db, values.idDatacenterProvider)
+
   const row = await db
     .updateTable('datacenter')
     .set({ ...values, updatedAt: sql`now()` })
     .where('id', '=', id)
     .returningAll()
+    .returning(providerName)
     .executeTakeFirst()
 
   return toDatacenter(orNotFound(row))

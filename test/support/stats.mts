@@ -48,7 +48,8 @@ export const GLOBAL_STATEMENTS: Record<string, readonly unknown[]> = {
         'service_credential.secret',
         'ssh_identity.private_key',
         'ssh_identity.passphrase',
-        'ssh_identity.pin'
+        'ssh_identity.pin',
+        'datacenter_provider.password'
       ],
       '2025-11-27T12:00:00.000Z'
     ]
@@ -133,7 +134,8 @@ export function secretRows(dbAccounts = 0, appDatabaseUsers = 0) {
       'service_credential.secret',
       'ssh_identity.private_key',
       'ssh_identity.passphrase',
-      'ssh_identity.pin'
+      'ssh_identity.pin',
+      'datacenter_provider.password'
     ].map((purpose) => ({
       purpose,
       secrets: '0'

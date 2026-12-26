@@ -8,9 +8,14 @@ export const typeDefs = /* GraphQL */ `
     name: String!
 
     """
-    Who runs it (Hetzner, OVH, the agency itself).
+    Who runs it: one of the datacenter providers of the settings, or null.
     """
-    provider: String
+    idDatacenterProvider: ID
+
+    """
+    The provider's name, so a list needs no second query. Null when the datacenter names none.
+    """
+    providerName: String
 
     """
     Where it is (fsn1, Milan, rack 3). A datacenter has this, a geoRegion or both.
@@ -73,7 +78,7 @@ export const typeDefs = /* GraphQL */ `
   type DatacenterLocation {
     id: ID!
     name: String!
-    provider: String
+    providerName: String
     geoRegion: GeoRegion!
     servers: [String!]!
   }
@@ -122,9 +127,9 @@ export const typeDefs = /* GraphQL */ `
     name: String!
 
     """
-    Up to 100 characters. Blank or null for none.
+    A datacenter provider of the settings. Null for none.
     """
-    provider: String
+    idDatacenterProvider: ID
 
     """
     Up to 100 characters. Blank or null for none. region, geoRegion or both are required.
@@ -143,12 +148,12 @@ export const typeDefs = /* GraphQL */ `
   }
 
   """
-  What updateDatacenter changes. A field that is absent stays as it is; provider, region, geoRegion and notes accept null (or, for a
-  text, a blank one) to clear the value, but a datacenter keeps a region or a geoRegion.
+  What updateDatacenter changes. A field that is absent stays as it is; idDatacenterProvider, region, geoRegion and notes accept null
+  (or, for a text, a blank one) to clear the value, but a datacenter keeps a region or a geoRegion.
   """
   input DatacenterUpdateInput {
     name: String
-    provider: String
+    idDatacenterProvider: ID
     region: String
     geoRegion: GeoRegionInput
     notes: String
@@ -156,7 +161,7 @@ export const typeDefs = /* GraphQL */ `
 
   extend type Query {
     """
-    A page of datacenters. search matches the name, the provider, the region and the GEO Region's name anywhere in them, ignoring case (% and _ match
+    A page of datacenters. search matches the name, the provider's name, the region and the GEO Region's name anywhere in them, ignoring case (% and _ match
     themselves); sort defaults to NAME ASC (see SortDirection); limit is 1 to 100; ties are broken by id, so pages are stable.
     Errors: BAD_USER_INPUT.
     """
@@ -181,7 +186,7 @@ export const typeDefs = /* GraphQL */ `
 
   extend type Mutation {
     """
-    Errors: BAD_USER_INPUT (a field is refused), CONFLICT (the name is taken).
+    Errors: BAD_USER_INPUT (a field is refused, no such provider), CONFLICT (the name is taken).
     """
     createDatacenter(input: DatacenterInput!): Datacenter!
 

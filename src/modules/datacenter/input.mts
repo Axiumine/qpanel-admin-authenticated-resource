@@ -1,9 +1,9 @@
 import { AppError } from '../../errors/appError.mts'
+import { readReferenceId } from '../../input/id.mts'
 import { readNotes, readOptionalText, readRequiredText } from '../../input/text.mts'
 
 /** The caps of the datacenter's texts. The columns are unbounded `text`; these are the limits of this service, and the SPA's. */
 export const DATACENTER_NAME_MAX = 100
-export const DATACENTER_PROVIDER_MAX = 100
 export const DATACENTER_REGION_MAX = 100
 /** A place's full name as OpenStreetMap writes it: street, town, county, state, country. */
 export const GEO_REGION_NAME_MAX = 300
@@ -37,7 +37,7 @@ export function isLongitude(value: number): boolean {
 /** The fields of a datacenter as an operation receives them: every one may be absent. `name` takes no `null`; the others do (which clears them). */
 export interface DatacenterFieldsInput {
   readonly name?: string | null
-  readonly provider?: string | null
+  readonly idDatacenterProvider?: string | null
   readonly region?: string | null
   readonly geoRegion?: GeoRegionInput | null
   readonly notes?: string | null
@@ -52,7 +52,7 @@ export type DatacenterUpdateInput = DatacenterFieldsInput
 /** The columns an operation writes, validated. A column that is absent here is not written. */
 export interface DatacenterValues {
   name?: string
-  provider?: string | null
+  idDatacenterProvider?: string | null
   region?: string | null
   geoRegion?: string | null
   latitude?: number | null
@@ -90,7 +90,9 @@ export function readMapView({ latitude, longitude, zoom }: MapViewInput): MapVie
 function readDatacenterFields(input: DatacenterFieldsInput): DatacenterValues {
   const values: DatacenterValues = {}
 
-  if (input.provider !== undefined) values.provider = readOptional(input.provider, DATACENTER_PROVIDER_MAX)
+  if (input.idDatacenterProvider !== undefined) {
+    values.idDatacenterProvider = input.idDatacenterProvider === null ? null : readReferenceId(input.idDatacenterProvider)
+  }
   if (input.region !== undefined) values.region = readOptional(input.region, DATACENTER_REGION_MAX)
   if (input.geoRegion !== undefined) Object.assign(values, readGeoRegion(input.geoRegion))
   if (input.notes !== undefined) values.notes = readNotes(input.notes)

@@ -127,7 +127,7 @@ describe('orderBySort', () => {
   const { db } = createFakeDb()
   const expressions: SortExpressions<Database, 'datacenter', Field> = {
     NAME: (eb) => eb.fn('lower', ['name']),
-    PLACE: [(eb) => eb.ref('provider'), (eb) => eb.ref('region')],
+    PLACE: [(eb) => eb.ref('notes'), (eb) => eb.ref('region')],
     WHEN: (eb) => eb.ref('createdAt')
   }
   const clause = (keys: readonly SortArg<Field>[]) =>
@@ -145,8 +145,8 @@ describe('orderBySort', () => {
   })
 
   it('applies every expression of a field, one after the other, in the direction of its key', () => {
-    expect(clause([asc('PLACE')])).toBe(`${FROM}"provider" asc nulls last, "region" asc nulls last, "id" asc`)
-    expect(clause([desc('PLACE')])).toBe(`${FROM}"provider" desc nulls last, "region" desc nulls last, "id" desc`)
+    expect(clause([asc('PLACE')])).toBe(`${FROM}"notes" asc nulls last, "region" asc nulls last, "id" asc`)
+    expect(clause([desc('PLACE')])).toBe(`${FROM}"notes" desc nulls last, "region" desc nulls last, "id" desc`)
   })
 
   it('applies the keys in their order, and gives the id the direction of the last one', () => {
@@ -154,7 +154,7 @@ describe('orderBySort', () => {
       `${FROM}"created_at" asc nulls last, lower("name") desc nulls last, "id" desc`
     )
     expect(clause([desc('NAME'), desc('PLACE'), asc('WHEN')])).toBe(
-      `${FROM}lower("name") desc nulls last, "provider" desc nulls last, "region" desc nulls last, "created_at" asc nulls last, "id" asc`
+      `${FROM}lower("name") desc nulls last, "notes" desc nulls last, "region" desc nulls last, "created_at" asc nulls last, "id" asc`
     )
   })
 })
