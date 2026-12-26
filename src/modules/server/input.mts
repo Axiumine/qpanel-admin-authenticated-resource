@@ -3,6 +3,7 @@ import { isIPv4, isIPv6 } from 'node:net'
 import { normalizeAddress } from '../../input/dns.mts'
 import { orInvalid, readNotes, readRequiredText } from '../../input/text.mts'
 import { type HardwareFieldsInput, type HardwareValues, readHardware } from './hardware.mts'
+import type { ReverseDns } from './reverseDns.mts'
 
 /** The longest server name. The column is unbounded; this is the limit of this service, and the SPA's. */
 export const SERVER_NAME_MAX = 100
@@ -40,6 +41,9 @@ function ipv6WithPrefix(text: string): string | null {
   return length === '128' ? address : `${address}/${length}`
 }
 
+/** An address as the public lists of a server hold it: an IPv4 one, or an IPv6 one with or without a prefix length. */
+export const publicHost = (text: string): string | null => ipv4Host(text) ?? ipv6WithPrefix(text)
+
 /**
  * The address lists of a server, each with how it reads an entry: one family, or either for the floating ones. `localhost` is
  * neither. Only a public IPv6 takes a prefix length: a hosting provider gives a server a whole network.
@@ -59,6 +63,8 @@ export interface ServerFieldsInput
   extends Readonly<Partial<Record<AddressList, readonly string[] | null>>>, HardwareFieldsInput {
   readonly name?: string | null
   readonly notes?: string | null
+  /** Rows of their own (`readReverseDns`), like the disks. */
+  readonly publicReverseDns?: readonly ReverseDns[] | null
 }
 
 /** What `createServer` receives: the schema makes `idDatacenter` and `name` required. */
