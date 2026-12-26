@@ -59,14 +59,7 @@ export default {
    */
   ignorePatterns: ['.qodana', 'coverage', '.env', '.env.*'],
   mutate: [
-    'src/**/*.mts',
-    /*
-     * src/index.mts is the process entry: it loads the env files, reads the config, starts the server and installs the
-     * signal handlers. Everything it decides lives in src/boot.mts and src/server.mts, which ARE mutated. Killing a
-     * mutant in the entry would take a test that spawns the process only to assert on its exit code. vitest.config.mts
-     * leaves it out of coverage for the same reason.
-     */
-    '!src/index.mts'
+    'src/**/*.mts'
     /*
      * scripts/ is not listed: `mutate` names what the service ships. The gate's own tooling (coverage-audit.mjs,
      * mutation-infra*.mjs) runs around this run, not in it; mutation-infra.mjs is held to 100% coverage in

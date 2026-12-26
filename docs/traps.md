@@ -77,7 +77,9 @@ The reference project is the blueprint's `marketplace-dev-admin-authenticated-re
 
 ## Running the sources and the tests
 
-⚠️ **The `.mts` sources run as they are** (Node type stripping): imports end in `.mts`, `erasableSyntaxOnly` bans `enum`, namespaces and parameter properties, type-only imports are `import type`. Vitest runs them through Vite, which hides a mistake Node would not, and `src/index.mts` is exempt from coverage: start the service once by hand after changing an import.
+⚠️ **The `.mts` sources run as they are** (Node type stripping): imports end in `.mts`, `erasableSyntaxOnly` bans `enum`, namespaces and parameter properties, type-only imports are `import type`. Vitest runs them through Vite, which hides a mistake Node would not, and no test loads `src/index.mts` with its real imports: start the service once by hand after changing an import.
+
+⚠️ **`src/index.mts` and `scripts/mutation-infra-check.mjs` are covered and mutated like the rest** (the script is covered only: `scripts/` is not in Stryker's `mutate`; parent ADR-094). Their tests import them in process after `vi.resetModules()`, with what they wire replaced by `vi.mock`: a child process adds no v8 coverage and runs no mutant. Spy `process.on`, `process.once` and `process.exit` there, or a handler of the service stays on the vitest worker.
 
 ⚠️ **`graphql` has two copies under test.** `graphql` 17 has a `development` export condition: Vite takes that build, Node (what Apollo and graphql-tools use) takes the other. A `GraphQLError` or `graphql()` imported in a test is not `instanceof` Apollo's: use `test/support/graphql.mts`. The service imports `graphql` for types only.
 
