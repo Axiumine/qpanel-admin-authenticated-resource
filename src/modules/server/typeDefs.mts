@@ -120,7 +120,8 @@ export const typeDefs = /* GraphQL */ `
   A new server. name is 1 to 100 characters, unique within its datacenter ignoring case (else CONFLICT). notes is up to 10000
   characters, blank or null for none. The datacenter must exist, else NOT_FOUND. publicIpv4, publicIpv6, privateIpv4 and
   privateIpv6 each take up to 32 addresses of their family, none twice in one list, with no netmask or zone id (else
-  BAD_USER_INPUT); floatingIps takes the same, of either family; left out or null for none.
+  BAD_USER_INPUT), but for an entry of publicIpv6, which may carry a prefix length (2001:db8::/64); floatingIps takes the
+  same, of either family; left out or null for none.
   cpuCount and ramGb are at least 1, monthlyPriceCents at least 0 and in hundredths of monthlyPriceCurrency (EUR when left
   out or null), renewalMonths 1, 2, 4, 6, 12, 24, 36 or 48; disks takes up to 64, each of at least 1 GB; renewalDate is a
   YYYY-MM-DD date that exists; idIsoImage names an ISO image (else BAD_USER_INPUT). Each is left out or null for none.

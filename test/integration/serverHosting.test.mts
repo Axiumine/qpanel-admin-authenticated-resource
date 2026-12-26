@@ -219,7 +219,7 @@ describe('the servers of a datacenter', () => {
         idDatacenter,
         name: 'web1',
         publicIpv4: ['203.0.113.5', '203.0.113.4'],
-        publicIpv6: ['2001:0DB8:0000::0005'],
+        publicIpv6: ['2001:0DB8:0000::0005', '2001:DB8:C015:3025::/64'],
         privateIpv4: ['10.0.0.5'],
         floatingIps: ['203.0.113.9', '::ffff:192.0.2.1']
       }
@@ -229,7 +229,7 @@ describe('the servers of a datacenter', () => {
     expect(created.errors).toBeUndefined()
     expect(made).toMatchObject({
       publicIpv4: ['203.0.113.5', '203.0.113.4'],
-      publicIpv6: ['2001:db8::5'],
+      publicIpv6: ['2001:db8::5', '2001:db8:c015:3025::/64'],
       privateIpv4: ['10.0.0.5'],
       privateIpv6: [],
       floatingIps: ['203.0.113.9', '::ffff:192.0.2.1']
@@ -242,7 +242,7 @@ describe('the servers of a datacenter', () => {
 
     expect(updated.data?.['updateServer']).toMatchObject({
       publicIpv4: [],
-      publicIpv6: ['2001:db8::5'],
+      publicIpv6: ['2001:db8::5', '2001:db8:c015:3025::/64'],
       privateIpv4: ['10.0.0.5'],
       privateIpv6: ['fd00::1'],
       floatingIps: []
