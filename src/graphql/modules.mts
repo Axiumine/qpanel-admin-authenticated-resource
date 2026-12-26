@@ -8,6 +8,7 @@ import { dbAccountModule } from '../modules/dbAccount/index.mts'
 import { dbInstanceModule } from '../modules/dbInstance/index.mts'
 import { domainModule } from '../modules/domain/index.mts'
 import { isoImageModule } from '../modules/isoImage/index.mts'
+import { pageNoteModule } from '../modules/pageNote/index.mts'
 import { registrarModule } from '../modules/registrar/index.mts'
 import { secretModule } from '../modules/secret/index.mts'
 import { serverModule } from '../modules/server/index.mts'
@@ -42,5 +43,6 @@ export const MODULES: readonly GraphQLModule[] = [
   secretModule,
   auditModule,
   statsModule,
-  serviceCredentialModule
+  serviceCredentialModule,
+  pageNoteModule
 ]

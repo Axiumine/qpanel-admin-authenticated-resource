@@ -120,6 +120,7 @@ Authentication runs before the body is read. A Redis failure is a 500 `INTERNAL_
 | `revealSecret(id)` | `secret` | [Secrets and `revealSecret`](#secrets-and-revealsecret) |
 | `auditEvents`, `auditActions` | `audit` | [Audit trail](#audit-trail) |
 | `globalStats`, `clientStats(id)`, `engineStats(engine)` | `stats` | [Statistics](#statistics) |
+| `pageNote`, `savePageNote` | `pageNote` | [Page notes](#page-notes) |
 
 ### `changePassword`
 
@@ -424,6 +425,13 @@ and a password that is **write-only**.
 - **Roles** are up to 100 entries of 1 to 500 characters, trimmed, kept in order, free entries allowed: `knownRoles` and `unknownRoles` split them by the instance engine's catalogue (qpanel-common `checkRoles`), so the SPA can
   warn about an entry the catalogue does not know without refusing it. `roles` takes no `null` (an empty list clears them); on a create, absent is an empty list.
 - `username` takes no `null` or blank text; `authDatabase`, `hostPattern` and `notes` clear with `null` or a blank text. There is no uniqueness rule on `username` (the table has none: the same user may exist for two hosts).
+
+## Page notes
+
+`pageNote(page)` answers the note of one page of the panel, or `null`; `savePageNote(page, body)` writes it in place of the one
+the page had and answers it. `page` is the page's path (starting with `/`, at most 512 characters) and is not tied to any row:
+the note of a deleted record stays under a path nothing links to. `body` is trimmed, at most 10000 characters; a blank one
+deletes the note and answers `null`. A note is free text, stored as it is: it is not a place for a secret.
 
 ## SSH access
 
