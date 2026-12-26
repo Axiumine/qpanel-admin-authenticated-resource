@@ -54,12 +54,13 @@ export const typeDefs = /* GraphQL */ `
 
   """
   What datacenter providers can be sorted by. Text is compared case-insensitively, and a provider with no value for the field comes
-  last.
+  last. HAS_PASSWORD ascending is the providers with no stored password before those with one.
   """
   enum DatacenterProviderSortField {
     NAME
     WEBSITE_URL
     USERNAME
+    HAS_PASSWORD
     CREATED_AT
     UPDATED_AT
   }
@@ -98,6 +99,19 @@ export const typeDefs = /* GraphQL */ `
     color: String
   }
 
+  """
+  The column filters of datacenter providers. Each field given narrows the list, and all of them apply with the search. A text
+  matches anywhere in the value, ignoring case (% and _ match themselves), and a blank one is as absent as null. hasPassword keeps the
+  providers that have a stored password (true) or none (false).
+  """
+  input DatacenterProviderFilter {
+    name: String
+    websiteUrl: String
+    username: String
+    hasPassword: Boolean
+    createdAt: DayRange
+  }
+
   extend type Query {
     """
     A page of datacenter providers. search matches the name, the website and the user name anywhere in them, ignoring case (% and _
@@ -106,6 +120,7 @@ export const typeDefs = /* GraphQL */ `
     """
     datacenterProviders(
       search: String
+      filter: DatacenterProviderFilter
       sort: [DatacenterProviderSort!]
       limit: Int = 25
       offset: Int = 0
