@@ -106,6 +106,12 @@ const LISTS: readonly List[] = [
     fields: { NAME: ['lower("name")'], WEBSITE_URL: ['lower("website_url")'], USERNAME: ['lower("username")'], ...dates }
   },
   {
+    name: 'gpus',
+    id: '"id"',
+    unsorted: 'lower("name") asc nulls last, "id" asc',
+    fields: { NAME: ['lower("name")'], ...dates }
+  },
+  {
     name: 'datacenters',
     id: '"id"',
     unsorted: 'lower("name") asc nulls last, "id" asc',

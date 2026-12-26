@@ -1,6 +1,13 @@
 import { afterEach, describe, expect, it } from 'vitest'
 
-import { readDisks, readHardware, SERVER_DISKS_MAX } from '../../src/modules/server/hardware.mts'
+import {
+  readDisks,
+  readGpus,
+  readHardware,
+  SERVER_DISKS_MAX,
+  SERVER_GPU_MODELS_MAX,
+  SERVER_GPU_QUANTITY_MAX
+} from '../../src/modules/server/hardware.mts'
 import { startTestApp, type TestApp } from '../support/app.mts'
 
 /**
@@ -23,6 +30,8 @@ async function start(config: Parameters<typeof startTestApp>[0] = {}): Promise<T
 const ID = '0190aaaa-bbbb-7ccc-8ddd-eeeeffff0000'
 const DATACENTER_ID = '0190aaaa-bbbb-7ccc-8ddd-eeeeffff0009'
 const ISO_ID = '0190aaaa-bbbb-7ccc-8ddd-eeeeffff0005'
+const GPU_ID = '0190aaaa-bbbb-7ccc-8ddd-eeeeffff0006'
+const OTHER_GPU_ID = '0190aaaa-bbbb-7ccc-8ddd-eeeeffff0007'
 const AT = new Date('2026-12-23T10:00:00.000Z')
 
 const ROW = {
@@ -47,8 +56,17 @@ const DISK_ROWS = [
   { size_gb: 4000, technology: 'hdd' }
 ]
 
+const GPU_ROWS = [
+  { id_gpu: GPU_ID, name: 'RTX 4090', quantity: 2 },
+  { id_gpu: OTHER_GPU_ID, name: 'A100', quantity: 1 }
+]
+const GPUS = [
+  { idGpu: GPU_ID, quantity: 2 },
+  { idGpu: OTHER_GPU_ID, quantity: 1 }
+]
+
 const HARDWARE =
-  'cpuCount ramGb monthlyPriceCents monthlyPriceCurrency renewalMonths renewalDate disks { sizeGb technology } isoImage { id name }'
+  'cpuCount ramGb monthlyPriceCents monthlyPriceCurrency renewalMonths renewalDate disks { sizeGb technology } gpus { idGpu name quantity } isoImage { id name }'
 const INPUT = {
   cpuCount: 8,
   ramGb: 32,
@@ -65,6 +83,8 @@ const INPUT = {
 
 const answering = (sql: string): Record<string, unknown>[] => {
   if (sql.startsWith('select "size_gb"')) return DISK_ROWS
+  if (sql.startsWith('select "qpanel"."server_gpu"')) return GPU_ROWS
+  if (sql.startsWith('select "id" from "qpanel"."gpu"')) return [{ id: GPU_ID }, { id: OTHER_GPU_ID }]
   if (sql.includes('from "qpanel"."iso_image"')) return [ISO_ROW]
   if (sql.startsWith('select "name" from "qpanel"."datacenter"')) return [{ name: 'FSN1' }]
 
@@ -81,6 +101,12 @@ const INSERT_DISKS = {
   parameters: [512, 'nvme', ID, 0, 4000, 'hdd', ID, 1]
 }
 const DELETE_DISKS = { sql: 'delete from "qpanel"."server_disk" where "id_server" = $1', parameters: [ID] }
+const GPU_CHECK = { sql: 'select "id" from "qpanel"."gpu" where "id" in ($1, $2)', parameters: [GPU_ID, OTHER_GPU_ID] }
+const INSERT_GPUS = {
+  sql: 'insert into "qpanel"."server_gpu" ("id_gpu", "quantity", "id_server", "position") values ($1, $2, $3, $4), ($5, $6, $7, $8)',
+  parameters: [GPU_ID, 2, ID, 0, OTHER_GPU_ID, 1, ID, 1]
+}
+const DELETE_GPUS = { sql: 'delete from "qpanel"."server_gpu" where "id_server" = $1', parameters: [ID] }
 
 describe('readHardware', () => {
   it('names only what the input names, and clears with a null', () => {
@@ -174,7 +200,38 @@ describe('readDisks', () => {
   })
 })
 
-describe('Server.disks and Server.isoImage', () => {
+describe('readGpus', () => {
+  const gpu = { idGpu: GPU_ID, quantity: 1 }
+  const models = (length: number) =>
+    Array.from({ length }, (_, index) => ({ idGpu: `0190aaaa-bbbb-7ccc-8ddd-${String(index).padStart(12, '0')}`, quantity: 1 }))
+  const bad = expect.objectContaining({ code: 'BAD_USER_INPUT' })
+
+  it('reads the list in its order, the ids in lower case, a null as no GPU', () => {
+    expect(readGpus(null)).toEqual([])
+    expect(readGpus(GPUS)).toEqual(GPUS)
+    expect(readGpus([{ idGpu: GPU_ID.toUpperCase(), quantity: 3 }])).toEqual([{ idGpu: GPU_ID, quantity: 3 }])
+  })
+
+  it('takes 16 models and 64 of one', () => {
+    expect(SERVER_GPU_MODELS_MAX).toBe(16)
+    expect(SERVER_GPU_QUANTITY_MAX).toBe(64)
+    expect(readGpus(models(16))).toHaveLength(16)
+    expect(readGpus([{ ...gpu, quantity: 64 }])).toEqual([{ ...gpu, quantity: 64 }])
+  })
+
+  it.each([
+    ['a 17th model', models(17)],
+    ['none of a model', [{ ...gpu, quantity: 0 }]],
+    ['65 of a model', [{ ...gpu, quantity: 65 }]],
+    ['an id that is not one', [{ ...gpu, idGpu: 'nope' }]],
+    ['a model twice', [gpu, gpu]],
+    ['a model twice in two spellings', [gpu, { ...gpu, idGpu: GPU_ID.toUpperCase() }]]
+  ])('refuses %s', (_what, gpus) => {
+    expect(() => readGpus(gpus)).toThrow(bad)
+  })
+})
+
+describe('Server.disks, Server.gpus and Server.isoImage', () => {
   const query = `{ server(id: "${ID}") { ${HARDWARE} } }`
 
   it('reads them after the server', async () => {
@@ -190,6 +247,10 @@ describe('Server.disks and Server.isoImage', () => {
           renewalMonths: 12,
           renewalDate: '2026-01-31',
           disks: INPUT.disks,
+          gpus: [
+            { idGpu: GPU_ID, name: 'RTX 4090', quantity: 2 },
+            { idGpu: OTHER_GPU_ID, name: 'A100', quantity: 1 }
+          ],
           isoImage: { id: ISO_ID, name: 'Debian' }
         }
       }
@@ -198,6 +259,10 @@ describe('Server.disks and Server.isoImage', () => {
       expect.arrayContaining([
         {
           sql: 'select "size_gb", "technology" from "qpanel"."server_disk" where "id_server" = $1 order by "position"',
+          parameters: [ID]
+        },
+        {
+          sql: 'select "qpanel"."server_gpu"."id_gpu", "qpanel"."gpu"."name", "qpanel"."server_gpu"."quantity" from "qpanel"."server_gpu" inner join "qpanel"."gpu" on "qpanel"."gpu"."id" = "qpanel"."server_gpu"."id_gpu" where "qpanel"."server_gpu"."id_server" = $1 order by "qpanel"."server_gpu"."position"',
           parameters: [ID]
         },
         { sql: 'select * from "qpanel"."iso_image" where "id" = $1', parameters: [ISO_ID] }
@@ -287,5 +352,70 @@ describe('the writes of a server with its hardware', () => {
 
     expect((await app.post({ query, variables: { input } })).json()).toMatchObject(BAD)
     expect(app.fakeDb.statements.some((sql) => /^(insert|update)/u.test(sql))).toBe(false)
+  })
+})
+
+describe('the writes of a server with its GPUs', () => {
+  const input = { idDatacenter: DATACENTER_ID, name: 'web1', gpus: GPUS }
+
+  it('creates the server and its GPUs in one transaction, after the models are found', async () => {
+    const app = await start({ db: { rows: answering } })
+
+    expect((await app.post({ query: CREATE, variables: { input } })).json()).toEqual({ data: { createServer: { id: ID } } })
+    expect(app.fakeDb.queries[1]).toEqual(GPU_CHECK)
+    expect(app.fakeDb.queries[2]?.sql).toMatch(/^insert into "qpanel"."server" /u)
+    expect(app.fakeDb.queries[3]).toEqual(INSERT_GPUS)
+    expect(app.fakeDb.transactions).toEqual(['begin', 'commit'])
+  })
+
+  it('needs no transaction and no check for a server with no GPU', async () => {
+    const app = await start({ db: { rows: answering } })
+
+    await app.post({ query: CREATE, variables: { input: { ...input, gpus: [] } } })
+
+    expect(app.fakeDb.statements).toHaveLength(2)
+    expect(app.fakeDb.transactions).toEqual([])
+  })
+
+  it('replaces the GPUs in one transaction with the update, leaving the disks alone', async () => {
+    const app = await start({ db: { rows: answering } })
+
+    await app.post({ query: UPDATE, variables: { input: { gpus: GPUS } } })
+
+    expect(app.fakeDb.queries[0]).toEqual(GPU_CHECK)
+    expect(app.fakeDb.queries[1]?.sql).toMatch(/^update "qpanel"."server" set /u)
+    expect(app.fakeDb.queries[2]).toEqual(DELETE_GPUS)
+    expect(app.fakeDb.queries[3]).toEqual(INSERT_GPUS)
+    expect(app.fakeDb.statements.some((sql) => sql.includes('server_disk'))).toBe(false)
+    expect(app.fakeDb.transactions).toEqual(['begin', 'commit'])
+  })
+
+  it.each([[[]], [null]])('empties the GPUs for %o', async (gpus) => {
+    const app = await start({ db: { rows: answering } })
+
+    await app.post({ query: UPDATE, variables: { input: { gpus } } })
+
+    expect(app.fakeDb.queries[1]).toEqual(DELETE_GPUS)
+    expect(app.fakeDb.statements.some((sql) => sql.startsWith('insert'))).toBe(false)
+  })
+
+  it('leaves the GPUs alone when they are not named', async () => {
+    const app = await start({ db: { rows: answering } })
+
+    await app.post({ query: UPDATE, variables: { input: { disks: [] } } })
+
+    expect(app.fakeDb.statements.some((sql) => sql.includes('server_gpu'))).toBe(false)
+  })
+
+  it.each([
+    ['createServer', CREATE, input],
+    ['updateServer', UPDATE, { gpus: GPUS }]
+  ])('%s refuses a GPU model that does not exist, writing nothing', async (_what, query, given) => {
+    const app = await start({
+      db: { rows: (sql) => (sql.startsWith('select "id" from "qpanel"."gpu"') ? [{ id: GPU_ID }] : answering(sql)) }
+    })
+
+    expect((await app.post({ query, variables: { input: given } })).json()).toMatchObject(BAD)
+    expect(app.fakeDb.statements.some((sql) => /^(insert|update|delete)/u.test(sql))).toBe(false)
   })
 })

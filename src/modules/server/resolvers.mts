@@ -16,11 +16,16 @@ import {
 } from '../../lists/lists.mts'
 import {
   disksOfServer,
+  gpusOfServer,
   insertDisks,
+  insertGpus,
   isoImageOfServer,
   nextRenewalOfServer,
   readDisks,
+  readGpus,
   replaceDisks,
+  replaceGpus,
+  requireGpus,
   requireIsoImage
 } from './hardware.mts'
 import { readServerCreate, readServerUpdate, type ServerCreateInput, type ServerUpdateInput } from './input.mts'
@@ -100,10 +105,12 @@ export async function createServer(
   const idDatacenter = readId(args.input.idDatacenter)
   const values = readServerCreate(args.input)
   const disks = readDisks(args.input.disks ?? null)
+  const gpus = readGpus(args.input.gpus ?? null)
   const datacenter = orNotFound(
     await db.selectFrom('datacenter').select('name').where('id', '=', idDatacenter).executeTakeFirst()
   )
   await requireIsoImage(db, values.idIsoImage)
+  await requireGpus(db, gpus)
 
   const insert = async (executor: Kysely<Database>) => {
     const created = await executor
@@ -113,11 +120,12 @@ export async function createServer(
       .executeTakeFirstOrThrow()
 
     await insertDisks(executor, created.id, disks)
+    await insertGpus(executor, created.id, gpus)
 
     return created
   }
-  // A server and its disks are written together; alone, the server is one statement and needs no transaction.
-  const row = disks.length === 0 ? await insert(db) : await db.transaction().execute(insert)
+  // A server, its disks and its GPUs are written together; alone, the server is one statement and needs no transaction.
+  const row = disks.length === 0 && gpus.length === 0 ? await insert(db) : await db.transaction().execute(insert)
 
   return toServer({ ...row, datacenterName: datacenter.name })
 }
@@ -132,8 +140,10 @@ export async function updateServer(
   const values = readServerUpdate(args.input)
 
   const disks = args.input.disks === undefined ? undefined : readDisks(args.input.disks)
+  const gpus = args.input.gpus === undefined ? undefined : readGpus(args.input.gpus)
 
   await requireIsoImage(db, values.idIsoImage)
+  await requireGpus(db, gpus ?? [])
 
   const write = async (executor: Kysely<Database>) => {
     orNotFound(
@@ -145,11 +155,12 @@ export async function updateServer(
         .executeTakeFirst()
     )
 
-    // After the update, which locks the server's row: two writes of its disks take turns.
+    // After the update, which locks the server's row: two writes of its disks or GPUs take turns.
     if (disks !== undefined) await replaceDisks(executor, id, disks)
+    if (gpus !== undefined) await replaceGpus(executor, id, gpus)
   }
 
-  if (disks === undefined) await write(db)
+  if (disks === undefined && gpus === undefined) await write(db)
   else await db.transaction().execute(write)
 
   return await loadServer(db, id)
@@ -171,5 +182,5 @@ export async function deleteServer(_parent: unknown, args: { id: string }, { db 
 export const resolvers = {
   Query: { servers: listServers, server: getServer },
   Mutation: { createServer, updateServer, deleteServer },
-  Server: { disks: disksOfServer, isoImage: isoImageOfServer, nextRenewalOn: nextRenewalOfServer }
+  Server: { disks: disksOfServer, gpus: gpusOfServer, isoImage: isoImageOfServer, nextRenewalOn: nextRenewalOfServer }
 }

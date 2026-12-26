@@ -5,7 +5,7 @@ import type { RequestContext } from '../../context.mts'
 import { AppError } from '../../errors/appError.mts'
 import { readPriceCents } from '../../input/billing.mts'
 import { nextRenewal, readCalendarDate, utcDate } from '../../input/date.mts'
-import { readId } from '../../input/id.mts'
+import { readId, readReferenceId } from '../../input/id.mts'
 import { orInvalid } from '../../input/text.mts'
 import { type IsoImageView, toIsoImage } from '../isoImage/model.mts'
 
@@ -13,6 +13,23 @@ import { type IsoImageView, toIsoImage } from '../isoImage/model.mts'
 
 /** The most disks of one server. */
 export const SERVER_DISKS_MAX = 64
+
+/** The most GPU models of one server. */
+export const SERVER_GPU_MODELS_MAX = 16
+
+/** The most GPUs of one model in a server. */
+export const SERVER_GPU_QUANTITY_MAX = 64
+
+/** The GPUs of one model in a server, as they are received. */
+export interface Gpu {
+  readonly idGpu: string
+  readonly quantity: number
+}
+
+/** The GPUs of one model as they are answered, with the model's name joined in. */
+export interface GpuView extends Gpu {
+  readonly name: string
+}
 
 /** One disk, as it is received and as it is answered. */
 export interface Disk {
@@ -30,9 +47,10 @@ export interface HardwareFieldsInput {
   readonly renewalDate?: string | null
   readonly idIsoImage?: string | null
   readonly disks?: readonly Disk[] | null
+  readonly gpus?: readonly Gpu[] | null
 }
 
-/** The columns of `server` among them, validated. The disks are rows of their own (`readDisks`). */
+/** The columns of `server` among them, validated. The disks and the GPUs are rows of their own (`readDisks`, `readGpus`). */
 export interface HardwareValues {
   cpuCount?: number | null
   ramGb?: number | null
@@ -92,6 +110,49 @@ export function readDisks(raw: readonly Disk[] | null): Disk[] {
   return disks.map(({ sizeGb, technology }) => ({ sizeGb: readAmount(sizeGb), technology }))
 }
 
+/** How many GPUs of a model: 1 to `SERVER_GPU_QUANTITY_MAX`. */
+function readQuantity(raw: number): number {
+  if (raw > SERVER_GPU_QUANTITY_MAX) throw new AppError('BAD_USER_INPUT')
+
+  return readAmount(raw)
+}
+
+/**
+ * The GPUs of a server in their order: `SERVER_GPU_MODELS_MAX` models at most, none twice. A `null` is no GPU. An id is read in
+ * lower case, so one model spelt two ways is still the same model.
+ */
+export function readGpus(raw: readonly Gpu[] | null): Gpu[] {
+  const gpus = (raw ?? []).map(({ idGpu, quantity }) => ({
+    idGpu: readReferenceId(idGpu).toLowerCase(),
+    quantity: readQuantity(quantity)
+  }))
+  const models = new Set(gpus.map((gpu) => gpu.idGpu))
+
+  if (gpus.length > SERVER_GPU_MODELS_MAX || models.size !== gpus.length) throw new AppError('BAD_USER_INPUT')
+
+  return gpus
+}
+
+/**
+ * `BAD_USER_INPUT` unless every GPU model named exists, for the reason given at `requireIsoImage`. No statement when none is
+ * named.
+ */
+export async function requireGpus(db: Kysely<Database>, gpus: readonly Gpu[]): Promise<void> {
+  if (gpus.length === 0) return
+
+  const rows = await db
+    .selectFrom('gpu')
+    .select('id')
+    .where(
+      'id',
+      'in',
+      gpus.map((gpu) => gpu.idGpu)
+    )
+    .execute()
+
+  if (rows.length !== gpus.length) throw new AppError('BAD_USER_INPUT')
+}
+
 /**
  * `BAD_USER_INPUT` unless the ISO image named exists: a foreign key violation would say `CONFLICT`, which reads as "still in
  * use". No statement when none is named.
@@ -139,6 +200,33 @@ export function nextRenewalOfServer(
   if (renewalDate === null || renewalMonths === null) return null
 
   return nextRenewal(renewalDate, renewalMonths, utcDate(now()))
+}
+
+/** Writes the GPUs of a server, numbered from 0. No statement for no GPU. */
+export async function insertGpus(db: Kysely<Database>, idServer: string, gpus: readonly Gpu[]): Promise<void> {
+  if (gpus.length === 0) return
+
+  await db
+    .insertInto('serverGpu')
+    .values(gpus.map((gpu, position) => ({ ...gpu, idServer, position })))
+    .execute()
+}
+
+/** Replaces the whole list of a server's GPUs. */
+export async function replaceGpus(db: Kysely<Database>, idServer: string, gpus: readonly Gpu[]): Promise<void> {
+  await db.deleteFrom('serverGpu').where('idServer', '=', idServer).execute()
+  await insertGpus(db, idServer, gpus)
+}
+
+/** `Server.gpus`. */
+export async function gpusOfServer(server: { id: string }, _args: unknown, { db }: RequestContext): Promise<GpuView[]> {
+  return await db
+    .selectFrom('serverGpu')
+    .innerJoin('gpu', 'gpu.id', 'serverGpu.idGpu')
+    .select(['serverGpu.idGpu', 'gpu.name', 'serverGpu.quantity'])
+    .where('serverGpu.idServer', '=', server.id)
+    .orderBy('serverGpu.position')
+    .execute()
 }
 
 /** `Server.isoImage`. No statement for a server that names none. */
