@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest'
 
 import {
   assertCoherent,
+  assertNodeCount,
   DB_HOST_MAX,
   DB_INSTANCE_NAME_MAX,
   DB_INSTANCE_REPLICA_SET_NAME_MAX,
@@ -74,6 +75,23 @@ describe('assertCoherent', () => {
     if (engine === 'mongodb' && TOPOLOGIES.mongodb.includes(topology)) expect(check).not.toThrow()
     else expect(check).toThrow(BAD_USER_INPUT)
   })
+})
+
+describe('assertNodeCount', () => {
+  it.each([0, 2, 50])('refuses a standalone instance with %i nodes', (count) => {
+    expect(() => assertNodeCount('standalone', count)).toThrow(BAD_USER_INPUT)
+  })
+
+  it('takes a standalone instance with one node', () => {
+    expect(() => assertNodeCount('standalone', 1)).not.toThrow()
+  })
+
+  it.each(['replica_set', 'sharded', 'cluster', 'sentinel'] as const)(
+    'does not count the nodes of a %s instance',
+    (topology) => {
+      for (const count of [1, 2, 50]) expect(() => assertNodeCount(topology, count)).not.toThrow()
+    }
+  )
 })
 
 describe('readDbInstanceName', () => {
@@ -329,6 +347,16 @@ describe('readDbInstanceCreate', () => {
       notes: 'n'
     })
   })
+
+  it.each(['mongodb', 'redis', 'postgres', 'mysql'] as const)(
+    'refuses a standalone %s instance with two nodes, and takes two on a replica set',
+    (engine) => {
+      const two = { ...MINIMAL, engine, nodes: [NODE, NODE] }
+
+      expect(() => readDbInstanceCreate(two)).toThrow(BAD_USER_INPUT)
+      expect(readDbInstanceCreate({ ...two, topology: 'replica_set' }).nodes).toHaveLength(2)
+    }
+  )
 
   it('takes the master name of a Redis Sentinel setup, and a Redis replica set without a name', () => {
     expect(

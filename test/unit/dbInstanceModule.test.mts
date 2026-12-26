@@ -105,6 +105,7 @@ const CURRENT =
 const INSERT_INSTANCE = /^insert into "qpanel"."db_instance" /u
 const INSTANCE = /^select \* from "qpanel"."db_instance" where "id" = \$1$/u
 const NODES = /^select "qpanel"."db_instance_node".\*, /u
+const COUNT_NODES = /^select count\(\*\) as "total" from "qpanel"."db_instance_node" /u
 
 const NODES_SQL =
   'select "qpanel"."db_instance_node".*, "qpanel"."datacenter"."name" as "datacenter_name" from "qpanel"."db_instance_node" inner join "qpanel"."datacenter" on "qpanel"."datacenter"."id" = "qpanel"."db_instance_node"."id_datacenter" where "qpanel"."db_instance_node"."id_db_instance" in ($1) order by "qpanel"."db_instance_node"."position", "qpanel"."db_instance_node"."id"'
@@ -627,6 +628,7 @@ describe('createDbInstance over a fake PostgreSQL', () => {
       ['an environment named twice', { environments: ['STAGING', 'STAGING'] }],
       ['a replica set name on a standalone instance', { topology: 'STANDALONE', replicaSetName: 'rs0' }],
       ['no node', { nodes: [] }],
+      ['two nodes on a standalone instance', { topology: 'STANDALONE', nodes: [NODE, NODE] }],
       ['a node with a bad port', { nodes: [{ idServer: SRV, addresses: [{ port: 0 }] }] }],
       ['a node with a bad server id', { nodes: [{ ...NODE, idServer: 'nope' }] }],
       ['a node with a URL for a host', { nodes: [{ idServer: SRV, addresses: [{ host: 'https://db1' }] }] }],
@@ -834,6 +836,7 @@ describe('updateDbInstance over a fake PostgreSQL', () => {
     const current = (engine: string, topology: string, replicaSetName: string | null, srvHost: string | null = null) =>
       answering(
         [CURRENT, [{ engine, topology, replica_set_name: replicaSetName, srv_host: srvHost }]],
+        [COUNT_NODES, [{ total: '1' }]],
         [INSTANCE, [instanceRow()]]
       )
 
@@ -938,6 +941,81 @@ describe('updateDbInstance over a fake PostgreSQL', () => {
         expect(app.fakeDb.transactions).toEqual(['begin', 'rollback'])
       }
     )
+  })
+
+  describe('a standalone instance has one node, as it would be after the update', () => {
+    /** An instance of `topology` with `stored` nodes, and what a new node list needs. */
+    const holding = (engine: string, topology: string, stored: number) =>
+      answering(
+        [CURRENT, [{ engine, topology, replica_set_name: null, srv_host: null }]],
+        [COUNT_NODES, [{ total: String(stored) }]],
+        [SERVERS, [serverRow()]],
+        [INSERT_NODES, [{ id: SECOND, position: 0 }]],
+        [INSTANCE, [instanceRow()]]
+      )
+
+    async function updateWith(row: ReturnType<typeof holding>, input: Record<string, unknown>) {
+      const app = await start({ db: { rows: row } })
+
+      return { app, response: await app.post({ query: UPDATE, variables: { id: ID, input } }) }
+    }
+
+    it('counts the stored nodes after the row lock and before anything is written, when the call keeps them', async () => {
+      const { app, response } = await updateWith(holding('postgres', 'cluster', 1), { topology: 'STANDALONE' })
+
+      expect(response.json()).not.toHaveProperty('errors')
+      expect(app.fakeDb.queries[1]).toEqual({
+        sql: 'select count(*) as "total" from "qpanel"."db_instance_node" where "id_db_instance" = $1',
+        parameters: [ID]
+      })
+      expect(steps(app).slice(0, 3)).toEqual(['select db_instance', 'select db_instance_node', 'update db_instance'])
+      expect(app.fakeDb.transactions).toEqual(['begin', 'commit'])
+    })
+
+    it.each(['mongodb', 'redis', 'postgres', 'mysql'])(
+      'refuses a move of a %s instance to standalone that keeps two nodes, and rolls back',
+      async (engine) => {
+        const { app, response } = await updateWith(holding(engine, 'cluster', 2), { topology: 'STANDALONE' })
+
+        expect(response.json()).toMatchObject({ errors: [{ extensions: { code: 'BAD_USER_INPUT' } }] })
+        expect(steps(app)).toEqual(['select db_instance', 'select db_instance_node'])
+        expect(app.fakeDb.transactions).toEqual(['begin', 'rollback'])
+      }
+    )
+
+    it.each([
+      ['an update of a stored instance with two nodes that touches neither topology nor nodes', 2],
+      ['an update of a stored instance with no node that touches neither topology nor nodes', 0]
+    ])('refuses %s', async (_label, stored) => {
+      const { app, response } = await updateWith(holding('postgres', 'standalone', stored), { notes: 'x' })
+
+      expect(response.json()).toMatchObject({ errors: [{ extensions: { code: 'BAD_USER_INPUT' } }] })
+      expect(steps(app)).toEqual(['select db_instance', 'select db_instance_node'])
+    })
+
+    it.each([
+      ['two nodes given to a standalone instance', 'standalone', { nodes: [NODE, NODE] }],
+      ['two nodes given in the call that moves to standalone', 'cluster', { topology: 'STANDALONE', nodes: [NODE, NODE] }]
+    ])('refuses %s, without counting the stored ones', async (_label, topology, input) => {
+      const { app, response } = await updateWith(holding('postgres', topology, 1), input)
+
+      expect(response.json()).toMatchObject({ errors: [{ extensions: { code: 'BAD_USER_INPUT' } }] })
+      expect(steps(app)).toEqual(['select db_instance'])
+      expect(app.fakeDb.transactions).toEqual(['begin', 'rollback'])
+    })
+
+    it.each([
+      ['one node in place of the two stored', 'standalone', { nodes: [NODE] }],
+      ['one node in the call that moves to standalone', 'cluster', { topology: 'STANDALONE', nodes: [NODE] }],
+      ['another topology for a stored standalone instance with two nodes', 'standalone', { topology: 'CLUSTER' }],
+      ['two nodes in the call that moves off standalone', 'standalone', { topology: 'CLUSTER', nodes: [NODE, NODE] }]
+    ])('accepts %s, without counting the stored ones', async (_label, topology, input) => {
+      const { app, response } = await updateWith(holding('postgres', topology, 2), input)
+
+      expect(response.json()).not.toHaveProperty('errors')
+      expect(steps(app)).toContain('update db_instance')
+      expect(app.fakeDb.queries.filter(({ sql }) => COUNT_NODES.test(sql))).toEqual([])
+    })
   })
 
   it.each([

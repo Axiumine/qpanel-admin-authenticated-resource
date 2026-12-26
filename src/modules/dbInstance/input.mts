@@ -134,6 +134,11 @@ export function assertCoherent({ engine, topology, replicaSetName, srvHost }: Db
   if (srvHost !== null && engine !== 'mongodb') throw new AppError('BAD_USER_INPUT')
 }
 
+/** A standalone instance is one server, whatever the engine: `BAD_USER_INPUT` unless it has exactly one node. */
+export function assertNodeCount(topology: DbTopology, nodeCount: number): void {
+  if (topology === 'standalone' && nodeCount !== 1) throw new AppError('BAD_USER_INPUT')
+}
+
 /** The name, trimmed, 1 to 100 characters. A `null` (an update that names the field and gives no value) is as blank as `''`. */
 export function readDbInstanceName(raw: string | null): string {
   return readRequiredText(raw ?? '', DB_INSTANCE_NAME_MAX)
@@ -258,7 +263,7 @@ function readDbInstanceFields(input: DbInstanceFieldsInput): DbInstanceValues {
 
 /**
  * The instance to insert and its nodes. The engine, the topology, the replica set name and the SRV host must go together
- * (`assertCoherent`).
+ * (`assertCoherent`), and a standalone instance has one node (`assertNodeCount`).
  */
 export function readDbInstanceCreate(
   input: DbInstanceCreateInput
@@ -281,12 +286,17 @@ export function readDbInstanceCreate(
     srvHost: values.srvHost ?? null
   })
 
-  return { values, nodes: readNodes(input.nodes) }
+  const nodes = readNodes(input.nodes)
+
+  assertNodeCount(values.topology, nodes.length)
+
+  return { values, nodes }
 }
 
 /**
  * The columns `updateDbInstance` sets and, when the input names `nodes`, the list that replaces the old one: only what the input names.
- * The rules that join several fields (`assertCoherent`) need the row as it is, so the caller applies them to the merge.
+ * The rules that join several fields (`assertCoherent`, `assertNodeCount`) need the instance as it is, so the caller applies them
+ * to the merge.
  */
 export function readDbInstanceUpdate(input: DbInstanceUpdateInput): DbInstanceWrite<DbInstanceValues> {
   return {
