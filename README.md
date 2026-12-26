@@ -197,6 +197,18 @@ one place (`readSort` and `orderBySort`, `src/lists/lists.mts`):
 - **Ties after the last key are broken by `id`, in the direction of the last key**, so a page never repeats or skips a row (uuidv7 ids are time-ordered).
 - A new sortable column is a value of the module's enum, an entry of its `SORTS` and, in the SPA, the same value.
 
+## Filtering
+
+The same lists take `filter: XFilter` (`auditEvents` has the fields in its `AuditEventFilter`), one field per column of the SPA's table, read in one place
+(`narrowByFilter` and the helpers beside it, `src/lists/lists.mts`; [ADR-088](../../docs/adr/ADR-088-every-table-column-is-sorted-and-filtered.md)):
+
+- Every field given narrows the list, and **all of them apply together** with `search` and the list's other arguments. An absent, `null` or blank one narrows nothing.
+- A **text** matches anywhere in the value, ignoring case (`%` and `_` match themselves, 200 characters at most); an **enum** or a **boolean** matches exactly.
+- A **date** is a `DayRange { from, to }` of UTC days, both included; a text that is no calendar date is `BAD_USER_INPUT`. A **number** is an `IntRange { min, max }`,
+  both included, and a row with no value is outside every range. A reversed range keeps nothing.
+- Every value is a parameter and **no condition is ever on a secret**: of a password, only whether there is one.
+- A new filterable column is a field of the module's `XFilter` input, an entry of its `FILTERS` and, in the SPA, the same name.
+
 ## Registrars and clients
 
 Every operation needs the session, like every operation of this service, and writes **no audit row** (the audit trail is for security events: login, secret
@@ -345,7 +357,7 @@ write-only, as a management account's: stored under `datacenter_provider.passwor
 shown by `revealSecret` alone. `logo` is as a registrar's icon (answered as `logoDataUrl`), and `color` is `#rrggbb` (kept in
 lower case): the colour of the provider's datacenters on the map, answered as `providerColor` of `datacenterMap`'s locations. A
 provider a datacenter names cannot be deleted (`CONFLICT`). `search` matches the name, the
-website and the user name; the sort fields are `NAME`, `WEBSITE_URL`, `USERNAME`, `CREATED_AT`, `UPDATED_AT` (default `NAME ASC`).
+website and the user name; the sort fields are `NAME`, `WEBSITE_URL`, `USERNAME`, `HAS_PASSWORD`, `CREATED_AT`, `UPDATED_AT` (default `NAME ASC`).
 
 **GEO Region and the map.** `geoRegion: { name, latitude, longitude }` is a datacenter's place in the world (name up to 300 characters, latitude -90 to 90, longitude -180 to
 180). A datacenter has a `region`, a `geoRegion` or both: a create with neither is `BAD_USER_INPUT`, and so is an update that would leave neither (the table's
@@ -364,7 +376,7 @@ datacenter's coordinates change.
 given. Each is one host, but for `publicIpv6`, whose entries may carry a prefix length (`2001:db8::/64`, a /128 stored as the
 address alone); a list in a patch replaces the whole list, and `null` or `[]` empties it. The datacenter of a new
 server must exist (`NOT_FOUND`: it is the parent) and a server does not move to another one. `servers` is a datacenter's list (`idDatacenter`), a provider's list across its datacenters (`idDatacenterProvider`) and the picker of a service (with neither); an id that names nothing
-answers an empty page. `search` matches the server's name and the datacenter's; the sort fields are `NAME`, `DATACENTER_NAME`, `CREATED_AT`, `UPDATED_AT`, and the default is `DATACENTER_NAME ASC`, `NAME ASC`. A server a
+answers an empty page. `search` matches the server's name and the datacenter's; the sort fields are `NAME`, `DATACENTER_NAME`, `ISO_IMAGE`, `CPU_COUNT`, `RAM_GB`, `DISK_GB`, `CREATED_AT`, `UPDATED_AT`, and the default is `DATACENTER_NAME ASC`, `NAME ASC`. A server a
 service or a database node still runs on cannot be deleted, nor one that another server is reached through: `CONFLICT`. Its SSH data goes with it ([SSH access](#ssh-access)). The SDL: `src/modules/server/typeDefs.mts`.
 
 **Hardware, price and ISO image of a server.** All optional, on `createServer` and `updateServer`: `cpuCount` and `ramGb` (at least 1), `disks`
