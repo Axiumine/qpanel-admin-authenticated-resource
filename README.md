@@ -111,7 +111,7 @@ Authentication runs before the body is read. A Redis failure is a 500 `INTERNAL_
 | `createServiceCredential`, `updateServiceCredential`, `deleteServiceCredential`, `Service.credentials` | `serviceCredential` | [Service credentials](#service-credentials) |
 | `datacenterProviders`, `datacenterProvider`, `createDatacenterProvider`, `updateDatacenterProvider`, `deleteDatacenterProvider` | `datacenterProvider` | [Datacenters, database instances and accounts](#datacenters-database-instances-and-accounts) |
 | `datacenters`, `datacenter`, `datacenterMap`, `geoRegionSearch`, `createDatacenter`, `updateDatacenter`, `deleteDatacenter`, `saveDatacenterMapView`, `saveDatacenterDetailMapView` | `datacenter` | [Datacenters, database instances and accounts](#datacenters-database-instances-and-accounts) |
-| `servers`, `server`, `createServer`, `updateServer`, `deleteServer`, `Server.disks`, `Server.gpus`, `Server.isoImage`, `Server.publicReverseDns` | `server` | [Datacenters, database instances and accounts](#datacenters-database-instances-and-accounts) |
+| `servers`, `server`, `createServer`, `updateServer`, `deleteServer`, `Server.disks`, `Server.raidGroups`, `Server.gpus`, `Server.isoImage`, `Server.publicReverseDns` | `server` | [Datacenters, database instances and accounts](#datacenters-database-instances-and-accounts) |
 | `isoImages`, `isoImage`, `createIsoImage`, `updateIsoImage`, `deleteIsoImage` | `isoImage` | [Datacenters, database instances and accounts](#datacenters-database-instances-and-accounts) |
 | `gpus`, `createGpu`, `updateGpu`, `deleteGpu` | `gpu` | [Datacenters, database instances and accounts](#datacenters-database-instances-and-accounts) |
 | `dbInstances`, `dbInstance`, `createDbInstance`, `updateDbInstance`, `deleteDbInstance`, `DbInstance.accounts`, `DbInstance.appDatabases` | `dbInstance` | [Datacenters, database instances and accounts](#datacenters-database-instances-and-accounts) |
@@ -386,7 +386,11 @@ the default, `USD`, `GBP` or `CHF`), `renewalMonths` (1, 2, 4, 6, 12, 24, 36 or 
 day; `null` until both are known. On an update a field left out is unchanged and `null` clears it; `disks`, when given, replaces the whole list, in
 one transaction with the server. An `idIsoImage` that names no image is `BAD_USER_INPUT`. `gpus` (up to 16 `{ idGpu, quantity }`, in order)
 follows the rules of `disks`: a model named twice, a quantity outside 1 to 64 or an `idGpu` that names no model is `BAD_USER_INPUT`. It is answered as
-`{ idGpu, name, quantity }`. `Server.disks`, `Server.gpus` and `Server.isoImage` are read only when they are asked for.
+`{ idGpu, name, quantity }`. `Server.disks`, `Server.raidGroups`, `Server.gpus` and `Server.isoImage` are read only when they are asked for.
+
+**RAID groups.** `raidGroups` is a list of `{ kind: HARDWARE | SOFTWARE, level: RAID0 | RAID1 | RAID5 | RAID6 | RAID10 | RAID50 | RAID60,
+disks }`, 16 at most with 64 disks among them, each group with at least the disks of its level (2, 2, 3, 4, 4, 6 and 8), else
+`BAD_USER_INPUT`. `disks` is only the disks in no group. On an update each of the two lists is replaced apart from the other.
 
 **Reverse DNS of a server.** `publicReverseDns` (`{ address, name }`), optional on `createServer` and `updateServer`: one name per public
 address at most. `address` is one of `publicIpv4` or `publicIpv6` of the server as it is after the write, `name` a domain name (kept as its

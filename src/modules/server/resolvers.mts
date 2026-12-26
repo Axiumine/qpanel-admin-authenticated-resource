@@ -27,12 +27,16 @@ import {
   gpusOfServer,
   insertDisks,
   insertGpus,
+  insertRaidGroups,
   isoImageOfServer,
   nextRenewalOfServer,
+  raidGroupsOfServer,
   readDisks,
   readGpus,
+  readRaidGroups,
   replaceDisks,
   replaceGpus,
+  replaceRaidGroups,
   requireGpus,
   requireIsoImage
 } from './hardware.mts'
@@ -148,6 +152,7 @@ export async function createServer(
   const idDatacenter = readId(args.input.idDatacenter)
   const values = readServerCreate(args.input)
   const disks = readDisks(args.input.disks ?? null)
+  const raidGroups = readRaidGroups(args.input.raidGroups ?? null)
   const gpus = readGpus(args.input.gpus ?? null)
   const reverseDns = readReverseDns(args.input.publicReverseDns ?? null)
   requireHeld(reverseDns, [...(values.publicIpv4 ?? []), ...(values.publicIpv6 ?? [])])
@@ -165,13 +170,15 @@ export async function createServer(
       .executeTakeFirstOrThrow()
 
     await insertDisks(executor, created.id, disks)
+    await insertRaidGroups(executor, created.id, raidGroups)
     await insertGpus(executor, created.id, gpus)
     await insertReverseDns(executor, created.id, reverseDns)
 
     return created
   }
-  // A server and its rows (disks, GPUs, reverse DNS names) are written together; alone, it is one statement with no transaction.
-  const alone = disks.length === 0 && gpus.length === 0 && reverseDns.length === 0
+  // A server and its rows (disks, RAID groups, GPUs, reverse DNS names) are written together; alone, it is one statement with no
+  // transaction.
+  const alone = disks.length === 0 && raidGroups.length === 0 && gpus.length === 0 && reverseDns.length === 0
   const row = alone ? await insert(db) : await db.transaction().execute(insert)
 
   return toServer({ ...row, datacenterName: datacenter.name })
@@ -187,6 +194,7 @@ export async function updateServer(
   const values = readServerUpdate(args.input)
 
   const disks = args.input.disks === undefined ? undefined : readDisks(args.input.disks)
+  const raidGroups = args.input.raidGroups === undefined ? undefined : readRaidGroups(args.input.raidGroups)
   const gpus = args.input.gpus === undefined ? undefined : readGpus(args.input.gpus)
   const reverseDns = args.input.publicReverseDns === undefined ? undefined : readReverseDns(args.input.publicReverseDns)
 
@@ -206,11 +214,12 @@ export async function updateServer(
     // After the update, which locks the server's row: two writes of its rows take turns, and the names are checked against
     // the public lists as they now are.
     if (disks !== undefined) await replaceDisks(executor, id, disks)
+    if (raidGroups !== undefined) await replaceRaidGroups(executor, id, raidGroups)
     if (gpus !== undefined) await replaceGpus(executor, id, gpus)
     if (reverseDns !== undefined) await replaceReverseDns(executor, id, reverseDns)
   }
 
-  if (disks === undefined && gpus === undefined && reverseDns === undefined) await write(db)
+  if (disks === undefined && raidGroups === undefined && gpus === undefined && reverseDns === undefined) await write(db)
   else await db.transaction().execute(write)
 
   return await loadServer(db, id)
@@ -234,6 +243,7 @@ export const resolvers = {
   Mutation: { createServer, updateServer, deleteServer },
   Server: {
     disks: disksOfServer,
+    raidGroups: raidGroupsOfServer,
     gpus: gpusOfServer,
     isoImage: isoImageOfServer,
     nextRenewalOn: nextRenewalOfServer,

@@ -1,4 +1,11 @@
-import { type Currency, type Database, type DiskTechnology, SERVER_RENEWAL_MONTHS } from '@axiumine/qpanel-common/db/schema'
+import {
+  type Currency,
+  type Database,
+  type DiskTechnology,
+  type RaidKind,
+  type RaidLevel,
+  SERVER_RENEWAL_MONTHS
+} from '@axiumine/qpanel-common/db/schema'
 import type { Kysely } from 'kysely'
 
 import type { RequestContext } from '../../context.mts'
@@ -11,8 +18,22 @@ import { type IsoImageView, toIsoImage } from '../isoImage/model.mts'
 
 // What is known of a server's machine and of what it costs, every item optional.
 
-/** The most disks of one server. */
+/** The most disks of one server that are in no RAID group, and the most its RAID groups hold between them. */
 export const SERVER_DISKS_MAX = 64
+
+/** The most RAID groups of one server. */
+export const SERVER_RAID_GROUPS_MAX = 16
+
+/** The fewest disks a RAID group of each level is made of. */
+export const RAID_MIN_DISKS: Readonly<Record<RaidLevel, number>> = {
+  raid0: 2,
+  raid1: 2,
+  raid5: 3,
+  raid6: 4,
+  raid10: 4,
+  raid50: 6,
+  raid60: 8
+}
 
 /** The most GPU models of one server. */
 export const SERVER_GPU_MODELS_MAX = 16
@@ -37,6 +58,13 @@ export interface Disk {
   readonly technology: DiskTechnology
 }
 
+/** One RAID group with its disks, as it is received and as it is answered. */
+export interface RaidGroup {
+  readonly kind: RaidKind
+  readonly level: RaidLevel
+  readonly disks: readonly Disk[]
+}
+
 /** The fields of the hardware as an operation receives them: every one may be absent, and `null` clears it. */
 export interface HardwareFieldsInput {
   readonly cpuCount?: number | null
@@ -47,10 +75,11 @@ export interface HardwareFieldsInput {
   readonly renewalDate?: string | null
   readonly idIsoImage?: string | null
   readonly disks?: readonly Disk[] | null
+  readonly raidGroups?: readonly RaidGroup[] | null
   readonly gpus?: readonly Gpu[] | null
 }
 
-/** The columns of `server` among them, validated. The disks and the GPUs are rows of their own (`readDisks`, `readGpus`). */
+/** The columns of `server` among them, validated. The disks, RAID groups and GPUs are rows of their own (`readDisks`, `readRaidGroups`, `readGpus`). */
 export interface HardwareValues {
   cpuCount?: number | null
   ramGb?: number | null
@@ -154,6 +183,23 @@ export async function requireGpus(db: Kysely<Database>, gpus: readonly Gpu[]): P
 }
 
 /**
+ * The RAID groups of a server in their order, `SERVER_RAID_GROUPS_MAX` at most, each with the disks its level needs at least,
+ * `SERVER_DISKS_MAX` disks among them at most. A `null` is no group.
+ */
+export function readRaidGroups(raw: readonly RaidGroup[] | null): RaidGroup[] {
+  const groups = raw ?? []
+
+  if (groups.length > SERVER_RAID_GROUPS_MAX) throw new AppError('BAD_USER_INPUT')
+  if (groups.reduce((sum, group) => sum + group.disks.length, 0) > SERVER_DISKS_MAX) throw new AppError('BAD_USER_INPUT')
+
+  return groups.map(({ kind, level, disks }) => {
+    if (disks.length < RAID_MIN_DISKS[level]) throw new AppError('BAD_USER_INPUT')
+
+    return { kind, level, disks: readDisks(disks) }
+  })
+}
+
+/**
  * `BAD_USER_INPUT` unless the ISO image named exists: a foreign key violation would say `CONFLICT`, which reads as "still in
  * use". No statement when none is named.
  */
@@ -165,7 +211,7 @@ export async function requireIsoImage(db: Kysely<Database>, id: string | null | 
   if (row === undefined) throw new AppError('BAD_USER_INPUT')
 }
 
-/** Writes the disks of a server, numbered from 0. No statement for no disk. */
+/** Writes the disks of a server that are in no RAID group, numbered from 0. No statement for no disk. */
 export async function insertDisks(db: Kysely<Database>, idServer: string, disks: readonly Disk[]): Promise<void> {
   if (disks.length === 0) return
 
@@ -175,18 +221,41 @@ export async function insertDisks(db: Kysely<Database>, idServer: string, disks:
     .execute()
 }
 
-/** Replaces the whole list of a server's disks. */
+/** Replaces the whole list of a server's disks that are in no RAID group. */
 export async function replaceDisks(db: Kysely<Database>, idServer: string, disks: readonly Disk[]): Promise<void> {
-  await db.deleteFrom('serverDisk').where('idServer', '=', idServer).execute()
+  await db.deleteFrom('serverDisk').where('idServer', '=', idServer).where('idRaidGroup', 'is', null).execute()
   await insertDisks(db, idServer, disks)
 }
 
-/** `Server.disks`. */
+/** Writes the RAID groups of a server and their disks, both numbered from 0. No statement for no group. */
+export async function insertRaidGroups(db: Kysely<Database>, idServer: string, groups: readonly RaidGroup[]): Promise<void> {
+  for (const [position, { kind, level, disks }] of groups.entries()) {
+    const { id: idRaidGroup } = await db
+      .insertInto('serverRaidGroup')
+      .values({ idServer, position, kind, level })
+      .returning('id')
+      .executeTakeFirstOrThrow()
+
+    await db
+      .insertInto('serverDisk')
+      .values(disks.map((disk, place) => ({ ...disk, idServer, idRaidGroup, position: place })))
+      .execute()
+  }
+}
+
+/** Replaces every RAID group of a server. The disks of the old groups go with them (the database's cascade). */
+export async function replaceRaidGroups(db: Kysely<Database>, idServer: string, groups: readonly RaidGroup[]): Promise<void> {
+  await db.deleteFrom('serverRaidGroup').where('idServer', '=', idServer).execute()
+  await insertRaidGroups(db, idServer, groups)
+}
+
+/** `Server.disks`: those in no RAID group. */
 export async function disksOfServer(server: { id: string }, _args: unknown, { db }: RequestContext): Promise<Disk[]> {
   return await db
     .selectFrom('serverDisk')
     .select(['sizeGb', 'technology'])
     .where('idServer', '=', server.id)
+    .where('idRaidGroup', 'is', null)
     .orderBy('position')
     .execute()
 }
@@ -200,6 +269,28 @@ export function nextRenewalOfServer(
   if (renewalDate === null || renewalMonths === null) return null
 
   return nextRenewal(renewalDate, renewalMonths, utcDate(now()))
+}
+
+/** `Server.raidGroups`, in one statement: a row for each disk, gathered by the place of its group. */
+export async function raidGroupsOfServer(server: { id: string }, _args: unknown, { db }: RequestContext): Promise<RaidGroup[]> {
+  const rows = await db
+    .selectFrom('serverRaidGroup')
+    .innerJoin('serverDisk', 'serverDisk.idRaidGroup', 'serverRaidGroup.id')
+    .select(['serverRaidGroup.position as groupPosition', 'kind', 'level', 'sizeGb', 'technology'])
+    .where('serverRaidGroup.idServer', '=', server.id)
+    .orderBy('serverRaidGroup.position')
+    .orderBy('serverDisk.position')
+    .execute()
+  const groups = new Map<number, RaidGroup & { disks: Disk[] }>()
+
+  for (const { groupPosition, kind, level, sizeGb, technology } of rows) {
+    const group = groups.get(groupPosition) ?? { kind, level, disks: [] }
+
+    group.disks.push({ sizeGb, technology })
+    groups.set(groupPosition, group)
+  }
+
+  return [...groups.values()]
 }
 
 /** Writes the GPUs of a server, numbered from 0. No statement for no GPU. */

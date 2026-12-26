@@ -1,12 +1,15 @@
 import { afterEach, describe, expect, it } from 'vitest'
 
 import {
+  RAID_MIN_DISKS,
   readDisks,
   readGpus,
   readHardware,
+  readRaidGroups,
   SERVER_DISKS_MAX,
   SERVER_GPU_MODELS_MAX,
-  SERVER_GPU_QUANTITY_MAX
+  SERVER_GPU_QUANTITY_MAX,
+  SERVER_RAID_GROUPS_MAX
 } from '../../src/modules/server/hardware.mts'
 import { startTestApp, type TestApp } from '../support/app.mts'
 
@@ -30,6 +33,7 @@ async function start(config: Parameters<typeof startTestApp>[0] = {}): Promise<T
 const ID = '0190aaaa-bbbb-7ccc-8ddd-eeeeffff0000'
 const DATACENTER_ID = '0190aaaa-bbbb-7ccc-8ddd-eeeeffff0009'
 const ISO_ID = '0190aaaa-bbbb-7ccc-8ddd-eeeeffff0005'
+const GROUP_ID = '0190aaaa-bbbb-7ccc-8ddd-eeeeffff0008'
 const GPU_ID = '0190aaaa-bbbb-7ccc-8ddd-eeeeffff0006'
 const OTHER_GPU_ID = '0190aaaa-bbbb-7ccc-8ddd-eeeeffff0007'
 const AT = new Date('2026-12-23T10:00:00.000Z')
@@ -56,6 +60,31 @@ const DISK_ROWS = [
   { size_gb: 4000, technology: 'hdd' }
 ]
 
+// Two groups of a server: a software mirror, then a hardware stripe.
+const RAID_ROWS = [
+  { group_position: 0, kind: 'software', level: 'raid1', size_gb: 512, technology: 'nvme' },
+  { group_position: 0, kind: 'software', level: 'raid1', size_gb: 512, technology: 'nvme' },
+  { group_position: 1, kind: 'hardware', level: 'raid0', size_gb: 4000, technology: 'hdd' },
+  { group_position: 1, kind: 'hardware', level: 'raid0', size_gb: 2000, technology: 'sata' }
+]
+const RAID_GROUPS = [
+  {
+    kind: 'SOFTWARE',
+    level: 'RAID1',
+    disks: [
+      { sizeGb: 512, technology: 'NVME' },
+      { sizeGb: 512, technology: 'NVME' }
+    ]
+  },
+  {
+    kind: 'HARDWARE',
+    level: 'RAID0',
+    disks: [
+      { sizeGb: 4000, technology: 'HDD' },
+      { sizeGb: 2000, technology: 'SATA' }
+    ]
+  }
+]
 const GPU_ROWS = [
   { id_gpu: GPU_ID, name: 'RTX 4090', quantity: 2 },
   { id_gpu: OTHER_GPU_ID, name: 'A100', quantity: 1 }
@@ -83,6 +112,8 @@ const INPUT = {
 
 const answering = (sql: string): Record<string, unknown>[] => {
   if (sql.startsWith('select "size_gb"')) return DISK_ROWS
+  if (sql.startsWith('insert into "qpanel"."server_raid_group"')) return [{ id: GROUP_ID }]
+  if (sql.includes('from "qpanel"."server_raid_group"')) return RAID_ROWS
   if (sql.startsWith('select "qpanel"."server_gpu"')) return GPU_ROWS
   if (sql.startsWith('select "id" from "qpanel"."gpu"')) return [{ id: GPU_ID }, { id: OTHER_GPU_ID }]
   if (sql.includes('from "qpanel"."iso_image"')) return [ISO_ROW]
@@ -100,7 +131,25 @@ const INSERT_DISKS = {
   sql: 'insert into "qpanel"."server_disk" ("size_gb", "technology", "id_server", "position") values ($1, $2, $3, $4), ($5, $6, $7, $8)',
   parameters: [512, 'nvme', ID, 0, 4000, 'hdd', ID, 1]
 }
-const DELETE_DISKS = { sql: 'delete from "qpanel"."server_disk" where "id_server" = $1', parameters: [ID] }
+const DELETE_DISKS = {
+  sql: 'delete from "qpanel"."server_disk" where "id_server" = $1 and "id_raid_group" is null',
+  parameters: [ID]
+}
+const DELETE_GROUPS = { sql: 'delete from "qpanel"."server_raid_group" where "id_server" = $1', parameters: [ID] }
+const insertGroup = (position: number, kind: string, level: string) => ({
+  sql: 'insert into "qpanel"."server_raid_group" ("id_server", "position", "kind", "level") values ($1, $2, $3, $4) returning "id"',
+  parameters: [ID, position, kind, level]
+})
+const insertGroupDisks = (first: [number, string], second: [number, string]) => ({
+  sql: 'insert into "qpanel"."server_disk" ("size_gb", "technology", "id_server", "id_raid_group", "position") values ($1, $2, $3, $4, $5), ($6, $7, $8, $9, $10)',
+  parameters: [...first, ID, GROUP_ID, 0, ...second, ID, GROUP_ID, 1]
+})
+const INSERT_GROUPS = [
+  insertGroup(0, 'software', 'raid1'),
+  insertGroupDisks([512, 'nvme'], [512, 'nvme']),
+  insertGroup(1, 'hardware', 'raid0'),
+  insertGroupDisks([4000, 'hdd'], [2000, 'sata'])
+]
 const GPU_CHECK = { sql: 'select "id" from "qpanel"."gpu" where "id" in ($1, $2)', parameters: [GPU_ID, OTHER_GPU_ID] }
 const INSERT_GPUS = {
   sql: 'insert into "qpanel"."server_gpu" ("id_gpu", "quantity", "id_server", "position") values ($1, $2, $3, $4), ($5, $6, $7, $8)',
@@ -200,6 +249,54 @@ describe('readDisks', () => {
   })
 })
 
+describe('readRaidGroups', () => {
+  const disk = { sizeGb: 1, technology: 'sata' } as const
+  const group = (level: keyof typeof RAID_MIN_DISKS, count: number) => ({
+    kind: 'hardware' as const,
+    level,
+    disks: Array.from({ length: count }, () => disk)
+  })
+  const bad = expect.objectContaining({ code: 'BAD_USER_INPUT' })
+
+  it('reads the groups in their order, a null as no group', () => {
+    expect(readRaidGroups(null)).toEqual([])
+    expect(readRaidGroups([group('raid1', 2), group('raid5', 3)])).toEqual([group('raid1', 2), group('raid5', 3)])
+    expect(RAID_MIN_DISKS).toEqual({ raid0: 2, raid1: 2, raid5: 3, raid6: 4, raid10: 4, raid50: 6, raid60: 8 })
+  })
+
+  it.each(Object.entries(RAID_MIN_DISKS) as [keyof typeof RAID_MIN_DISKS, number][])(
+    'takes %s with %i disks and refuses it with one fewer',
+    (level, least) => {
+      expect(readRaidGroups([group(level, least)])).toHaveLength(1)
+      expect(() => readRaidGroups([group(level, least - 1)])).toThrow(bad)
+    }
+  )
+
+  it('takes 16 groups and 64 disks among them, and no more', () => {
+    expect(SERVER_RAID_GROUPS_MAX).toBe(16)
+    expect(readRaidGroups(Array.from({ length: 16 }, () => group('raid1', 4)))).toHaveLength(16)
+    expect(() => readRaidGroups(Array.from({ length: 17 }, () => group('raid1', 2)))).toThrow(bad)
+    expect(() => readRaidGroups([group('raid0', 62), group('raid0', 3)])).toThrow(bad)
+  })
+
+  it('refuses an empty disk in a group', () => {
+    const empty = { sizeGb: 0, technology: 'hdd' } as const
+
+    expect(() => readRaidGroups([{ kind: 'software', level: 'raid1', disks: [disk, empty] }])).toThrow(bad)
+  })
+})
+
+describe('Server.raidGroups', () => {
+  it('gathers the disks of each group, in one statement', async () => {
+    const app = await start({ db: { rows: answering } })
+    const query = `{ server(id: "${ID}") { raidGroups { kind level disks { sizeGb technology } } } }`
+
+    expect((await app.post({ query })).json()).toEqual({ data: { server: { raidGroups: RAID_GROUPS } } })
+    expect(app.fakeDb.statements).toHaveLength(2)
+    expect(app.fakeDb.statements[1]).toContain('inner join "qpanel"."server_disk"')
+  })
+})
+
 describe('readGpus', () => {
   const gpu = { idGpu: GPU_ID, quantity: 1 }
   const models = (length: number) =>
@@ -258,7 +355,7 @@ describe('Server.disks, Server.gpus and Server.isoImage', () => {
     expect(app.fakeDb.queries.slice(1)).toEqual(
       expect.arrayContaining([
         {
-          sql: 'select "size_gb", "technology" from "qpanel"."server_disk" where "id_server" = $1 order by "position"',
+          sql: 'select "size_gb", "technology" from "qpanel"."server_disk" where "id_server" = $1 and "id_raid_group" is null order by "position"',
           parameters: [ID]
         },
         {
@@ -301,6 +398,37 @@ describe('the writes of a server with its hardware', () => {
     expect(app.fakeDb.queries[2]?.sql).toMatch(/^insert into "qpanel"."server" /u)
     expect(app.fakeDb.queries[3]).toEqual(INSERT_DISKS)
     expect(app.fakeDb.transactions).toEqual(['begin', 'commit'])
+  })
+
+  it('creates the server and its RAID groups in one transaction', async () => {
+    const app = await start({ db: { rows: answering } })
+
+    await app.post({
+      query: CREATE,
+      variables: { input: { idDatacenter: DATACENTER_ID, name: 'web1', raidGroups: RAID_GROUPS } }
+    })
+
+    expect(app.fakeDb.queries.slice(2, 6)).toEqual(INSERT_GROUPS)
+    expect(app.fakeDb.transactions).toEqual(['begin', 'commit'])
+  })
+
+  it('replaces the RAID groups in one transaction, leaving the disks in no group alone', async () => {
+    const app = await start({ db: { rows: answering } })
+
+    await app.post({ query: UPDATE, variables: { input: { raidGroups: RAID_GROUPS } } })
+
+    expect(app.fakeDb.queries.slice(1, 6)).toEqual([DELETE_GROUPS, ...INSERT_GROUPS])
+    expect(app.fakeDb.statements.some((sql) => sql.startsWith('delete from "qpanel"."server_disk"'))).toBe(false)
+    expect(app.fakeDb.transactions).toEqual(['begin', 'commit'])
+  })
+
+  it.each([[[]], [null]])('removes the RAID groups for %o', async (raidGroups) => {
+    const app = await start({ db: { rows: answering } })
+
+    await app.post({ query: UPDATE, variables: { input: { raidGroups } } })
+
+    expect(app.fakeDb.queries[1]).toEqual(DELETE_GROUPS)
+    expect(app.fakeDb.statements.some((sql) => sql.startsWith('insert'))).toBe(false)
   })
 
   it('needs no transaction for a server with no disk', async () => {
