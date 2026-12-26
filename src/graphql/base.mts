@@ -152,7 +152,8 @@ export const BASE_TYPE_DEFS = /* GraphQL */ `
 
   """
   How a database instance is laid out. Which ones an engine has is the instance's rule (MongoDB: STANDALONE, REPLICA_SET, SHARDED;
-  Redis: STANDALONE, REPLICA_SET, CLUSTER, SENTINEL; PostgreSQL and MySQL: STANDALONE, REPLICA_SET, CLUSTER).
+  Redis: STANDALONE, REPLICA_SET, CLUSTER, SENTINEL; PostgreSQL and MySQL: STANDALONE, REPLICA_SET, CLUSTER). A STANDALONE
+  instance has exactly one node.
   """
   enum DbTopology {
     STANDALONE

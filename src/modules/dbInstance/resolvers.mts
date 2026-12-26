@@ -28,6 +28,7 @@ import {
 import { serversById } from '../server/query.mts'
 import {
   assertCoherent,
+  assertNodeCount,
   type DbInstanceCreateInput,
   type DbInstanceUpdateInput,
   type DbNodeValues,
@@ -291,6 +292,17 @@ export async function getDbInstance(_parent: unknown, args: { id: string }, { db
   return loadDbInstance(db, readId(args.id))
 }
 
+/** How many nodes the instance has stored. */
+async function countNodes(db: Kysely<Database>, idDbInstance: string): Promise<number> {
+  const row = await db
+    .selectFrom('dbInstanceNode')
+    .select((eb) => eb.fn.countAll<string>().as('total'))
+    .where('idDbInstance', '=', idDbInstance)
+    .executeTakeFirstOrThrow()
+
+  return Number(row.total)
+}
+
 /** A node with the datacenter of its server, ready to be written. */
 type PlacedNode = DbNodeValues & { readonly idDatacenter: string }
 
@@ -360,8 +372,8 @@ export async function createDbInstance(
 /**
  * `Mutation.updateDbInstance`: sets what the input names, in one transaction. The rules that join several fields (the topology the
  * engine has, the replica set name that only a MongoDB replica set or a Redis Sentinel setup carries, the SRV host that only
- * MongoDB has) are applied to the instance as it would be after the update. `nodes`, when named, replaces the whole list.
- * `updated_at` is always set (see `updateRegistrar`).
+ * MongoDB has, the single node of a standalone instance) are applied to the instance as it would be after the update. `nodes`,
+ * when named, replaces the whole list. `updated_at` is always set (see `updateRegistrar`).
  *
  * ⚠️ **The row is read `FOR UPDATE`**: the rules are judged against what was read, so two updates that run together (one changes the
  * topology, the other the replica set name) must not each judge against the old row and write a pair the rules refuse.
@@ -384,12 +396,18 @@ export async function updateDbInstance(
         .executeTakeFirst()
     )
 
+    const topology = values.topology ?? current.topology
+
     assertCoherent({
       engine: current.engine,
-      topology: values.topology ?? current.topology,
+      topology,
       replicaSetName: values.replicaSetName === undefined ? current.replicaSetName : values.replicaSetName,
       srvHost: values.srvHost === undefined ? current.srvHost : values.srvHost
     })
+
+    // Only a standalone instance bounds its nodes: the stored ones are counted for it alone, when the call does not replace them.
+    // Every update of this row waits on the lock above, so the count is the one the last of them left.
+    if (topology === 'standalone') assertNodeCount(topology, nodes?.length ?? (await countNodes(trx, id)))
 
     if (nodes !== undefined) {
       const placed = await placeNodes(trx, nodes)
