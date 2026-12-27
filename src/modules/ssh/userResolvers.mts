@@ -4,7 +4,6 @@ import { type Kysely, sql } from 'kysely'
 
 import type { RequestContext } from '../../context.mts'
 import { orNotFound, readId } from '../../input/id.mts'
-import { storeNewPassword, updateWithSecrets } from '../secret/store.mts'
 import {
   readSshUserCreate,
   readSshUserUpdate,
@@ -74,17 +73,16 @@ export async function listUserIdentities(
   return user.identities ?? (await identitiesOfUsers(db, [user.id])).map((link) => link.identity)
 }
 
-/** The user's row and account password, their ways to log in, their keys and the secrets of both, in the caller's transaction. */
+/** The user's row with their ways to log in, their keys and the secrets of both, in the caller's transaction. */
 async function insertSshUser(
   trx: Kysely<Database>,
   ring: MasterKeyRing,
   idServer: string,
-  { values, password, logins, keys }: SshUserCreate
+  { values, logins, keys }: SshUserCreate
 ): Promise<SshUserView> {
-  const idPasswordSecret = await storeNewPassword(trx, ring, 'ssh_user.password', password ?? undefined)
   const row = await trx
     .insertInto('sshUser')
-    .values({ ...values, idServer, idPasswordSecret })
+    .values({ ...values, idServer })
     .returningAll()
     .executeTakeFirstOrThrow()
 
@@ -119,28 +117,20 @@ export async function updateSshUser(
   { db, masterKeyRing }: RequestContext
 ): Promise<SshUserView> {
   const id = readId(args.id)
-  const { values, password, logins } = readSshUserUpdate(args.input)
+  const { values, logins } = readSshUserUpdate(args.input)
 
   return await db.transaction().execute(async (trx) => {
     // ⚠️ Locked from this read to the commit, so that two updates of one user's ways take turns (see `writeSshLogins`).
-    const stored = orNotFound(
-      await trx.selectFrom('sshUser').select('idPasswordSecret').where('id', '=', id).forUpdate().executeTakeFirst()
-    )
+    orNotFound(await trx.selectFrom('sshUser').select('id').where('id', '=', id).forUpdate().executeTakeFirst())
 
     if (logins !== undefined) await writeSshLogins(trx, masterKeyRing, id, logins)
 
-    const row = await updateWithSecrets(
-      trx,
-      masterKeyRing,
-      [{ column: 'idPasswordSecret', purpose: 'ssh_user.password', idSecret: stored.idPasswordSecret, value: password }],
-      async (pointers) =>
-        await trx
-          .updateTable('sshUser')
-          .set({ ...values, ...pointers, updatedAt: sql`now()` })
-          .where('id', '=', id)
-          .returningAll()
-          .executeTakeFirstOrThrow()
-    )
+    const row = await trx
+      .updateTable('sshUser')
+      .set({ ...values, updatedAt: sql`now()` })
+      .where('id', '=', id)
+      .returningAll()
+      .executeTakeFirstOrThrow()
 
     return toSshUser(row)
   })

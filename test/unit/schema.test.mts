@@ -26,6 +26,7 @@ import { sessionModule } from '../../src/modules/session/index.mts'
 import { sshModule } from '../../src/modules/ssh/index.mts'
 import { statsModule } from '../../src/modules/stats/index.mts'
 import { subdomainModule } from '../../src/modules/subdomain/index.mts'
+import { systemUserModule } from '../../src/modules/systemUser/index.mts'
 import { graphql, GraphQLObjectType, valueFromAST } from '../support/graphql.mts'
 
 /** The default an argument of the SDL declares, as the value a resolver gets: graphql 17 keeps the literal. */
@@ -107,6 +108,9 @@ describe('buildSchema', () => {
       'createSshKey',
       'updateSshKey',
       'deleteSshKey',
+      'createSystemUser',
+      'updateSystemUser',
+      'deleteSystemUser',
       'createDbInstance',
       'updateDbInstance',
       'deleteDbInstance',
@@ -151,6 +155,7 @@ describe('buildSchema', () => {
       isoImageModule,
       gpuModule,
       sshModule,
+      systemUserModule,
       dbInstanceModule,
       dbAccountModule,
       appDatabaseModule,
@@ -174,6 +179,7 @@ describe('buildSchema', () => {
     expect(isoImageModule.name).toBe('isoImage')
     expect(gpuModule.name).toBe('gpu')
     expect(sshModule.name).toBe('ssh')
+    expect(systemUserModule.name).toBe('systemUser')
     expect(dbInstanceModule.name).toBe('dbInstance')
     expect(dbAccountModule.name).toBe('dbAccount')
     expect(appDatabaseModule.name).toBe('appDatabase')
@@ -624,6 +630,7 @@ describe('the server schema', () => {
       updatedAt: 'String!',
       sshEndpoint: 'SshEndpoint',
       sshUsers: '[SshUser!]!',
+      systemUsers: '[SystemUser!]!',
       sshAddresses: '[SshAddress!]!',
       sshHostKeys: '[SshHostKey!]!'
     })
@@ -771,10 +778,6 @@ describe('the SSH schema', () => {
       logins: '[SshLogin!]!',
       keys: '[SshKey!]!',
       identities: '[SshIdentity!]!',
-      shell: 'String',
-      notes: 'String',
-      hasPassword: 'Boolean!',
-      passwordSecretId: 'ID',
       ...timestamps
     })
     expect(typesOf('SshLogin')).toEqual({
@@ -824,17 +827,11 @@ describe('the SSH schema', () => {
       idServer: 'ID!',
       username: 'String!',
       logins: '[SshLoginInput!]!',
-      keys: '[SshKeyInput!]',
-      shell: 'String',
-      password: 'String',
-      notes: 'String'
+      keys: '[SshKeyInput!]'
     })
     expect(typesOf('SshUserUpdateInput')).toEqual({
       username: 'String',
-      logins: '[SshLoginUpdateInput!]',
-      shell: 'String',
-      password: 'String',
-      notes: 'String'
+      logins: '[SshLoginUpdateInput!]'
     })
     const way = { methods: '[SshAuthMethod!]!', password: 'String', otp: 'String', notes: 'String' }
 
@@ -1148,8 +1145,8 @@ describe('the management account schema', () => {
       .filter((type) => type instanceof GraphQLObjectType && !type.name.startsWith('__'))
       .flatMap((type) => Object.keys((type as InstanceType<typeof GraphQLObjectType>).getFields()))
 
-    // `hasPassword` of a management account, of an application database user, of an SSH user, of an SSH way to log in and of a
-    // datacenter provider; the rest of the SSH ids are those of a user, of a way to log in and of an SSH key.
+    // `hasPassword` of a management account, of an application database user, of an SSH way to log in, of a datacenter provider
+    // and of a system user; the SSH ids are those of a way to log in and of an SSH key.
     expect(names.filter((name) => /password|plaintext|cipher|secret|dek|authTag|iv$/iu.test(name)).sort()).toEqual([
       'changePassword',
       'confirmPassword',
@@ -1173,6 +1170,43 @@ describe('the management account schema', () => {
       'secretId',
       'secretId'
     ])
+  })
+})
+
+describe('the system user schema', () => {
+  const schema = buildSchema(MODULES)
+  const typesOf = (name: string) =>
+    Object.fromEntries(
+      Object.entries(
+        (schema.getType(name) as { getFields(): Record<string, { type: { toString(): string } }> }).getFields()
+      ).map(([field, definition]) => [field, definition.type.toString()])
+    )
+
+  it('answers a user with the id of its password, never the password, and takes the three fields as options', () => {
+    expect(typesOf('SystemUser')).toEqual({
+      id: 'ID!',
+      idServer: 'ID!',
+      username: 'String!',
+      shell: 'String',
+      notes: 'String',
+      hasPassword: 'Boolean!',
+      passwordSecretId: 'ID',
+      createdAt: 'String!',
+      updatedAt: 'String!'
+    })
+    expect(typesOf('SystemUserInput')).toEqual({
+      idServer: 'ID!',
+      username: 'String!',
+      shell: 'String',
+      password: 'String',
+      notes: 'String'
+    })
+    expect(typesOf('SystemUserUpdateInput')).toEqual({
+      username: 'String',
+      shell: 'String',
+      password: 'String',
+      notes: 'String'
+    })
   })
 })
 
@@ -1397,7 +1431,8 @@ describe('the statistics schema', () => {
       ['SSH_IDENTITY_PRIVATE_KEY', 'ssh_identity.private_key'],
       ['SSH_IDENTITY_PASSPHRASE', 'ssh_identity.passphrase'],
       ['SSH_IDENTITY_PIN', 'ssh_identity.pin'],
-      ['DATACENTER_PROVIDER_PASSWORD', 'datacenter_provider.password']
+      ['DATACENTER_PROVIDER_PASSWORD', 'datacenter_provider.password'],
+      ['SYSTEM_USER_PASSWORD', 'system_user.password']
     ])
   })
 

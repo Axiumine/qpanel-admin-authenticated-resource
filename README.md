@@ -8,7 +8,7 @@ authenticated GraphQL endpoint, plus a health endpoint. Port **4143**. Koa 3 + A
 `@axiumine/qpanel-common`) and the Redis cluster. One tier, one admin, no roles (ADR-004, ADR-008).
 
 > **Status:** the wiring, the auth middleware, the error model, the health endpoint, the account operations (`session`, `me`, `changePassword`,
-> `requestEmailChange`) and the registrar, client, domain, subdomain, service, datacenter, server, SSH access, database instance, management account, application database, secret and audit log modules (below) are in, `revealSecret` included. Statistics do not exist yet. The
+> `requestEmailChange`) and the registrar, client, domain, subdomain, service, datacenter, server, SSH access, system user, database instance, management account, application database, secret and audit log modules (below) are in, `revealSecret` included. Statistics do not exist yet. The
 > authorization service (4142) mints the tokens; this service only reads them.
 
 | Endpoint | What |
@@ -40,7 +40,7 @@ src/
   input/                 what every module reads its arguments with: text (trim, blank is null, caps, no NUL), ids (a UUID or NOT_FOUND / BAD_USER_INPUT), IBAN,
                          DNS names (IDN, FQDN), calendar dates and the clock's dates, billing (price, payment terms)
   lists/                 what every list shares: paging (limit 1-100, offset), the escaped ILIKE pattern, the `sort` argument
-  modules/<domain>/      one folder per domain: typeDefs.mts, resolvers.mts, index.mts   (today: session, account, registrar, client, domain, subdomain, service, serviceCredential, datacenter, server, isoImage, gpu, ssh, dbInstance, dbAccount, appDatabase, secret, audit, stats)
+  modules/<domain>/      one folder per domain: typeDefs.mts, resolvers.mts, index.mts   (today: session, account, registrar, client, domain, subdomain, service, serviceCredential, datacenter, server, isoImage, gpu, ssh, systemUser, dbInstance, dbAccount, appDatabase, secret, audit, stats)
 test/
   unit/                  the whole Koa + Apollo stack over small fakes of Redis and PostgreSQL, on an ephemeral port
   integration/           the real service against `qpanel_test` and the Redis cluster
@@ -118,6 +118,7 @@ Authentication runs before the body is read. A Redis failure is a 500 `INTERNAL_
 | `dbAccount`, `createDbAccount`, `updateDbAccount`, `deleteDbAccount`, `DbAccount.instance` | `dbAccount` | [Datacenters, database instances and accounts](#datacenters-database-instances-and-accounts) |
 | `appDatabaseUser`, `createAppDatabase`, `updateAppDatabase`, `deleteAppDatabase`, `createAppDatabaseUser`, `updateAppDatabaseUser`, `deleteAppDatabaseUser`, `linkSubdomainDatabaseUser`, `unlinkSubdomainDatabaseUser`, `AppDatabase.users`, `AppDatabase.instance`, `AppDatabase.subdomains`, `AppDatabaseUser.appDatabase`, `AppDatabaseUser.subdomains`, `Subdomain.databaseUsers` | `appDatabase` | [Application databases, their users and the connection data](#application-databases-their-users-and-the-connection-data) |
 | `sshJumpUsers`, `sshIdentities`, `sshIdentity`, the SSH mutations, `Server.sshEndpoint`, `sshUsers`, `sshAddresses`, `sshHostKeys` | `ssh` | [SSH access](#ssh-access) |
+| `createSystemUser`, `updateSystemUser`, `deleteSystemUser`, `Server.systemUsers` | `systemUser` | [System users](#system-users) |
 | `revealSecret(id)` | `secret` | [Secrets and `revealSecret`](#secrets-and-revealsecret) |
 | `auditEvents`, `auditActions` | `audit` | [Audit trail](#audit-trail) |
 | `globalStats`, `clientStats(id)`, `engineStats(engine)` | `stats` | [Statistics](#statistics) |
@@ -380,7 +381,7 @@ server must exist (`NOT_FOUND`: it is the parent) and a server does not move to 
 both) is the day the server was created: `createdAt` falls on it, UTC, at the time of day it had (now, for a new one); left out or
 `null` changes nothing. `servers` is a datacenter's list (`idDatacenter`), a provider's list across its datacenters (`idDatacenterProvider`) and the picker of a service (with neither); an id that names nothing
 answers an empty page. `search` matches the server's name and the datacenter's; the sort fields are `NAME`, `DATACENTER_NAME`, `ISO_IMAGE`, `CPU_COUNT`, `RAM_GB`, `DISK_GB`, `CREATED_AT`, `UPDATED_AT`, and the default is `DATACENTER_NAME ASC`, `NAME ASC`. A server a
-service or a database node still runs on cannot be deleted, nor one that another server is reached through: `CONFLICT`. Its SSH data goes with it ([SSH access](#ssh-access)). The SDL: `src/modules/server/typeDefs.mts`.
+service or a database node still runs on cannot be deleted, nor one that another server is reached through: `CONFLICT`. Its SSH data ([SSH access](#ssh-access)) and its system users ([System users](#system-users)) go with it. The SDL: `src/modules/server/typeDefs.mts`.
 
 **Hardware, price and ISO image of a server.** All optional, on `createServer` and `updateServer`: `cpuCount` and `ramGb` (at least 1), `disks`
 (up to 64 `{ sizeGb, technology: HDD | SATA | NVME }`, in order), `monthlyPriceCents` (at least 0, in hundredths of `monthlyPriceCurrency`: `EUR`,
@@ -483,7 +484,7 @@ keys and their identities); so are `Server.sshAddresses` and `Server.sshHostKeys
 | `deleteSshEndpoint(idServer)` | deletes it; the users stay | `NOT_FOUND`, `CONFLICT` (a server is reached through this one) |
 | `knockServer(idServer, sequence)` | sends the stored knock sequence to the endpoint's host | `NOT_FOUND`, `BAD_USER_INPUT`, `RATE_LIMITED` |
 | `sshJumpUsers(idServer)` | the users the server can be reached through | `NOT_FOUND` (no id) |
-| `createSshUser(input)` | a user with their ways to log in, up to 16 keys, the account fields and every secret, in one transaction | `NOT_FOUND` (the server), `CONFLICT` (the name), `BAD_USER_INPUT` |
+| `createSshUser(input)` | a user with their ways to log in, up to 16 keys and the secrets of both, in one transaction | `NOT_FOUND` (the server), `CONFLICT` (the name), `BAD_USER_INPUT` |
 | `updateSshUser(id, input)` | changes what the input names; `logins` is the whole list of the ways | `NOT_FOUND`, `CONFLICT`, `BAD_USER_INPUT` |
 | `deleteSshUser(id)` | the user, the keys, the secrets | `NOT_FOUND`, `CONFLICT` (a server is reached through them) |
 | `createSshKey(idSshUser, input)` | one key of a user | `NOT_FOUND` (the user), `CONFLICT` (the label), `BAD_USER_INPUT` |
@@ -512,9 +513,6 @@ keys and their identities); so are `Server.sshAddresses` and `Server.sshHostKeys
   transaction that first takes a PostgreSQL advisory lock (`SSH_ROUTE_LOCK_KEY`, 4143000001). `SshEndpoint.jumps` walks the
   route and stops at a hop with no row or at a server it has passed.
 - **Users.** `username` is what qpanel-common's `isSshUsername` takes, unique per server, case included.
-- **Account.** A user may keep the `shell` its account runs (one line, at most 255 characters), `notes`, and the account's own
-  `password` (console, `su`, `sudo`), a secret of purpose `ssh_user.password` answered as `passwordSecretId` alone. In an
-  update a field left out stays and `null` removes it.
 - **Ways to log in.** `logins` is what `checkSshLogins` takes: 1 to 8 ordered ways, no two with the same steps. Each way
   (`SshLogin`, a row of `ssh_login`) has `methods`, and its own `password`, `otp` and `notes`. In an update `logins` is the whole
   list: an entry with the `id` of a way of the user rewrites it (a secret or `notes` left out stays), one without an `id` is a new
@@ -535,6 +533,21 @@ keys and their identities); so are `Server.sshAddresses` and `Server.sshHostKeys
 - **Shared identities.** A key that several users share, kept once, with the rules of a key; its label is unique among all
   identities. A user has at most 16. `SshEndpoint.jumps[].keyLocations` are the locations of a hop user's own keys, then those of
   their identities, each once.
+
+## System users
+
+The accounts of a server's operating system (parent ADR-110), a list apart from its SSH users, in `src/modules/systemUser/`.
+`Server.systemUsers` is read when asked for, one statement, by username ignoring case.
+
+| Operation | Does | Refusals |
+|---|---|---|
+| `createSystemUser(input)` | a user and its password, in one transaction | `NOT_FOUND` (the server), `CONFLICT` (the name), `BAD_USER_INPUT` |
+| `updateSystemUser(id, input)` | changes what the input names | `NOT_FOUND`, `CONFLICT`, `BAD_USER_INPUT` |
+| `deleteSystemUser(id)` | the user and its password | `NOT_FOUND` |
+
+`username` is what qpanel-common's `isSshUsername` takes, unique per server, case included. `shell` (one line, at most 255
+characters), `notes` and `password` are optional. The password is a secret of purpose `system_user.password`, answered as
+`passwordSecretId` alone; in an update a field left out stays and `null` removes it.
 
 ## Application databases, their users and the connection data
 

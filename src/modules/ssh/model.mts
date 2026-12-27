@@ -105,10 +105,6 @@ export interface SshUserView {
   readonly logins: readonly SshLoginView[] | undefined
   readonly keys: readonly SshKeyView[] | undefined
   readonly identities: readonly SshIdentityView[] | undefined
-  readonly shell: string | null
-  readonly notes: string | null
-  readonly hasPassword: boolean
-  readonly passwordSecretId: string | null
   readonly createdAt: string
   readonly updatedAt: string
 }
@@ -203,10 +199,6 @@ export function toSshUser(
     id: row.id,
     idServer: row.idServer,
     username: row.username,
-    shell: row.shell,
-    notes: row.notes,
-    hasPassword: row.idPasswordSecret !== null,
-    passwordSecretId: row.idPasswordSecret,
     // `SshUser.logins`, `SshUser.keys` and `SshUser.identities` read them when the row does not carry them.
     logins,
     keys,

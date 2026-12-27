@@ -59,9 +59,6 @@ const user = (id: string, username: string) => ({
   id,
   id_server: ID,
   username,
-  shell: null,
-  notes: null,
-  id_password_secret: null,
   created_at: WHEN,
   updated_at: WHEN
 })
@@ -287,25 +284,6 @@ describe('updateSshUser', () => {
     await app.post({ query: update('{}') })
 
     expect(steps(app)).toStrictEqual(['select ssh_user for update', 'update ssh_user'])
-  })
-
-  it('stores a first account password before the user that names it', async () => {
-    const app = await start((sql) => (sql.startsWith('select uuidv7()') ? [{ id: OTHER_ID }] : answering(sql)))
-    const response = await app.post({ query: update('{ password: "made-up" }') })
-
-    expect(errorCodes(response)).toStrictEqual([])
-    expect(steps(app).slice(-2)).toStrictEqual(['insert secret', 'update ssh_user'])
-    expect(response.text).not.toContain('made-up')
-  })
-
-  it('removes the account password after the user stops naming it', async () => {
-    const app = await start((sql) =>
-      sql.startsWith('select "id_password_secret"') ? [{ id_password_secret: OTHER_ID }] : answering(sql)
-    )
-    const response = await app.post({ query: update('{ password: null }') })
-
-    expect(errorCodes(response)).toStrictEqual([])
-    expect(steps(app)).toStrictEqual(['select ssh_user for update', 'update ssh_user', 'delete secret'])
   })
 
   it('refuses a way the user does not have after the two reads, and writes nothing', async () => {
