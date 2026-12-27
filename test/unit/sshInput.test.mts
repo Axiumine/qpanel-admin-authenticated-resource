@@ -140,6 +140,7 @@ describe('readSshUserCreate', () => {
       })
     ).toStrictEqual({
       values: { username: 'ada@corp' },
+      password: undefined,
       logins: [
         { values: { methods: 'publickey,keyboard-interactive', notes: 'n' }, secrets: { password: undefined, otp: FAKE } },
         { values: { methods: 'password' }, secrets: { password: ` ${FAKE} `, otp: undefined } }
@@ -151,6 +152,7 @@ describe('readSshUserCreate', () => {
   it('takes a null as none', () => {
     expect(user({ logins: [{ methods: ['password'], password: null, otp: null, notes: null }], keys: null })).toStrictEqual({
       values: { username: 'ada' },
+      password: undefined,
       logins: [{ values: { methods: 'password', notes: null }, secrets: { password: null, otp: null } }],
       keys: []
     })
