@@ -70,7 +70,7 @@ const ENDPOINT = `idServer host port knockSequence { port protocol } knockCloseS
 const KEY = `id idSshUser kind label publicKey certificate location hasPrivateKey privateKeySecretId hasPassphrase
   passphraseSecretId hasPin pinSecretId createdAt updatedAt`
 const LOGIN = 'id methods hasPassword passwordSecretId hasOtp otpSecretId notes'
-const USER = `id idServer username shell notes hasPassword passwordSecretId logins { ${LOGIN} } keys { ${KEY} } createdAt updatedAt`
+const USER = `id idServer username logins { ${LOGIN} } keys { ${KEY} } createdAt updatedAt`
 
 const SET_ENDPOINT = `mutation ($idServer: ID!, $input: SshEndpointInput!) { setSshEndpoint(idServer: $idServer, input: $input) { ${ENDPOINT} } }`
 const DELETE_ENDPOINT = 'mutation ($idServer: ID!) { deleteSshEndpoint(idServer: $idServer) }'
@@ -107,10 +107,6 @@ interface User {
   id: string
   idServer: string
   username: string
-  shell: string | null
-  notes: string | null
-  hasPassword: boolean
-  passwordSecretId: string | null
   logins: Login[]
   keys: Key[]
   createdAt: string
@@ -571,31 +567,6 @@ describe('the SSH users of a server', () => {
       expect(await refused(UPDATE_USER, { id, input: {} })).toStrictEqual(['NOT_FOUND'])
       expect(await refused(DELETE_USER, { id })).toStrictEqual(['NOT_FOUND'])
     }
-  })
-
-  it('keeps a shell, a note and an account password: added, replaced in place, removed, gone with the user', async () => {
-    const idServer = await server('web1')
-    const made = await createUser(idServer, { shell: ' /bin/bash ', notes: ' the deploy account ', password: PASSWORD })
-    const idSecret = made.passwordSecretId as string
-
-    expect(made).toMatchObject({ shell: '/bin/bash', notes: 'the deploy account', hasPassword: true })
-    expect(await secretRow(idSecret)).toMatchObject({ purpose: 'ssh_user.password' })
-    expect(await reveal(idSecret)).toBe(PASSWORD)
-
-    const replaced = await ok<User>(UPDATE_USER, { id: made.id, input: { password: SECOND_PASSWORD } })
-
-    expect(replaced).toMatchObject({ shell: '/bin/bash', passwordSecretId: idSecret })
-    expect(await reveal(idSecret)).toBe(SECOND_PASSWORD)
-
-    const cleared = await ok<User>(UPDATE_USER, { id: made.id, input: { shell: null, notes: '', password: null } })
-
-    expect(cleared).toMatchObject({ shell: null, notes: null, hasPassword: false, passwordSecretId: null })
-    expect(await secretsLeft([idSecret])).toBe(0)
-
-    const again = await ok<User>(UPDATE_USER, { id: made.id, input: { password: PASSWORD } })
-
-    expect(await ok(DELETE_USER, { id: made.id })).toBe(true)
-    expect(await secretsLeft([again.passwordSecretId as string])).toBe(0)
   })
 
   it('deletes a user with their keys and every secret', async () => {

@@ -19,6 +19,7 @@ import { sessionModule } from '../modules/session/index.mts'
 import { sshModule } from '../modules/ssh/index.mts'
 import { statsModule } from '../modules/stats/index.mts'
 import { subdomainModule } from '../modules/subdomain/index.mts'
+import { systemUserModule } from '../modules/systemUser/index.mts'
 import type { GraphQLModule } from './module.mts'
 
 /**
@@ -39,6 +40,7 @@ export const MODULES: readonly GraphQLModule[] = [
   isoImageModule,
   gpuModule,
   sshModule,
+  systemUserModule,
   dbInstanceModule,
   dbAccountModule,
   appDatabaseModule,
