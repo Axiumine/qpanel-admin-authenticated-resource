@@ -376,7 +376,9 @@ datacenter's coordinates change.
 (`publicIpv4`, `publicIpv6`, `privateIpv4`, `privateIpv6`) and `floatingIps` of either family: 32 at most each, none twice in one list, stored canonical and in the order
 given. Each is one host, but for `publicIpv6`, whose entries may carry a prefix length (`2001:db8::/64`, a /128 stored as the
 address alone); a list in a patch replaces the whole list, and `null` or `[]` empties it. The datacenter of a new
-server must exist (`NOT_FOUND`: it is the parent) and a server does not move to another one. `servers` is a datacenter's list (`idDatacenter`), a provider's list across its datacenters (`idDatacenterProvider`) and the picker of a service (with neither); an id that names nothing
+server must exist (`NOT_FOUND`: it is the parent) and a server does not move to another one. `createdOn` (`YYYY-MM-DD`, optional on
+both) is the day the server was created: `createdAt` falls on it, UTC, at the time of day it had (now, for a new one); left out or
+`null` changes nothing. `servers` is a datacenter's list (`idDatacenter`), a provider's list across its datacenters (`idDatacenterProvider`) and the picker of a service (with neither); an id that names nothing
 answers an empty page. `search` matches the server's name and the datacenter's; the sort fields are `NAME`, `DATACENTER_NAME`, `ISO_IMAGE`, `CPU_COUNT`, `RAM_GB`, `DISK_GB`, `CREATED_AT`, `UPDATED_AT`, and the default is `DATACENTER_NAME ASC`, `NAME ASC`. A server a
 service or a database node still runs on cannot be deleted, nor one that another server is reached through: `CONFLICT`. Its SSH data goes with it ([SSH access](#ssh-access)). The SDL: `src/modules/server/typeDefs.mts`.
 

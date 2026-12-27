@@ -193,6 +193,8 @@ export const typeDefs = /* GraphQL */ `
   1 to 64 and an idGpu that names a GPU model (else BAD_USER_INPUT). Each is left out or null for none.
   publicReverseDns takes the reverse DNS names, one per address at most, each address one of publicIpv4 or publicIpv6 of the
   server and each name a domain name, else BAD_USER_INPUT. A name goes with its address when the address leaves its list.
+  createdOn is the day the server was created, a YYYY-MM-DD date that exists (else BAD_USER_INPUT): createdAt is on that day,
+  UTC, and keeps its time of day; left out or null for today.
   """
   input ServerInput {
     idDatacenter: ID!
@@ -214,6 +216,7 @@ export const typeDefs = /* GraphQL */ `
     renewalMonths: Int
     renewalDate: String
     idIsoImage: ID
+    createdOn: String
   }
 
   """
@@ -221,6 +224,7 @@ export const typeDefs = /* GraphQL */ `
   the hardware, the price or the ISO image; null puts monthlyPriceCurrency back to EUR. An address list, publicReverseDns,
   disks, raidGroups or gpus, when given, replaces the whole list; null or [] empties it. disks and raidGroups are replaced
   apart: one leaves the disks of the other as they are. A server does not move to another datacenter.
+  createdOn moves createdAt to that day at the same time of day; null, like a field left out, keeps it.
   """
   input ServerUpdateInput {
     name: String
@@ -241,6 +245,7 @@ export const typeDefs = /* GraphQL */ `
     renewalMonths: Int
     renewalDate: String
     idIsoImage: ID
+    createdOn: String
   }
 
   """

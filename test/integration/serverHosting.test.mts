@@ -212,6 +212,21 @@ describe('the servers of a datacenter', () => {
     }
   })
 
+  it('takes the day a server was created, at creation and later, keeping its time of day', async () => {
+    const idDatacenter = await datacenter('created-on')
+    const created = await gql(service, authorization, CREATE_SERVER, {
+      input: { idDatacenter, name: 'old1', createdOn: '2020-01-31' }
+    })
+    const made = created.data?.['createServer'] as { id: string; createdAt: string }
+
+    expect(created.errors).toBeUndefined()
+    expect(made.createdAt.slice(0, 10)).toBe('2020-01-31')
+
+    const updated = await gql(service, authorization, UPDATE_SERVER, { id: made.id, input: { createdOn: '2019-02-28' } })
+
+    expect(updated.data?.['updateServer']).toMatchObject({ createdAt: `2019-02-28${made.createdAt.slice(10)}` })
+  })
+
   it('keeps the address lists of a server, canonical and in order, replaces the ones a patch names and empties them', async () => {
     const idDatacenter = await datacenter('home')
     const created = await gql(service, authorization, CREATE_SERVER, {

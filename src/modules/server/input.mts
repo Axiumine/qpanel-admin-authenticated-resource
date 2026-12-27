@@ -1,7 +1,8 @@
 import { isIPv4, isIPv6 } from 'node:net'
 
+import { readCalendarDate } from '../../input/date.mts'
 import { normalizeAddress } from '../../input/dns.mts'
-import { orInvalid, readNotes, readRequiredText } from '../../input/text.mts'
+import { ifGiven, orInvalid, readNotes, readRequiredText } from '../../input/text.mts'
 import { type HardwareFieldsInput, type HardwareValues, readHardware } from './hardware.mts'
 import type { ReverseDns } from './reverseDns.mts'
 
@@ -66,6 +67,8 @@ export interface ServerFieldsInput
   readonly notes?: string | null
   /** Rows of their own (`readReverseDns`), like the disks. */
   readonly publicReverseDns?: readonly ReverseDns[] | null
+  /** The day `created_at` falls on, which the database works out (`onDay`): no column of its own. */
+  readonly createdOn?: string | null
 }
 
 /** What `createServer` receives: the schema makes `idDatacenter` and `name` required. */
@@ -83,6 +86,11 @@ export interface ServerValues extends Partial<Record<AddressList, string[]>>, Ha
 /** The name, trimmed, 1 to 100 characters. A `null` (an update that names the field and gives no value) is as blank as `''`. */
 export function readServerName(raw: string | null): string {
   return readRequiredText(raw ?? '', SERVER_NAME_MAX)
+}
+
+/** The day a server was created, a calendar date that exists; `undefined` when none is given. */
+export function readCreatedOn(raw: string | null | undefined): string | undefined {
+  return ifGiven(raw, (text) => orInvalid(readCalendarDate(text)))
 }
 
 /**
