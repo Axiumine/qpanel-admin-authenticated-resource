@@ -20,27 +20,36 @@ const JPEG = [0xff, 0xd8, 0xff]
 const RIFF = [0x52, 0x49, 0x46, 0x46]
 const WEBP = [0x57, 0x45, 0x42, 0x50]
 
+/**
+ * What may stand before the root element of an SVG file (a byte order mark, white space, the XML declaration and other processing
+ * instructions, comments, a DOCTYPE with no internal subset), then the root element. Each of them ends at its first terminator, so
+ * the match takes linear time.
+ */
+const SVG_ROOT = /^(?:\s|<\?(?:[^?]|\?(?!>))*\?>|<!--(?:[^-]|-(?!->))*-->|<!DOCTYPE[^>[]*>)*<svg[\s/>]/
+
 /** True when `bytes` holds `expected` from `offset` on. A buffer that ends first holds nothing there. */
 function hasBytesAt(bytes: Buffer, offset: number, expected: readonly number[]): boolean {
   return expected.every((byte, index) => bytes[offset + index] === byte)
 }
 
 /**
- * The three formats an icon may have, by MIME type, each with the test of its magic bytes (PNG signature, JPEG start of image,
- * WebP's `RIFF` container holding `WEBP`). SVG is not here and never will be: it is a document that can carry script. A `Map`,
- * because the MIME type comes from the caller.
+ * The four formats an icon may have, by MIME type, each with the test of its content (PNG signature, JPEG start of image,
+ * WebP's `RIFF` container holding `WEBP`, an `<svg>` root element). ⚠️ An SVG is stored as it was sent and can carry script:
+ * it is safe only because a client draws it through an `<img>`, which runs none (ADR-103). A `Map`, because the MIME type comes
+ * from the caller.
  */
 const FORMATS = new Map<string, (bytes: Buffer) => boolean>([
   ['image/png', (bytes) => hasBytesAt(bytes, 0, PNG)],
   ['image/jpeg', (bytes) => hasBytesAt(bytes, 0, JPEG)],
-  ['image/webp', (bytes) => hasBytesAt(bytes, 0, RIFF) && hasBytesAt(bytes, 8, WEBP)]
+  ['image/webp', (bytes) => hasBytesAt(bytes, 0, RIFF) && hasBytesAt(bytes, 8, WEBP)],
+  ['image/svg+xml', (bytes) => SVG_ROOT.test(bytes.toString('utf8'))]
 ])
 
 /**
- * The icon a client sent, checked: one of the three MIME types, strict base64 (the canonical encoding and nothing else: no
+ * The icon a client sent, checked: one of the four MIME types, strict base64 (the canonical encoding and nothing else: no
  * whitespace, no URL-safe alphabet, no missing or surplus padding, no stray bits, which `Buffer.from` would quietly forgive), at
  * most 128 KB once decoded, and **bytes that really are the format the MIME type declares**. Anything else is `BAD_USER_INPUT`.
- * An empty icon fails the magic bytes.
+ * An empty icon fails the content test.
  */
 export function decodeIcon(input: IconInput): Icon {
   const hasMagicBytes = FORMATS.get(input.mime)

@@ -53,7 +53,7 @@ The reference project is the blueprint's `marketplace-dev-admin-authenticated-re
 
 ⚠️ **A service's price, frequency and terms are written together or not at all** (`readServiceBilling`, ADR-019's `service_billing_all_or_none`). The check lives in the module so that a caller's partial group is `BAD_USER_INPUT`; the table's constraint is the backstop and would answer a masked failure.
 
-⚠️ **`BODY_LIMIT` is 256 KB because a registrar's icon travels as base64 in the JSON** (128 KB of file is about 171 KB of text). Lowering it breaks the icon upload; the icon's own 128 KB cap and its magic-byte check (`src/modules/registrar/icon.mts`) are what bound it. SVG is never accepted.
+⚠️ **`BODY_LIMIT` is 256 KB because a registrar's icon travels as base64 in the JSON** (128 KB of file is about 171 KB of text). Lowering it breaks the icon upload; the icon's own 128 KB cap and its content check (`src/modules/registrar/icon.mts`) are what bound it. ⚠️ An SVG is stored as sent and can carry script: it is drawn through an `<img>` only (parent ADR-103).
 
 ## GraphQL enums and dates
 

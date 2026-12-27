@@ -143,8 +143,8 @@ describe('registrar operations over a fake PostgreSQL', () => {
         `mutation { updateRegistrar(id: "${ID}", input: { websiteUrl: "https://user:${IN_ADDRESS}@ovh.it" }) { id } }`
       ],
       [
-        'an SVG icon',
-        'mutation { createRegistrar(input: { name: "x", icon: { mime: "image/svg+xml", base64: "PHN2Zy8+" } }) { id } }'
+        'an SVG icon that is no SVG',
+        'mutation { createRegistrar(input: { name: "x", icon: { mime: "image/svg+xml", base64: "PGh0bWwvPg==" } }) { id } }'
       ],
       ['a null name on an update', `mutation { updateRegistrar(id: "${ID}", input: { name: null }) { id } }`]
     ]
