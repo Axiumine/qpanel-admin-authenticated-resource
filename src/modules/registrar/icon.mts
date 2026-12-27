@@ -35,7 +35,7 @@ function hasBytesAt(bytes: Buffer, offset: number, expected: readonly number[]):
 /**
  * The four formats an icon may have, by MIME type, each with the test of its content (PNG signature, JPEG start of image,
  * WebP's `RIFF` container holding `WEBP`, an `<svg>` root element). ⚠️ An SVG is stored as it was sent and can carry script:
- * it is safe only because a client draws it through an `<img>`, which runs none (ADR-103). A `Map`, because the MIME type comes
+ * it is safe only because a client draws it through an `<img>`, which runs none (ADR-105). A `Map`, because the MIME type comes
  * from the caller.
  */
 const FORMATS = new Map<string, (bytes: Buffer) => boolean>([
