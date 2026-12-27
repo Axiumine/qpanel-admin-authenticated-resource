@@ -1,4 +1,4 @@
-import fc from 'fast-check'
+import * as fc from 'fast-check'
 import { describe, expect, it } from 'vitest'
 
 import { MAX_LIMIT, readPaging, readSearchPattern, readSort, SEARCH_MAX, type SortArg } from '../../src/lists/lists.mts'
@@ -8,8 +8,8 @@ const argument = (max: number) =>
   fc.oneof(fc.constant(null), fc.constant(undefined), fc.integer(), fc.integer({ min: -2, max: max + 2 }))
 
 describe('readPaging', () => {
-  it('answers a page inside the bounds, which it reads again unchanged, or refuses one outside them', () => {
-    fc.assert(
+  it('answers a page inside the bounds, which it reads again unchanged, or refuses one outside them', async () => {
+    await fc.assert(
       fc.property(argument(MAX_LIMIT), argument(5), fc.integer({ min: 1, max: MAX_LIMIT }), (limit, offset, byDefault) => {
         const args = { ...(limit === undefined ? {} : { limit }), ...(offset === undefined ? {} : { offset }) }
         const outcome = outcomeOf(() => readPaging(args, byDefault), 'BAD_USER_INPUT')
@@ -47,8 +47,8 @@ const likeText = fc
   .map((characters) => characters.join(''))
 
 describe('readSearchPattern', () => {
-  it('makes a pattern that matches exactly the texts that contain what was searched', () => {
-    fc.assert(
+  it('makes a pattern that matches exactly the texts that contain what was searched', async () => {
+    await fc.assert(
       fc.property(likeText, likeText, likeText, likeText, (raw, before, after, other) => {
         const term = raw.trim()
         const pattern = readSearchPattern(raw)
@@ -68,11 +68,11 @@ describe('readSearchPattern', () => {
     )
   })
 
-  it('answers no search, a pattern or a refusal of a long text and a NUL, whatever the text', () => {
+  it('answers no search, a pattern or a refusal of a long text and a NUL, whatever the text', async () => {
     const long = fc.string({ unit: 'binary', minLength: SEARCH_MAX - 5, maxLength: SEARCH_MAX + 5 })
     const nul = fc.string().map((text) => `a\u0000${text}`)
 
-    fc.assert(
+    await fc.assert(
       fc.property(fc.oneof(fc.string({ unit: 'binary' }), long, nul, fc.constant(null), fc.constant(undefined)), (raw) => {
         const term = (raw ?? '').trim()
         const outcome = outcomeOf(() => readSearchPattern(raw), 'BAD_USER_INPUT')
@@ -93,8 +93,8 @@ describe('readSort', () => {
   )
   const defaults = [{ field: 'created', direction: 'DESC' }] as const
 
-  it("answers the caller's keys in their order, the defaults for none, and refuses a field named twice", () => {
-    fc.assert(
+  it("answers the caller's keys in their order, the defaults for none, and refuses a field named twice", async () => {
+    await fc.assert(
       fc.property(fc.option(fc.array(key, { maxLength: 4 }), { nil: null }), (raw) => {
         const outcome = outcomeOf(() => readSort(raw, defaults), 'BAD_USER_INPUT')
         const fields = (raw ?? []).map((entry) => entry.field)

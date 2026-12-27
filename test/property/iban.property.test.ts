@@ -1,4 +1,4 @@
-import fc from 'fast-check'
+import * as fc from 'fast-check'
 import { describe, expect, it } from 'vitest'
 
 import { normalizeIban } from '../../src/input/iban.mts'
@@ -25,12 +25,12 @@ const written = iban.chain((electronic) =>
 )
 
 describe('normalizeIban', () => {
-  it('answers null or a compact upper-case IBAN, which it reads again unchanged, whatever the text', () => {
+  it('answers null or a compact upper-case IBAN, which it reads again unchanged, whatever the text', async () => {
     const ibanish = fc
       .array(fc.constantFrom(...LETTERS, ...DIGITS, ...'abz .-', '\u212A', '\u017F'), { maxLength: 40 })
       .map((characters) => characters.join(''))
 
-    fc.assert(
+    await fc.assert(
       fc.property(fc.oneof(fc.string({ unit: 'binary', maxLength: 50 }), ibanish, iban), (raw) => {
         const read = normalizeIban(raw)
 
@@ -44,16 +44,16 @@ describe('normalizeIban', () => {
     )
   })
 
-  it('accepts every IBAN with the right check digits, however it is spaced and capitalised', () => {
-    fc.assert(
+  it('accepts every IBAN with the right check digits, however it is spaced and capitalised', async () => {
+    await fc.assert(
       fc.property(written, ({ electronic, text }) => {
         expect(normalizeIban(text)).toBe(electronic)
       })
     )
   })
 
-  it('catches any one digit or letter typed as another of its kind', () => {
-    fc.assert(
+  it('catches any one digit or letter typed as another of its kind', async () => {
+    await fc.assert(
       fc.property(iban, fc.nat(), fc.integer({ min: 1, max: 25 }), (electronic, seed, shift) => {
         const at = seed % electronic.length
         const typed = electronic.charAt(at)
@@ -68,10 +68,10 @@ describe('normalizeIban', () => {
     )
   })
 
-  it('catches two neighbouring digits of the account typed the wrong way round', () => {
+  it('catches two neighbouring digits of the account typed the wrong way round', async () => {
     const numeric = fc.tuple(country, fc.stringMatching(/^\d{11,30}$/u)).map(([code, body]) => withCheckDigits(code, body))
 
-    fc.assert(
+    await fc.assert(
       fc.property(numeric, fc.nat(), (electronic, seed) => {
         const at = 4 + (seed % (electronic.length - 5))
         const first = electronic.charAt(at)
