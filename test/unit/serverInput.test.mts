@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 
 import {
+  readCreatedOn,
   readServerCreate,
   readServerName,
   readServerUpdate,
@@ -42,6 +43,18 @@ describe('readServerCreate and readServerUpdate', () => {
     expect(readServerUpdate({ notes: '  ' })).toStrictEqual({ notes: null })
     expect(() => readServerUpdate({ name: null })).toThrow(BAD_USER_INPUT)
     expect(() => readServerUpdate({ notes: 'x'.repeat(10_001) })).toThrow(BAD_USER_INPUT)
+  })
+})
+
+describe('readCreatedOn', () => {
+  it('takes a calendar date, and nothing for none', () => {
+    expect(readCreatedOn('2028-02-29')).toBe('2028-02-29')
+    expect(readCreatedOn(undefined)).toBeUndefined()
+    expect(readCreatedOn(null)).toBeUndefined()
+  })
+
+  it.each(['', '2026-02-29', '2026-13-01', '28/11/2026', '2026-11-28T10:00:00Z'])('refuses %j', (raw) => {
+    expect(() => readCreatedOn(raw)).toThrow(BAD_USER_INPUT)
   })
 })
 

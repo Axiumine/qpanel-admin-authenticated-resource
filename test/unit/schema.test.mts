@@ -646,7 +646,8 @@ describe('the server schema', () => {
       monthlyPriceCurrency: 'Currency',
       renewalMonths: 'Int',
       renewalDate: 'String',
-      idIsoImage: 'ID'
+      idIsoImage: 'ID',
+      createdOn: 'String'
     })
     expect(typesOf('ServerUpdateInput')).toEqual({
       name: 'String',
@@ -666,7 +667,8 @@ describe('the server schema', () => {
       monthlyPriceCurrency: 'Currency',
       renewalMonths: 'Int',
       renewalDate: 'String',
-      idIsoImage: 'ID'
+      idIsoImage: 'ID',
+      createdOn: 'String'
     })
     expect(typesOf('ServerRaidGroup')).toEqual({ kind: 'RaidKind!', level: 'RaidLevel!', disks: '[ServerDisk!]!' })
     expect(typesOf('ServerRaidGroupInput')).toEqual({ kind: 'RaidKind!', level: 'RaidLevel!', disks: '[ServerDiskInput!]!' })

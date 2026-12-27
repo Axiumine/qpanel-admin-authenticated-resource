@@ -230,6 +230,17 @@ describe('Mutation.createServer over a fake PostgreSQL', () => {
     ])
   })
 
+  it('puts created_at on the day it is given, at the time of day of the insert', async () => {
+    const app = await start({ db: { rows: created } })
+
+    await app.post({ query: CREATE, variables: { input: { ...input, createdOn: '2024-05-01' } } })
+
+    expect(app.fakeDb.queries[1]).toEqual({
+      sql: 'insert into "qpanel"."server" ("name", "notes", "id_datacenter", "created_at") values ($1, $2, $3, ($4::date + (now() at time zone \'UTC\')::time) at time zone \'UTC\') returning *',
+      parameters: ['web1', 'rack 3', DATACENTER_ID, '2024-05-01']
+    })
+  })
+
   it('inserts the address lists it is given, canonical', async () => {
     const app = await start({ db: { rows: created } })
     const lists = { publicIpv4: ['203.0.113.5'], floatingIps: ['FD00:0::1'] }
@@ -294,6 +305,17 @@ describe('Mutation.updateServer over a fake PostgreSQL', () => {
       },
       { sql: `${SELECTED} where "qpanel"."server"."id" = $1`, parameters: [ID] }
     ])
+  })
+
+  it('moves created_at to the day it is given, keeping its time of day', async () => {
+    const app = await start({ db: { rows: updated } })
+
+    await app.post({ query: UPDATE_MUTATION, variables: { id: ID, input: { createdOn: '2024-05-01' } } })
+
+    expect(app.fakeDb.queries[0]).toEqual({
+      sql: 'update "qpanel"."server" set "created_at" = ($1::date + ("created_at" at time zone \'UTC\')::time) at time zone \'UTC\', "updated_at" = now() where "id" = $2 returning "id"',
+      parameters: ['2024-05-01', ID]
+    })
   })
 
   it('answers NOT_FOUND for a server that is not there, reading nothing after, and for an id that is not a UUID', async () => {
