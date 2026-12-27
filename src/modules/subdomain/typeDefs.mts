@@ -73,6 +73,7 @@ export const typeDefs = /* GraphQL */ `
     idAppDatabase: ID
     newDatabase: SubdomainNewDatabaseInput
     username: String!
+    authDatabase: String
     hostPattern: String
     roles: [String!]
     password: String

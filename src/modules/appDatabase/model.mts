@@ -16,6 +16,7 @@ export interface AppDatabaseUserView {
   readonly instanceName: string
   readonly engine: DbEngine
   readonly username: string
+  readonly authDatabase: string | null
   readonly hostPattern: string | null
   readonly roles: readonly string[]
   readonly hasPassword: boolean
@@ -74,6 +75,7 @@ export function toAppDatabaseUser(row: AppDatabaseUserRow): AppDatabaseUserView 
     instanceName: row.instanceName,
     engine: row.engine,
     username: row.username,
+    authDatabase: row.authDatabase,
     hostPattern: row.hostPattern,
     roles: row.roles,
     hasPassword: row.idSecret !== null,
