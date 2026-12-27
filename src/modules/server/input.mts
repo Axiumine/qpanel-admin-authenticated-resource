@@ -18,7 +18,8 @@ const PREFIX_LENGTH = /^(?:[1-9]\d?|1[01]\d|12[0-8])$/
 const hostOf = (isFamily: (address: string) => boolean) => (text: string) => {
   const address = normalizeAddress(text)
 
-  return address !== null && isFamily(address) ? address : null
+  // Text that is no address is `null` here, and `isFamily` takes neither family for the word `null`.
+  return isFamily(String(address)) ? address : null
 }
 
 const ipv4Host = hostOf(isIPv4)
