@@ -1,6 +1,6 @@
 import { isIP } from 'node:net'
 
-import fc from 'fast-check'
+import * as fc from 'fast-check'
 import { describe, expect, it } from 'vitest'
 
 import {
@@ -89,8 +89,8 @@ const DOMAINS = [
 const domainName = fc.constantFrom(...DOMAINS)
 
 describe('normalizeDomainName', () => {
-  it('answers null or a storable ASCII name, which it stores again unchanged, whatever the text', () => {
-    fc.assert(
+  it('answers null or a storable ASCII name, which it stores again unchanged, whatever the text', async () => {
+    await fc.assert(
       fc.property(fc.oneof(anyText, asciiName, typedName), (raw) => {
         const name = normalizeDomainName(raw)
 
@@ -110,15 +110,15 @@ describe('normalizeDomainName', () => {
     )
   })
 
-  it('stores every ASCII name in lower case, however it is capitalised, with or without the final dot', () => {
-    fc.assert(
+  it('stores every ASCII name in lower case, however it is capitalised, with or without the final dot', async () => {
+    await fc.assert(
       fc.property(asciiName, fc.boolean(), (name, dot) => {
         expect(normalizeDomainName(`${name.toUpperCase()}${dot ? '.' : ''}`)).toBe(name)
       })
     )
   })
 
-  it('refuses a name with any character that is not a letter, a digit, a mark, a dot or a hyphen, wherever it is', () => {
+  it('refuses a name with any character that is not a letter, a digit, a mark, a dot or a hyphen, wherever it is', async () => {
     const forbidden = fc
       .oneof(
         fc.constantFrom(...' /?#%@:[]\\_*\t\n', '\u0000', '\u00AD', '\u00B7', '\u2044', '\u3002', '\uFF0E', '\u200D'),
@@ -126,7 +126,7 @@ describe('normalizeDomainName', () => {
       )
       .filter((character) => !/^[\p{L}\p{N}\p{M}.-]+$/u.test(character))
 
-    fc.assert(
+    await fc.assert(
       fc.property(asciiName, forbidden, fc.nat(), (name, character, seed) => {
         const at = seed % (name.length + 1)
 
@@ -135,8 +135,8 @@ describe('normalizeDomainName', () => {
     )
   })
 
-  it('stores the same name when the person types back what is shown to them', () => {
-    fc.assert(
+  it('stores the same name when the person types back what is shown to them', async () => {
+    await fc.assert(
       fc.property(typedName, (raw) => {
         const name = normalizeDomainName(raw)
 
@@ -148,10 +148,10 @@ describe('normalizeDomainName', () => {
     )
   })
 
-  it('refuses every name with a vulgar fraction or a Catalan l with a middle dot, wherever it stands', () => {
+  it('refuses every name with a vulgar fraction or a Catalan l with a middle dot, wherever it stands', async () => {
     const untypeable = fc.constantFrom('\u00BC', '\u00BD', '\u00BE', '\u013F', '\u0140', '\u2150', '\u2153', '\u215F', '\u2189')
 
-    fc.assert(
+    await fc.assert(
       fc.property(typedName, untypeable, fc.nat(), (raw, character, seed) => {
         const at = seed % (raw.length + 1)
         const name = `${raw.slice(0, at)}${character}${raw.slice(at)}`
@@ -162,12 +162,12 @@ describe('normalizeDomainName', () => {
     )
   })
 
-  it('stores the composed and the decomposed spelling of a name as one', () => {
+  it('stores the composed and the decomposed spelling of a name as one', async () => {
     const word = fc
       .array(fc.constantFrom(...'abcdeéèêüöñåçø', '\u0301', '\u0308'), { minLength: 1, maxLength: 8 })
       .map((characters) => `a${characters.join('')}`)
 
-    fc.assert(
+    await fc.assert(
       fc.property(word, word, (first, second) => {
         const raw = `${first}.${second}`
 
@@ -178,8 +178,8 @@ describe('normalizeDomainName', () => {
 })
 
 describe('normalizeSubdomainLabel', () => {
-  it('answers null, the apex or a label that makes a storable FQDN and is stored again unchanged', () => {
-    fc.assert(
+  it('answers null, the apex or a label that makes a storable FQDN and is stored again unchanged', async () => {
+    await fc.assert(
       fc.property(fc.oneof(anyText, label, typedLabel, fc.constant(APEX_LABEL)), domainName, (raw, domain) => {
         const stored = normalizeSubdomainLabel(raw, domain)
 
@@ -196,8 +196,8 @@ describe('normalizeSubdomainLabel', () => {
 
 describe('normalizeHost', () => {
   // Found by this file: the Kelvin sign lower-cases to a plain `k`, so `K` was stored as a host that nobody typed.
-  it('never stores a host that was typed with a non-ASCII character: it is stored as typed, or it is refused', () => {
-    fc.assert(
+  it('never stores a host that was typed with a non-ASCII character: it is stored as typed, or it is refused', async () => {
+    await fc.assert(
       fc.property(fc.oneof(anyText, typedName), (raw) => {
         if (/[^\u0000-\u007f]/u.test(raw)) expect(normalizeHost(raw)).toBeNull()
       }),
@@ -205,8 +205,8 @@ describe('normalizeHost', () => {
     )
   })
 
-  it('answers null or a lower-case ASCII host with no scheme, path or user, which it stores again unchanged', () => {
-    fc.assert(
+  it('answers null or a lower-case ASCII host with no scheme, path or user, which it stores again unchanged', async () => {
+    await fc.assert(
       fc.property(fc.oneof(anyText, asciiName, label, typedName), (raw) => {
         const host = normalizeHost(raw)
 
@@ -220,8 +220,8 @@ describe('normalizeHost', () => {
     )
   })
 
-  it('takes every IP literal in lower case and refuses it with a zone id', () => {
-    fc.assert(
+  it('takes every IP literal in lower case and refuses it with a zone id', async () => {
+    await fc.assert(
       fc.property(fc.oneof(fc.ipV4(), fc.ipV6()), fc.stringMatching(/^[a-z0-9]{1,8}$/u), (address, zone) => {
         expect(normalizeHost(address.toUpperCase())).toBe(address.toLowerCase())
         expect(normalizeHost(`${address}%${zone}`)).toBeNull()
@@ -244,12 +244,12 @@ function groupsOf(address: string): number[] {
 }
 
 describe('normalizeAddress', () => {
-  it('answers null or an address it stores again unchanged, whatever the text', () => {
+  it('answers null or an address it stores again unchanged, whatever the text', async () => {
     const addressish = fc
       .array(fc.constantFrom(...'0123456789abcdefABCDEF:.%/[] ', '::', '1.2.3.4', 'localhost'), { maxLength: 20 })
       .map((pieces) => pieces.join(''))
 
-    fc.assert(
+    await fc.assert(
       fc.property(fc.oneof(anyText, addressish), (raw) => {
         const address = normalizeAddress(raw)
 
@@ -262,10 +262,10 @@ describe('normalizeAddress', () => {
     )
   })
 
-  it('stores every spelling of an IPv6 address as one canonical form of the same address', () => {
+  it('stores every spelling of an IPv6 address as one canonical form of the same address', async () => {
     const group = fc.oneof(fc.constant(0), fc.integer({ min: 0, max: 0xffff }))
 
-    fc.assert(
+    await fc.assert(
       fc.property(fc.array(group, { minLength: 8, maxLength: 8 }), (groups) => {
         const short = groups.map((value) => value.toString(16)).join(':')
         const long = groups.map((value) => value.toString(16).padStart(4, '0').toUpperCase()).join(':')
@@ -280,8 +280,8 @@ describe('normalizeAddress', () => {
 })
 
 describe('toAsciiSearch', () => {
-  it('leaves ASCII as typed and converting twice changes nothing more', () => {
-    fc.assert(
+  it('leaves ASCII as typed and converting twice changes nothing more', async () => {
+    await fc.assert(
       fc.property(anyText, (raw) => {
         const term = toAsciiSearch(raw)
 
@@ -292,8 +292,8 @@ describe('toAsciiSearch', () => {
     )
   })
 
-  it('finds a stored name by what is shown for it', () => {
-    fc.assert(
+  it('finds a stored name by what is shown for it', async () => {
+    await fc.assert(
       fc.property(typedName, (raw) => {
         const name = normalizeDomainName(raw)
 

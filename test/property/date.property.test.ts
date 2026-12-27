@@ -1,4 +1,4 @@
-import fc from 'fast-check'
+import * as fc from 'fast-check'
 import { describe, expect, it } from 'vitest'
 
 import {
@@ -26,10 +26,10 @@ const instant = fc
   .map((date) => date.getTime())
 
 describe('readCalendarDate', () => {
-  it('answers null or the very text it was given, whatever the text', () => {
+  it('answers null or the very text it was given, whatever the text', async () => {
     const dateish = fc.stringMatching(/^\s?\d{3,5}-\d{1,3}-\d{1,3}[\sTZ]?$/u)
 
-    fc.assert(
+    await fc.assert(
       fc.property(fc.oneof(fc.string({ unit: 'binary', maxLength: 20 }), dateish), (text) => {
         expect([null, text]).toContain(readCalendarDate(text))
       }),
@@ -37,12 +37,12 @@ describe('readCalendarDate', () => {
     )
   })
 
-  it('accepts a date written YYYY-MM-DD exactly when the calendar has that day', () => {
+  it('accepts a date written YYYY-MM-DD exactly when the calendar has that day', async () => {
     const year = fc.integer({ min: 1000, max: 9999 })
     const month = fc.oneof(fc.integer({ min: 0, max: 13 }), fc.integer({ min: 0, max: 99 }))
     const day = fc.oneof(fc.integer({ min: 0, max: 32 }), fc.integer({ min: 27, max: 32 }), fc.integer({ min: 0, max: 99 }))
 
-    fc.assert(
+    await fc.assert(
       fc.property(year, month, day, (y, m, d) => {
         const text = `${y}-${two(m)}-${two(d)}`
         const real = m >= 1 && m <= 12 && d >= 1 && d <= daysIn(y, m)
@@ -55,8 +55,8 @@ describe('readCalendarDate', () => {
 })
 
 describe('the days of an instant', () => {
-  it('puts every instant inside the 24 hours of its own UTC date', () => {
-    fc.assert(
+  it('puts every instant inside the 24 hours of its own UTC date', async () => {
+    await fc.assert(
       fc.property(instant, (now) => {
         const date = utcDate(now)
         const start = startOfUtcDate(date).getTime()
@@ -72,8 +72,8 @@ describe('the days of an instant', () => {
     )
   })
 
-  it('counts back the days it added', () => {
-    fc.assert(
+  it('counts back the days it added', async () => {
+    await fc.assert(
       fc.property(instant, fc.integer({ min: -3650, max: 3650 }), (now, days) => {
         const date = utcDateAfter(now, days)
 
@@ -83,13 +83,13 @@ describe('the days of an instant', () => {
     )
   })
 
-  it('goes back one calendar year, to the same month, day and time, or to 28 February from a 29th', () => {
+  it('goes back one calendar year, to the same month, day and time, or to 28 February from a 29th', async () => {
     const leapDay = fc
       .tuple(fc.integer({ min: 300, max: 2400 }), fc.integer({ min: 0, max: 86_399_999 }))
       .map(([four, time]) => Date.UTC(four * 4, 1, 29) + time)
       .filter((now) => new Date(now).getUTCDate() === 29)
 
-    fc.assert(
+    await fc.assert(
       fc.property(fc.oneof(instant, leapDay), (now) => {
         const from = new Date(now)
         const year = from.getUTCFullYear() - 1

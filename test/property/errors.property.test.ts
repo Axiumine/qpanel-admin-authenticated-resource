@@ -1,6 +1,6 @@
 import { withholdText } from '@axiumine/qpanel-common/observability/sentry'
 import type { ErrorEvent } from '@sentry/node'
-import fc from 'fast-check'
+import * as fc from 'fast-check'
 import { describe, expect, it } from 'vitest'
 
 import { AppError } from '../../src/errors/appError.mts'
@@ -46,8 +46,8 @@ const thrown = fc.oneof(
 const anything = fc.anything({ withBigInt: true, withDate: true, withMap: true, withNullPrototype: true, withSet: true })
 
 describe('classifyError', () => {
-  it('answers a code of the contract for anything thrown', () => {
-    fc.assert(
+  it('answers a code of the contract for anything thrown', async () => {
+    await fc.assert(
       fc.property(fc.oneof(anything, thrown, fc.record({ status: anything, code: anything })), (error) => {
         expect(CODES).toContain(classifyError(error))
       }),
@@ -55,8 +55,8 @@ describe('classifyError', () => {
     )
   })
 
-  it('reads nothing of an error but its status and its code', () => {
-    fc.assert(
+  it('reads nothing of an error but its status and its code', async () => {
+    await fc.assert(
       fc.property(status, sqlState, secret, anything, (httpStatus, code, message, extra) => {
         const error = Object.assign(new Error(message), { status: httpStatus, code, extra, detail: message })
 
@@ -67,8 +67,8 @@ describe('classifyError', () => {
 })
 
 describe('summarizeError', () => {
-  it('says a name and at most a code, never the words of the error', () => {
-    fc.assert(
+  it('says a name and at most a code, never the words of the error', async () => {
+    await fc.assert(
       fc.property(fc.oneof(foreignError, secret, fc.record({ message: secret, stack: secret })), (error) => {
         // `foreignError` draws its code from random text, which never holds the mark.
         const summary = summarizeError(error)
@@ -100,8 +100,8 @@ describe('createFormatError', () => {
     { requiredKeys: ['message'], noNullPrototype: true }
   )
 
-  it('lets out a code and its fixed message alone, and reports exactly what it masks', () => {
-    fc.assert(
+  it('lets out a code and its fixed message alone, and reports exactly what it masks', async () => {
+    await fc.assert(
       fc.property(formatted, thrown, (wire, error) => {
         const reported: unknown[] = []
         const answer = createFormatError((cause) => reported.push(cause))(wire, error)
@@ -120,7 +120,7 @@ describe('createFormatError', () => {
 describe('createErrorHandler', () => {
   it('turns anything thrown into the status and body of one code, and never throws it again', async () => {
     await fc.assert(
-      fc.asyncProperty(thrown, async (error) => {
+      fc.property(thrown, async (error) => {
         const reported: unknown[] = []
         const handler = createErrorHandler((cause) => reported.push(cause))
         const ctx: { status?: number; body?: unknown } = {}
@@ -157,8 +157,8 @@ describe('withholdText', () => {
     )
     .map((fields) => ({ ...fields, type: undefined }) as ErrorEvent)
 
-  it('sends nothing said in words, keeps the classes, and leaves the event it was given alone', () => {
-    fc.assert(
+  it('sends nothing said in words, keeps the classes, and leaves the event it was given alone', async () => {
+    await fc.assert(
       fc.property(event, (given) => {
         const before = structuredClone(given)
         const sent = withholdText(given)
