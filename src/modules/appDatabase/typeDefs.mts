@@ -40,6 +40,11 @@ export const typeDefs = /* GraphQL */ `
     username: String!
 
     """
+    MongoDB's authSource: the database the user authenticates against. Null when none is stored, and for the other engines.
+    """
+    authDatabase: String
+
+    """
     MySQL's host part ('%' by default). Null for the other engines.
     """
     hostPattern: String
@@ -111,15 +116,16 @@ export const typeDefs = /* GraphQL */ `
   }
 
   """
-  A new application database user: the same fields as a management account but the authDatabase. username is 1 to 128 characters and
-  unique on the database. hostPattern (up to 255 characters of letters, digits and . - _ : / %) is for MYSQL instances, where it defaults
-  to '%', and must be null for the others. roles is up to 100 entries of 1 to 500 characters each, free entries allowed; left out it is
-  empty. password is written, never read: left out or null, the user has none; a string is stored encrypted (1 byte to 64 KB, kept
-  exactly as typed, no trimming).
+  A new application database user: the same fields as a management account. username is 1 to 128 characters and unique on the
+  database. authDatabase (up to 64 characters) is for MONGODB instances and must be null for the others. hostPattern (up to 255
+  characters of letters, digits and . - _ : / %) is for MYSQL instances, where it defaults to '%', and must be null for the others.
+  roles is up to 100 entries of 1 to 500 characters each, free entries allowed; left out it is empty. password is written, never read:
+  left out or null, the user has none; a string is stored encrypted (1 byte to 64 KB, kept exactly as typed, no trimming).
   """
   input AppDatabaseUserInput {
     idAppDatabase: ID!
     username: String!
+    authDatabase: String
     hostPattern: String
     roles: [String!]
     password: String
@@ -127,12 +133,13 @@ export const typeDefs = /* GraphQL */ `
   }
 
   """
-  What updateAppDatabaseUser changes. A user stays in its database. A field that is absent stays as it is; hostPattern (a MySQL user takes
-  '%') and notes accept null (or a blank text) to clear the value; username and roles take no null. password: absent leaves the stored
-  password alone, null removes it, a string replaces it (or stores the first one).
+  What updateAppDatabaseUser changes. A user stays in its database. A field that is absent stays as it is; authDatabase, hostPattern (a
+  MySQL user takes '%') and notes accept null (or a blank text) to clear the value; username and roles take no null. password: absent
+  leaves the stored password alone, null removes it, a string replaces it (or stores the first one).
   """
   input AppDatabaseUserUpdateInput {
     username: String
+    authDatabase: String
     hostPattern: String
     roles: [String!]
     password: String

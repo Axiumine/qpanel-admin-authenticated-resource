@@ -78,7 +78,7 @@ async function clean() {
 }
 
 const DATABASE_FIELDS = 'id idDbInstance name createdAt updatedAt'
-const USER_FIELDS = `id idAppDatabase databaseName idDbInstance instanceName engine username hostPattern roles hasPassword secretId
+const USER_FIELDS = `id idAppDatabase databaseName idDbInstance instanceName engine username authDatabase hostPattern roles hasPassword secretId
   knownRoles unknownRoles notes createdAt updatedAt`
 const CREATE_DATABASE = `mutation ($input: AppDatabaseInput!) { createAppDatabase(input: $input) { ${DATABASE_FIELDS} } }`
 const UPDATE_DATABASE = `mutation ($id: ID!, $input: AppDatabaseUpdateInput!) { updateAppDatabase(id: $id, input: $input) { ${DATABASE_FIELDS} } }`
@@ -117,6 +117,7 @@ interface AppUser {
   instanceName: string
   engine: string
   username: string
+  authDatabase: string | null
   hostPattern: string | null
   roles: string[]
   hasPassword: boolean
@@ -352,6 +353,7 @@ describe('createAppDatabaseUser', () => {
   it('stores the password encrypted for the purpose of an application user, answers the user without it, and reveals it back', async () => {
     const created = await createDatabase(await instance('mongo', 'mongodb'), 'shop')
     const user = await createUser(created.id, {
+      authDatabase: ' admin ',
       roles: ['readWrite@shop', 'my-own-role'],
       password: FAKE,
       notes: ' the web app '
@@ -363,6 +365,7 @@ describe('createAppDatabaseUser', () => {
       instanceName: `${PREFIX}mongo`,
       engine: 'MONGODB',
       username: 'app',
+      authDatabase: 'admin',
       hostPattern: null,
       roles: ['readWrite@shop', 'my-own-role'],
       hasPassword: true,
