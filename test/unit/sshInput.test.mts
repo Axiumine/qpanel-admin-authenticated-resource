@@ -122,6 +122,7 @@ describe('readSshUserCreate', () => {
   it('reads the least a user is', () => {
     expect(user()).toStrictEqual({
       values: { username: 'ada' },
+      password: undefined,
       logins: [{ values: { methods: 'password' }, secrets: NOTHING }],
       keys: []
     })
@@ -177,9 +178,42 @@ describe('readSshUserCreate', () => {
   })
 })
 
+describe('the account of an SSH user', () => {
+  it('reads a shell and a note trimmed, and the password as typed, on a new user and in a patch', () => {
+    const input = { shell: ' /bin/bash ', notes: ' the deploy account ', password: FAKE }
+    const values = { shell: '/bin/bash', notes: 'the deploy account' }
+
+    expect(user(input)).toMatchObject({ values: { username: 'ada', ...values }, password: FAKE })
+    expect(readSshUserUpdate(input)).toStrictEqual({ values, password: FAKE, logins: undefined })
+  })
+
+  it('removes all three with null, and the shell and the note with a blank', () => {
+    expect(readSshUserUpdate({ shell: null, notes: null, password: null })).toStrictEqual({
+      values: { shell: null, notes: null },
+      password: null,
+      logins: undefined
+    })
+    expect(readSshUserUpdate({ shell: ' ', notes: '' }).values).toStrictEqual({ shell: null, notes: null })
+  })
+
+  it('takes a shell of 255 characters', () => {
+    expect(readSshUserUpdate({ shell: 'a'.repeat(255) }).values.shell).toHaveLength(255)
+  })
+
+  it.each([
+    ['a shell that is too long', { shell: 'a'.repeat(256) }],
+    ['a shell of two lines', { shell: '/bin/sh\n/bin/bash' }],
+    ['a shell with a control character', { shell: '/bin/\u0001sh' }],
+    ['an empty password', { password: '' }]
+  ])('refuses %s', (_label, input) => {
+    expect(codeOf(() => user(input))).toBe('BAD_USER_INPUT')
+    expect(codeOf(() => readSshUserUpdate(input))).toBe('BAD_USER_INPUT')
+  })
+})
+
 describe('readSshUserUpdate', () => {
   it('writes nothing for an empty patch', () => {
-    expect(readSshUserUpdate({})).toStrictEqual({ values: {}, logins: undefined })
+    expect(readSshUserUpdate({})).toStrictEqual({ values: {}, password: undefined, logins: undefined })
   })
 
   it('reads what it names: the ways in order, each with the id, in lower case, of the way it rewrites', () => {
@@ -193,6 +227,7 @@ describe('readSshUserUpdate', () => {
       })
     ).toStrictEqual({
       values: { username: 'b' },
+      password: undefined,
       logins: [
         { id: undefined, values: { methods: 'publickey' }, secrets: NOTHING },
         { id: ID, values: { methods: 'password', notes: 'x' }, secrets: { password: FAKE, otp: null } }

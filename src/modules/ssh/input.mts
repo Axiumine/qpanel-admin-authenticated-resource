@@ -24,6 +24,9 @@ export const SSH_KEY_LOCATION_MAX = 512
 export const SSH_PUBLIC_KEY_MAX = 16_384
 /** The comment at the end of a key line (`user@host`, a date, a name): a few words, not a place to keep text. */
 export const SSH_KEY_COMMENT_MAX = 256
+/** A shell is a path or a name on one line: no control character. */
+export const SSH_SHELL_MAX = 255
+const SHELL = /^\P{Cc}*$/u
 export const SSH_KEYS_PER_USER_CREATE_MAX = 16
 export const SSH_IDENTITIES_PER_USER_MAX = 16
 /** `ssh_address_position_range`: places 0 to 7. */
@@ -92,6 +95,9 @@ export type SshLoginUpdateInput = SshLoginInput & { readonly id?: string | null 
 export interface SshUserFieldsInput {
   readonly username?: string | null
   readonly logins?: readonly SshLoginUpdateInput[] | null
+  readonly shell?: string | null
+  readonly password?: string | null
+  readonly notes?: string | null
 }
 
 export interface SshKeyFieldsInput {
@@ -111,10 +117,15 @@ export interface SshUserCreateInput {
   readonly username: string
   readonly logins: readonly SshLoginInput[]
   readonly keys?: readonly SshKeyCreateInput[] | null
+  readonly shell?: string | null
+  readonly password?: string | null
+  readonly notes?: string | null
 }
 
 export interface SshUserValues {
   username?: string
+  shell?: string | null
+  notes?: string | null
 }
 
 export interface SshLoginValues {
@@ -162,12 +173,16 @@ export type SshLoginUpdate = SshLoginWrite & { readonly id: string | undefined }
 
 export interface SshUserCreate {
   readonly values: SshUserValues & { readonly username: string }
+  /** The account's own password. */
+  readonly password: SecretPatch
   readonly logins: readonly SshLoginWrite[]
   readonly keys: readonly SshKeyCreate[]
 }
 
 export interface SshUserUpdate {
   readonly values: SshUserValues
+  /** The account's own password. */
+  readonly password: SecretPatch
   /** The user's ways as they are to be, in order, or `undefined` to leave them alone. */
   readonly logins: readonly SshLoginUpdate[] | undefined
 }
@@ -223,9 +238,19 @@ function readSshUsername(raw: string | null): string {
   return username
 }
 
+/** The columns of a user the input names besides the name, each validated. */
+function readSshAccountValues(input: SshUserFieldsInput): SshUserValues {
+  const values: SshUserValues = {}
+
+  if (input.shell !== undefined) values.shell = readLine(input.shell, SSH_SHELL_MAX, SHELL)
+  if (input.notes !== undefined) values.notes = readNotes(input.notes)
+
+  return values
+}
+
 /** The columns of a user the input names, each validated. */
 function readSshUserValues(input: SshUserFieldsInput): SshUserValues {
-  const values: SshUserValues = {}
+  const values: SshUserValues = readSshAccountValues(input)
 
   if (input.username !== undefined) values.username = readSshUsername(input.username)
 
@@ -347,7 +372,8 @@ export function readSshUserCreate(input: SshUserCreateInput): SshUserCreate {
   if (keys.length > SSH_KEYS_PER_USER_CREATE_MAX) throw new AppError('BAD_USER_INPUT')
 
   return {
-    values: { username: readSshUsername(input.username) },
+    values: { ...readSshAccountValues(input), username: readSshUsername(input.username) },
+    password: readSecretPatch(input.password),
     logins: readLogins(input.logins).map(readSshLogin),
     keys: keys.map(readSshKeyCreate)
   }
@@ -356,6 +382,7 @@ export function readSshUserCreate(input: SshUserCreateInput): SshUserCreate {
 export function readSshUserUpdate(input: SshUserFieldsInput): SshUserUpdate {
   return {
     values: readSshUserValues(input),
+    password: readSecretPatch(input.password),
     logins: input.logins === undefined ? undefined : readLoginUpdates(input.logins)
   }
 }

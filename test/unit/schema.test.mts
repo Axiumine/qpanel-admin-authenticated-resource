@@ -771,6 +771,10 @@ describe('the SSH schema', () => {
       logins: '[SshLogin!]!',
       keys: '[SshKey!]!',
       identities: '[SshIdentity!]!',
+      shell: 'String',
+      notes: 'String',
+      hasPassword: 'Boolean!',
+      passwordSecretId: 'ID',
       ...timestamps
     })
     expect(typesOf('SshLogin')).toEqual({
@@ -820,11 +824,17 @@ describe('the SSH schema', () => {
       idServer: 'ID!',
       username: 'String!',
       logins: '[SshLoginInput!]!',
-      keys: '[SshKeyInput!]'
+      keys: '[SshKeyInput!]',
+      shell: 'String',
+      password: 'String',
+      notes: 'String'
     })
     expect(typesOf('SshUserUpdateInput')).toEqual({
       username: 'String',
-      logins: '[SshLoginUpdateInput!]'
+      logins: '[SshLoginUpdateInput!]',
+      shell: 'String',
+      password: 'String',
+      notes: 'String'
     })
     const way = { methods: '[SshAuthMethod!]!', password: 'String', otp: 'String', notes: 'String' }
 
