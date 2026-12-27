@@ -1,5 +1,5 @@
 import type { Database } from '@axiumine/qpanel-common/db/schema'
-import { type Kysely, sql } from 'kysely'
+import { type Kysely, type RawBuilder, sql } from 'kysely'
 
 import type { RequestContext } from '../../context.mts'
 import { orNotFound, readId, readReferenceId } from '../../input/id.mts'
@@ -40,7 +40,7 @@ import {
   requireGpus,
   requireIsoImage
 } from './hardware.mts'
-import { readServerCreate, readServerUpdate, type ServerCreateInput, type ServerUpdateInput } from './input.mts'
+import { readCreatedOn, readServerCreate, readServerUpdate, type ServerCreateInput, type ServerUpdateInput } from './input.mts'
 import { type ServerView, toServer } from './model.mts'
 import { diskTotalGb, isoImageMatches, isoImageSort, serverRows, serversWithDatacenter } from './query.mts'
 import { insertReverseDns, readReverseDns, replaceReverseDns, requireHeld, reverseDnsOfServer } from './reverseDns.mts'
@@ -140,6 +140,10 @@ export async function getServer(_parent: unknown, args: { id: string }, { db }: 
   return await loadServer(db, readId(args.id))
 }
 
+/** `instant` moved to the UTC day `day`. Its time of day stays, so a server given the day it already has is not changed. */
+const onDay = (day: string, instant: RawBuilder<unknown>) =>
+  sql<Date>`(${day}::date + (${instant} at time zone 'UTC')::time) at time zone 'UTC'`
+
 /**
  * `Mutation.createServer`. The datacenter must exist (`NOT_FOUND`: it is the parent). A name already used in the datacenter, in any
  * case, is the unique violation: `CONFLICT`.
@@ -151,6 +155,7 @@ export async function createServer(
 ): Promise<ServerView> {
   const idDatacenter = readId(args.input.idDatacenter)
   const values = readServerCreate(args.input)
+  const createdOn = readCreatedOn(args.input.createdOn)
   const disks = readDisks(args.input.disks ?? null)
   const raidGroups = readRaidGroups(args.input.raidGroups ?? null)
   const gpus = readGpus(args.input.gpus ?? null)
@@ -165,7 +170,7 @@ export async function createServer(
   const insert = async (executor: Kysely<Database>) => {
     const created = await executor
       .insertInto('server')
-      .values({ ...values, idDatacenter })
+      .values({ ...values, idDatacenter, ...(createdOn !== undefined && { createdAt: onDay(createdOn, sql`now()`) }) })
       .returningAll()
       .executeTakeFirstOrThrow()
 
@@ -192,6 +197,7 @@ export async function updateServer(
 ): Promise<ServerView> {
   const id = readId(args.id)
   const values = readServerUpdate(args.input)
+  const createdOn = readCreatedOn(args.input.createdOn)
 
   const disks = args.input.disks === undefined ? undefined : readDisks(args.input.disks)
   const raidGroups = args.input.raidGroups === undefined ? undefined : readRaidGroups(args.input.raidGroups)
@@ -205,7 +211,11 @@ export async function updateServer(
     orNotFound(
       await executor
         .updateTable('server')
-        .set({ ...values, updatedAt: sql`now()` })
+        .set({
+          ...values,
+          ...(createdOn !== undefined && { createdAt: onDay(createdOn, sql.ref('createdAt')) }),
+          updatedAt: sql`now()`
+        })
         .where('id', '=', id)
         .returning('id')
         .executeTakeFirst()
