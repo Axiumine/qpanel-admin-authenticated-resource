@@ -242,9 +242,10 @@ a foreign client has none, so no checksum is asked.
 - Every id is a UUID. A text that is not one names no row: `NOT_FOUND`.
 
 **Registrar icon.** This API takes JSON only (Apollo's `csrfPrevention`, no multipart), so `createRegistrar` and `updateRegistrar` take `icon: { mime, base64 }`: `mime` is
-`image/png`, `image/jpeg` or `image/webp`; `base64` is the file in strict standard base64 (the canonical encoding only: no whitespace, no URL-safe alphabet, no missing or
-surplus padding); the decoded file is at most 128 KB; and **its magic bytes must be the format `mime` declares** (PNG signature, JPEG `FF D8 FF`, WebP `RIFF....WEBP`). SVG and
-anything else is `BAD_USER_INPUT` (`src/modules/registrar/icon.mts`). On a create, an absent or `null` icon means none; on an update, **absent leaves the icon alone, `null`
+`image/png`, `image/jpeg`, `image/webp` or `image/svg+xml`; `base64` is the file in strict standard base64 (the canonical encoding only: no whitespace, no URL-safe alphabet, no missing or
+surplus padding); the decoded file is at most 128 KB; and **its content must be the format `mime` declares** (PNG signature, JPEG `FF D8 FF`, WebP `RIFF....WEBP`, an `<svg>` root
+element). ⚠️ An SVG can carry script and is stored as sent: a client draws it through an `<img>` only (parent ADR-105).
+Anything else is `BAD_USER_INPUT` (`src/modules/registrar/icon.mts`). On a create, an absent or `null` icon means none; on an update, **absent leaves the icon alone, `null`
 removes it**. The registrar answers `iconDataUrl` (`data:<mime>;base64,...`, `null` without an icon) for an `<img>`. ⚠️ **Phase 11 (nginx): the CSP needs `img-src 'self' data:`**
 or the icons do not render. The request body limit is 256 KB (`BODY_LIMIT`) for the icon's sake: 128 KB of file is about 171 KB of base64.
 

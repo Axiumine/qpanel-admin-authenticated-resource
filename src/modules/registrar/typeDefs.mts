@@ -51,9 +51,9 @@ export const typeDefs = /* GraphQL */ `
   }
 
   """
-  An icon, uploaded as JSON (this API takes no multipart upload). mime is image/png, image/jpeg or image/webp; base64 is the
-  file's bytes in standard base64 with padding, at most 128 KB once decoded, and they must be the format mime declares. SVG is
-  refused.
+  An icon, uploaded as JSON (this API takes no multipart upload). mime is image/png, image/jpeg, image/webp or image/svg+xml;
+  base64 is the file's bytes in standard base64 with padding, at most 128 KB once decoded, and they must be the format mime
+  declares. Draw an SVG through an <img> only: it can carry script.
   """
   input IconInput {
     mime: String!

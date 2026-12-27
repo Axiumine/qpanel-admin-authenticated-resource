@@ -19,7 +19,8 @@ function webp(size = 32): Buffer {
 const formats: [string, Buffer][] = [
   ['image/png', file(PNG_HEAD)],
   ['image/jpeg', file(JPEG_HEAD)],
-  ['image/webp', webp()]
+  ['image/webp', webp()],
+  ['image/svg+xml', Buffer.from('<svg xmlns="http://www.w3.org/2000/svg"/>')]
 ]
 
 describe('decodeIcon', () => {
@@ -33,13 +34,14 @@ describe('decodeIcon', () => {
   it.each([
     ['the shortest PNG there can be (its signature)', 'image/png', Buffer.from(PNG_HEAD)],
     ['the shortest JPEG there can be', 'image/jpeg', Buffer.from(JPEG_HEAD)],
-    ['the shortest WebP there can be', 'image/webp', webp(12)]
+    ['the shortest WebP there can be', 'image/webp', webp(12)],
+    ['the shortest SVG there can be', 'image/svg+xml', Buffer.from('<svg>')]
   ])('accepts %s', (_label, mime, bytes) => {
     expect(decodeIcon({ mime, base64: bytes.toString('base64') }).bytes.equals(bytes)).toBe(true)
   })
 
   it.each([
-    ['SVG', 'image/svg+xml'],
+    ['an SVG MIME type without its suffix', 'image/svg'],
     ['GIF', 'image/gif'],
     ['an upper-case MIME type', 'IMAGE/PNG'],
     ['a MIME type with parameters', 'image/png; charset=binary'],
@@ -125,6 +127,43 @@ describe('decodeIcon', () => {
     expect(() => decodeIcon({ mime: 'image/png', base64: file(PNG_HEAD, ICON_MAX_BYTES + 1).toString('base64') })).toThrow(
       BAD_USER_INPUT
     )
+  })
+})
+
+describe('decodeIcon: an SVG', () => {
+  const decode = (text: string) => decodeIcon({ mime: 'image/svg+xml', base64: Buffer.from(text).toString('base64') })
+
+  const DOCTYPE = '<!DOCTYPE svg PUBLIC "-//W3C//DTD SVG 1.1//EN" "http://www.w3.org/Graphics/SVG/1.1/DTD/svg11.dtd">'
+
+  it.each([
+    ['attributes on its root', '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1 1"></svg>'],
+    ['a line break after the name of its root', '<svg\nviewBox="0 0 1 1"/>'],
+    ['a byte order mark', '\uFEFF<svg/>'],
+    ['white space in front', ' \r\n\t<svg/>'],
+    ['an XML declaration', '<?xml version="1.0" encoding="UTF-8"?>\n<svg/>'],
+    ['a question mark inside a processing instruction', '<?x a?b?><svg/>'],
+    ['comments, one with hyphens inside', '<!-- made-by - hand -->\n<!----><svg/>'],
+    ['a DOCTYPE', `${DOCTYPE}\n<svg/>`],
+    ['all of them together', `<?xml version="1.0"?>\n<!-- logo -->\n${DOCTYPE}\n<svg/>`]
+  ])('accepts %s', (_label, text) => {
+    expect(decode(text).mime).toBe('image/svg+xml')
+  })
+
+  it.each([
+    ['text in front of the root', 'x<svg/>'],
+    ['an HTML document holding an SVG', '<html><svg/></html>'],
+    ['another root whose name starts with svg', '<svgx/>'],
+    ['an upper-case root', '<SVG/>'],
+    ['a root cut short', '<svg'],
+    ['text after a processing instruction', '<?a?>x?><svg/>'],
+    ['text after a comment', '<!-- a -->x--><svg/>'],
+    ['a comment that is never closed', '<!-- <svg/>'],
+    ['a DOCTYPE with an internal subset', '<!DOCTYPE svg [<!ENTITY a "b">]><svg/>'],
+    ['a DOCTYPE that opens an internal subset', '<!DOCTYPE svg [><svg/>'],
+    ['text after a DOCTYPE', '<!DOCTYPE svg>x><svg/>'],
+    ['an SVG only inside a comment', '<!-- <svg/> -->']
+  ])('refuses %s', (_label, text) => {
+    expect(() => decode(text)).toThrow(BAD_USER_INPUT)
   })
 })
 

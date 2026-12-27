@@ -115,6 +115,15 @@ describe('createRegistrar, registrar, updateRegistrar, deleteRegistrar', () => {
     expect(answer.data?.['createRegistrar']).toMatchObject({ name: `${PREFIX}Bare`, websiteUrl: null, iconDataUrl: null })
   })
 
+  it('stores an SVG icon and answers it as it was sent', async () => {
+    const svg = Buffer.from('<svg xmlns="http://www.w3.org/2000/svg"/>').toString('base64')
+    const created = await gql(service, authorization, CREATE, {
+      input: { name: `${PREFIX}Vector`, icon: { mime: 'image/svg+xml', base64: svg } }
+    })
+
+    expect(created.data?.['createRegistrar']).toMatchObject({ iconDataUrl: `data:image/svg+xml;base64,${svg}` })
+  })
+
   it('updates only what the input names, and moves updatedAt', async () => {
     const created = (
       await gql(service, authorization, CREATE, {
@@ -235,7 +244,7 @@ describe('createRegistrar, registrar, updateRegistrar, deleteRegistrar', () => {
       { name: '   ' },
       { name: `${PREFIX}${'x'.repeat(100)}` },
       { name: `${PREFIX}Bad site`, websiteUrl: 'javascript:alert(1)' },
-      { name: `${PREFIX}Bad icon`, icon: { mime: 'image/svg+xml', base64: Buffer.from('<svg/>').toString('base64') } },
+      { name: `${PREFIX}Bad icon`, icon: { mime: 'image/svg+xml', base64: Buffer.from('<html/>').toString('base64') } },
       { name: `${PREFIX}Wrong bytes`, icon: { mime: 'image/png', base64: Buffer.from('GIF89a......').toString('base64') } }
     ]
 
