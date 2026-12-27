@@ -1195,6 +1195,7 @@ describe('the application database schema', () => {
       instanceName: 'String!',
       engine: 'DbEngine!',
       username: 'String!',
+      authDatabase: 'String',
       hostPattern: 'String',
       roles: '[String!]!',
       hasPassword: 'Boolean!',
@@ -1213,6 +1214,7 @@ describe('the application database schema', () => {
     expect(typesOf('AppDatabaseUserInput')).toEqual({
       idAppDatabase: 'ID!',
       username: 'String!',
+      authDatabase: 'String',
       hostPattern: 'String',
       roles: '[String!]',
       password: 'String',
@@ -1220,6 +1222,7 @@ describe('the application database schema', () => {
     })
     expect(typesOf('AppDatabaseUserUpdateInput')).toEqual({
       username: 'String',
+      authDatabase: 'String',
       hostPattern: 'String',
       roles: '[String!]',
       password: 'String',

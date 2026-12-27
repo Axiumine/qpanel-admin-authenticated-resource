@@ -37,6 +37,7 @@ function userRow(extra: Record<string, unknown> = {}): Record<string, unknown> {
     id: USER,
     id_app_database: DATABASE,
     username: 'app',
+    auth_database: null,
     host_pattern: null,
     roles: ['readWrite@app', 'my-own-role'],
     id_secret: SECRET,
@@ -123,7 +124,7 @@ function steps(app: TestApp): string[] {
 }
 
 const DATABASE_FIELDS = 'id idDbInstance name createdAt updatedAt'
-const USER_FIELDS = `id idAppDatabase databaseName idDbInstance instanceName engine username hostPattern roles hasPassword secretId
+const USER_FIELDS = `id idAppDatabase databaseName idDbInstance instanceName engine username authDatabase hostPattern roles hasPassword secretId
   knownRoles unknownRoles notes createdAt updatedAt`
 const CREATE_DATABASE = `mutation ($input: AppDatabaseInput!) { createAppDatabase(input: $input) { ${DATABASE_FIELDS} } }`
 const UPDATE_DATABASE_MUTATION = `mutation ($id: ID!, $input: AppDatabaseUpdateInput!) { updateAppDatabase(id: $id, input: $input) { ${DATABASE_FIELDS} } }`
@@ -159,6 +160,7 @@ const USER_ANSWER = {
   instanceName: 'mongo-main',
   engine: 'MONGODB',
   username: 'app',
+  authDatabase: null,
   hostPattern: null,
   roles: ['readWrite@app', 'my-own-role'],
   hasPassword: true,
@@ -406,6 +408,26 @@ describe('createAppDatabaseUser', () => {
     expect(sent(app, INSERT_USER).parameters).toStrictEqual(['app', null, DATABASE, null])
   })
 
+  it('stores the authentication database of a MongoDB user, trimmed, and answers it', async () => {
+    const app = await start({ row: userRow({ id_secret: null, auth_database: 'admin' }) })
+    const response = await createUser(app, { authDatabase: ' admin ' })
+
+    expect(response.json()).toMatchObject({ data: { createAppDatabaseUser: { authDatabase: 'admin' } } })
+    expect(sent(app, INSERT_USER).parameters).toStrictEqual(['admin', 'app', null, DATABASE, null])
+  })
+
+  it.each([
+    ['a MySQL instance', 'mysql'],
+    ['a PostgreSQL instance', 'postgres'],
+    ['a Redis instance', 'redis']
+  ] as const)('answers BAD_USER_INPUT for an authDatabase on %s, before a transaction is opened', async (_label, engine) => {
+    const app = await start({ engine })
+
+    expect(errorCodes(await createUser(app, { authDatabase: 'admin' }))).toStrictEqual(['BAD_USER_INPUT'])
+    expect(steps(app)).toStrictEqual(['select app_database'])
+    expect(app.fakeDb.transactions).toStrictEqual([])
+  })
+
   it('gives a MySQL user the % host when none is named, and keeps the one that is', async () => {
     const app = await start({ engine: 'mysql', row: userRow({ id_secret: null, host_pattern: '%' }) })
 
@@ -566,6 +588,14 @@ describe('updateAppDatabaseUser', () => {
     await updateUser(app, { password: null })
 
     expect(steps(app)).toStrictEqual(['select app_database_user', 'update app_database_user'])
+  })
+
+  it('replaces the authentication database of a MongoDB user', async () => {
+    const app = await start()
+
+    await updateUser(app, { authDatabase: ' admin ' })
+
+    expect(app.fakeDb.queries.find((query) => UPDATE_USER.test(query.sql))?.parameters).toStrictEqual(['admin', USER])
   })
 
   it('gives a MySQL user the % host when it is cleared, and leaves the host alone when none is named', async () => {

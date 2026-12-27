@@ -20,10 +20,11 @@ import { databaseContext, userRows } from './query.mts'
 /** What the password of an application database user is stored for (`SECRET_PURPOSES` of qpanel-common): part of what the ciphertext is bound to. */
 const PASSWORD_PURPOSE: SecretPurpose = 'app_database_user.password'
 
-/** What `createAppDatabaseUser` receives: `hostPattern` is MySQL's, and there is no `authDatabase`. */
+/** What `createAppDatabaseUser` receives: `authDatabase` is MongoDB's, `hostPattern` is MySQL's. */
 export interface AppDatabaseUserInput {
   readonly idAppDatabase: string
   readonly username: string
+  readonly authDatabase?: string | null
   readonly hostPattern?: string | null
   readonly roles?: readonly string[] | null
   readonly password?: string | null
@@ -87,10 +88,10 @@ export async function getAppDatabaseUser(
 }
 
 /**
- * `Mutation.createAppDatabaseUser`. The database must exist (`NOT_FOUND`: it is the parent), and its instance's engine decides whether
- * the user may have a `hostPattern` (MySQL's: `BAD_USER_INPUT` for any other engine; `%` by default). A password is encrypted and stored
- * with the user in one transaction (purpose `app_database_user.password`). A username taken on the database is `CONFLICT`, and the
- * password is rolled back with it.
+ * `Mutation.createAppDatabaseUser`. The database must exist (`NOT_FOUND`: it is the parent), and its instance's engine decides which of
+ * `authDatabase` (MongoDB's) and `hostPattern` (MySQL's, `%` by default) the user may have: `BAD_USER_INPUT` for a field the engine does
+ * not have. A password is encrypted and stored with the user in one transaction (purpose `app_database_user.password`). A username taken
+ * on the database is `CONFLICT`, and the password is rolled back with it.
  */
 export async function createAppDatabaseUser(
   _parent: unknown,

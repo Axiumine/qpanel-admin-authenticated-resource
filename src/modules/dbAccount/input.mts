@@ -102,8 +102,8 @@ function readDbAccountFields(input: DbAccountFieldsInput): DbAccountValues {
 }
 
 /**
- * The row to insert and its password, for a management account or an application database user (who have the same fields but the
- * `authDatabase`, which the second input does not have). A `null` password is none, as an absent one is.
+ * The row to insert and its password, for a management account or an application database user (who have the same fields). A `null`
+ * password is none, as an absent one is.
  */
 export function readCredentialCreate(
   input: DbAccountFieldsInput & { readonly username: string }
