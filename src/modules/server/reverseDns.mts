@@ -36,9 +36,12 @@ export function readReverseDns(raw: readonly ReverseDns[] | null): ReverseDns[] 
   return entries
 }
 
-/** `BAD_USER_INPUT` unless every entry names one of `held`, the public addresses of the server, however each is written. */
-export function requireHeld(entries: readonly ReverseDns[], held: readonly string[]): void {
-  const addresses = new Set(held.map(publicHost))
+/**
+ * `BAD_USER_INPUT` unless every entry names an address of one of `lists`, the public lists of the server, however each is written.
+ * A list that is absent holds none.
+ */
+export function requireHeld(entries: readonly ReverseDns[], ...lists: (readonly string[] | undefined)[]): void {
+  const addresses = new Set(lists.flatMap((list) => list?.map(publicHost)))
 
   if (!entries.every((entry) => addresses.has(entry.address))) throw new AppError('BAD_USER_INPUT')
 }
@@ -65,7 +68,7 @@ export async function replaceReverseDns(db: Kysely<Database>, idServer: string, 
       .where('id', '=', idServer)
       .executeTakeFirstOrThrow()
 
-    requireHeld(entries, [...server.publicIpv4, ...server.publicIpv6])
+    requireHeld(entries, server.publicIpv4, server.publicIpv6)
   }
 
   await db.deleteFrom('serverReverseDns').where('idServer', '=', idServer).execute()

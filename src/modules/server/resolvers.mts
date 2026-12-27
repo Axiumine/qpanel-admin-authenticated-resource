@@ -155,7 +155,7 @@ export async function createServer(
   const raidGroups = readRaidGroups(args.input.raidGroups ?? null)
   const gpus = readGpus(args.input.gpus ?? null)
   const reverseDns = readReverseDns(args.input.publicReverseDns ?? null)
-  requireHeld(reverseDns, [...(values.publicIpv4 ?? []), ...(values.publicIpv6 ?? [])])
+  requireHeld(reverseDns, values.publicIpv4, values.publicIpv6)
   const datacenter = orNotFound(
     await db.selectFrom('datacenter').select('name').where('id', '=', idDatacenter).executeTakeFirst()
   )

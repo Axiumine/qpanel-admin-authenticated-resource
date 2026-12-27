@@ -74,6 +74,13 @@ describe('readReverseDns', () => {
     ])
   })
 
+  it('takes a name of the longest length with its final dot', () => {
+    const name = `${'a'.repeat(63)}.${'b'.repeat(63)}.${'c'.repeat(63)}.${'d'.repeat(61)}`
+
+    expect(name).toHaveLength(253)
+    expect(readReverseDns([{ ...entry, name: `${name}.` }])).toEqual([{ ...entry, name }])
+  })
+
   it('takes one name for each entry of the two public lists', () => {
     const names = (length: number) =>
       Array.from({ length }, (_, index) => ({ address: `10.0.0.${String(index)}`, name: 'a.example.com' }))
@@ -109,6 +116,15 @@ describe('requireHeld', () => {
   it('takes a name of a held address however it is written, and no name', () => {
     expect(() => requireHeld([entry], ['2001:DB8:0::1'])).not.toThrow()
     expect(() => requireHeld([], [])).not.toThrow()
+  })
+
+  it('looks in every list, an absent one holding none', () => {
+    const other = { address: '203.0.113.5', name: 'web1.example.com' }
+
+    expect(() => requireHeld([entry, other], ['203.0.113.5'], ['2001:db8::1'])).not.toThrow()
+    expect(() => requireHeld([entry], undefined, ['2001:db8::1'])).not.toThrow()
+    expect(() => requireHeld([], undefined, undefined)).not.toThrow()
+    expect(() => requireHeld([entry], ['203.0.113.5'], undefined)).toThrow(expect.objectContaining({ code: 'BAD_USER_INPUT' }))
   })
 
   it('refuses a name of an address that is not held', () => {
