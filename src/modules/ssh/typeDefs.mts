@@ -191,6 +191,18 @@ export const typeDefs = /* GraphQL */ `
     identities: [SshIdentity!]!
 
     """
+    The shell the account runs (/bin/bash), or null.
+    """
+    shell: String
+    notes: String
+
+    """
+    The account's own password (console, su, sudo), besides those of its ways to log in.
+    """
+    hasPassword: Boolean!
+    passwordSecretId: ID
+
+    """
     ISO 8601, UTC.
     """
     createdAt: String!
@@ -413,23 +425,30 @@ export const typeDefs = /* GraphQL */ `
 
   """
   A new SSH user. username is 1 to 128 letters, digits and _ . @ \\ $ -, starting with a letter, a digit or _. logins is 1 to 8
-  ways, no way twice. keys is up to 16 keys made with the user: all or nothing.
+  ways, no way twice. keys is up to 16 keys made with the user: all or nothing. shell, one line of at most 255 characters,
+  password, the account's own, and notes are optional.
   """
   input SshUserInput {
     idServer: ID!
     username: String!
     logins: [SshLoginInput!]!
     keys: [SshKeyInput!]
+    shell: String
+    password: String
+    notes: String
   }
 
   """
-  A patch: a field left out is unchanged; username and logins take no null. logins is the whole list, in order, with the rules of
+  A patch: a field left out is unchanged; username and logins take no null, and null removes the shell, password or notes. logins is the whole list, in order, with the rules of
   SshUserInput: a way of the user it does not name is deleted, secrets included. An id that is not a way of this user, or that
   is named twice, is BAD_USER_INPUT.
   """
   input SshUserUpdateInput {
     username: String
     logins: [SshLoginUpdateInput!]
+    shell: String
+    password: String
+    notes: String
   }
 
   extend type Query {

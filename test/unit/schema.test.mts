@@ -771,6 +771,10 @@ describe('the SSH schema', () => {
       logins: '[SshLogin!]!',
       keys: '[SshKey!]!',
       identities: '[SshIdentity!]!',
+      shell: 'String',
+      notes: 'String',
+      hasPassword: 'Boolean!',
+      passwordSecretId: 'ID',
       ...timestamps
     })
     expect(typesOf('SshLogin')).toEqual({
@@ -820,11 +824,17 @@ describe('the SSH schema', () => {
       idServer: 'ID!',
       username: 'String!',
       logins: '[SshLoginInput!]!',
-      keys: '[SshKeyInput!]'
+      keys: '[SshKeyInput!]',
+      shell: 'String',
+      password: 'String',
+      notes: 'String'
     })
     expect(typesOf('SshUserUpdateInput')).toEqual({
       username: 'String',
-      logins: '[SshLoginUpdateInput!]'
+      logins: '[SshLoginUpdateInput!]',
+      shell: 'String',
+      password: 'String',
+      notes: 'String'
     })
     const way = { methods: '[SshAuthMethod!]!', password: 'String', otp: 'String', notes: 'String' }
 
@@ -1138,8 +1148,8 @@ describe('the management account schema', () => {
       .filter((type) => type instanceof GraphQLObjectType && !type.name.startsWith('__'))
       .flatMap((type) => Object.keys((type as InstanceType<typeof GraphQLObjectType>).getFields()))
 
-    // `hasPassword` of a management account, of an application database user, of an SSH way to log in and of a datacenter
-    // provider; the rest of the SSH ids are those of a way to log in and of an SSH key.
+    // `hasPassword` of a management account, of an application database user, of an SSH user, of an SSH way to log in and of a
+    // datacenter provider; the rest of the SSH ids are those of a user, of a way to log in and of an SSH key.
     expect(names.filter((name) => /password|plaintext|cipher|secret|dek|authTag|iv$/iu.test(name)).sort()).toEqual([
       'changePassword',
       'confirmPassword',
@@ -1147,9 +1157,11 @@ describe('the management account schema', () => {
       'hasPassword',
       'hasPassword',
       'hasPassword',
+      'hasPassword',
       'otpSecretId',
       'passphraseSecretId',
       'passphraseSecretId',
+      'passwordSecretId',
       'passwordSecretId',
       'pinSecretId',
       'pinSecretId',

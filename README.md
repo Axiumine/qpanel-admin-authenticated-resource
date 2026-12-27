@@ -483,7 +483,7 @@ keys and their identities); so are `Server.sshAddresses` and `Server.sshHostKeys
 | `deleteSshEndpoint(idServer)` | deletes it; the users stay | `NOT_FOUND`, `CONFLICT` (a server is reached through this one) |
 | `knockServer(idServer, sequence)` | sends the stored knock sequence to the endpoint's host | `NOT_FOUND`, `BAD_USER_INPUT`, `RATE_LIMITED` |
 | `sshJumpUsers(idServer)` | the users the server can be reached through | `NOT_FOUND` (no id) |
-| `createSshUser(input)` | a user with their ways to log in, up to 16 keys and the secrets of both, in one transaction | `NOT_FOUND` (the server), `CONFLICT` (the name), `BAD_USER_INPUT` |
+| `createSshUser(input)` | a user with their ways to log in, up to 16 keys, the account fields and every secret, in one transaction | `NOT_FOUND` (the server), `CONFLICT` (the name), `BAD_USER_INPUT` |
 | `updateSshUser(id, input)` | changes what the input names; `logins` is the whole list of the ways | `NOT_FOUND`, `CONFLICT`, `BAD_USER_INPUT` |
 | `deleteSshUser(id)` | the user, the keys, the secrets | `NOT_FOUND`, `CONFLICT` (a server is reached through them) |
 | `createSshKey(idSshUser, input)` | one key of a user | `NOT_FOUND` (the user), `CONFLICT` (the label), `BAD_USER_INPUT` |
@@ -512,6 +512,9 @@ keys and their identities); so are `Server.sshAddresses` and `Server.sshHostKeys
   transaction that first takes a PostgreSQL advisory lock (`SSH_ROUTE_LOCK_KEY`, 4143000001). `SshEndpoint.jumps` walks the
   route and stops at a hop with no row or at a server it has passed.
 - **Users.** `username` is what qpanel-common's `isSshUsername` takes, unique per server, case included.
+- **Account.** A user may keep the `shell` its account runs (one line, at most 255 characters), `notes`, and the account's own
+  `password` (console, `su`, `sudo`), a secret of purpose `ssh_user.password` answered as `passwordSecretId` alone. In an
+  update a field left out stays and `null` removes it.
 - **Ways to log in.** `logins` is what `checkSshLogins` takes: 1 to 8 ordered ways, no two with the same steps. Each way
   (`SshLogin`, a row of `ssh_login`) has `methods`, and its own `password`, `otp` and `notes`. In an update `logins` is the whole
   list: an entry with the `id` of a way of the user rewrites it (a secret or `notes` left out stays), one without an `id` is a new
