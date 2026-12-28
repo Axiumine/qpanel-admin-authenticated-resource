@@ -4,29 +4,30 @@ import type { Selectable } from 'kysely'
 import { daysUntil } from '../../input/date.mts'
 import { toUnicodeName } from '../../input/dns.mts'
 
-/** A `domain` row with the names of the registrar and the client it points at, which every read joins in. */
+/** A `domain` row with the names of the registrar and the client it points at, which every read joins in: `null` with no row. */
 export type DomainRow = Selectable<DomainTable> & {
-  readonly registrarName: string
-  readonly clientName: string
+  readonly registrarName: string | null
+  readonly clientName: string | null
 }
 
 /** The domain as GraphQL answers it. */
 export interface DomainView {
   readonly id: string
+  readonly kind: DomainRow['kind']
   /** The A-label, lower case. */
   readonly name: string
   readonly unicodeName: string
-  readonly idRegistrar: string
-  readonly registrarName: string
-  readonly idClient: string
-  readonly clientName: string
+  readonly idRegistrar: string | null
+  readonly registrarName: string | null
+  readonly idClient: string | null
+  readonly clientName: string | null
   /** `YYYY-MM-DD`. */
-  readonly expiresOn: string
+  readonly expiresOn: string | null
   /** Whole days from today (UTC) to `expiresOn`; negative once it has passed. */
-  readonly daysToExpiry: number
-  readonly priceCents: number
+  readonly daysToExpiry: number | null
+  readonly priceCents: number | null
   readonly invoiceFrequency: DomainRow['invoiceFrequency']
-  readonly paymentTermsDays: number
+  readonly paymentTermsDays: number | null
   readonly autoRenew: boolean
   readonly notes: string | null
   readonly createdAt: string
@@ -37,6 +38,7 @@ export interface DomainView {
 export function toDomain(row: DomainRow, now: number): DomainView {
   return {
     id: row.id,
+    kind: row.kind,
     name: row.name,
     unicodeName: toUnicodeName(row.name),
     idRegistrar: row.idRegistrar,
@@ -44,7 +46,7 @@ export function toDomain(row: DomainRow, now: number): DomainView {
     idClient: row.idClient,
     clientName: row.clientName,
     expiresOn: row.expiresOn,
-    daysToExpiry: daysUntil(row.expiresOn, now),
+    daysToExpiry: row.expiresOn === null ? null : daysUntil(row.expiresOn, now),
     priceCents: row.priceCents,
     invoiceFrequency: row.invoiceFrequency,
     paymentTermsDays: row.paymentTermsDays,

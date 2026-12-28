@@ -1,5 +1,5 @@
 import type { Database } from '@axiumine/qpanel-common/db/schema'
-import { type Kysely, sql } from 'kysely'
+import { type Kysely, type NotNull, sql } from 'kysely'
 
 import { daysUntil, utcDate, utcDateAfter } from '../input/date.mts'
 import type { Mailer } from '../mail/mailer.mts'
@@ -56,6 +56,8 @@ async function expiringDomains(db: Kysely<Database>, now: number): Promise<Expir
     .select(['domain.id', 'domain.name', 'domain.expiresOn', 'domain.autoRenew', 'registrar.name as registrarName'])
     .where('domain.expiresOn', '>=', utcDate(now))
     .where('domain.expiresOn', '<=', utcDateAfter(now, REMINDER_DAYS[0]))
+    // A LAN website has no expiry date, so the two comparisons above leave it out.
+    .$narrowType<{ expiresOn: NotNull }>()
     .orderBy('domain.expiresOn')
     .orderBy('domain.name')
     .execute()

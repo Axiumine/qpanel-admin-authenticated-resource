@@ -68,6 +68,8 @@ describe('buildSchema', () => {
       'deleteClientNote',
       'createDomain',
       'updateDomain',
+      'createLanDomain',
+      'updateLanDomain',
       'deleteDomain',
       'createSubdomain',
       'updateSubdomain',
@@ -350,17 +352,18 @@ describe('the domain schema', () => {
   it('answers the names, the dates, the days left and the billing columns of a domain', () => {
     expect(typesOf('Domain')).toEqual({
       id: 'ID!',
+      kind: 'DomainKind!',
       name: 'String!',
       unicodeName: 'String!',
-      idRegistrar: 'ID!',
-      registrarName: 'String!',
-      idClient: 'ID!',
-      clientName: 'String!',
-      expiresOn: 'String!',
-      daysToExpiry: 'Int!',
-      priceCents: 'Int!',
-      invoiceFrequency: 'InvoiceFrequency!',
-      paymentTermsDays: 'Int!',
+      idRegistrar: 'ID',
+      registrarName: 'String',
+      idClient: 'ID',
+      clientName: 'String',
+      expiresOn: 'String',
+      daysToExpiry: 'Int',
+      priceCents: 'Int',
+      invoiceFrequency: 'InvoiceFrequency',
+      paymentTermsDays: 'Int',
       autoRenew: 'Boolean!',
       notes: 'String',
       createdAt: 'String!',
@@ -396,7 +399,16 @@ describe('the domain schema', () => {
     })
   })
 
-  it('gives the list the arguments of every list and the three filters', () => {
+  it('asks of a LAN website a name alone, with a client and notes if it has them', () => {
+    expect(typesOf('LanDomainInput')).toEqual({ name: 'String!', idClient: 'ID', notes: 'String' })
+    expect(typesOf('LanDomainUpdateInput')).toEqual({ name: 'String', idClient: 'ID', notes: 'String' })
+    expect(values('DomainKind').map((value) => [value.name, value.value])).toEqual([
+      ['PUBLIC', 'public'],
+      ['LAN', 'lan']
+    ])
+  })
+
+  it('gives the list the arguments of every list, the three filters and the kind, public unless said', () => {
     const args = Object.fromEntries(
       (schema.getQueryType()?.getFields()['domains']?.args ?? []).map((argument) => [
         argument.name,
@@ -412,7 +424,8 @@ describe('the domain schema', () => {
       offset: { type: 'Int', default: 0 },
       idClient: { type: 'ID', default: undefined },
       idRegistrar: { type: 'ID', default: undefined },
-      expiringWithinDays: { type: 'Int', default: undefined }
+      expiringWithinDays: { type: 'Int', default: undefined },
+      kind: { type: 'DomainKind!', default: 'public' }
     })
     expect(values('DomainSortField').map((value) => value.name)).toEqual([
       'NAME',

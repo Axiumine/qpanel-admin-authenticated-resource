@@ -74,7 +74,8 @@ export const typeDefs = /* GraphQL */ `
   server it runs on (else BAD_USER_INPUT). host is localhost, an IPv4 address or an IPv6 address (no brackets, zone or netmask),
   blank or null for none, and only with a server (else BAD_USER_INPUT). A server, host and port that are all set are unique among
   all services, localhost counting as 127.0.0.1 (else CONFLICT). The three billing fields come together or not at all: all null
-  (or left out), or priceCents, invoiceFrequency and paymentTermsDays all set. The subdomain must exist, else NOT_FOUND.
+  (or left out), or priceCents, invoiceFrequency and paymentTermsDays all set. A service of a LAN website takes none
+  (BAD_USER_INPUT). The subdomain must exist, else NOT_FOUND.
 
   url is an http or https URL with no user name or password, at most 2048 characters. version is 1 to 100 characters, none a
   control character. repositoryUrl is an http or https URL with no user name or password (a user name there is as often a

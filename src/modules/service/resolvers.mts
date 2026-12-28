@@ -2,6 +2,7 @@ import type { Database, ServiceTable } from '@axiumine/qpanel-common/db/schema'
 import { type Kysely, type Selectable, sql } from 'kysely'
 
 import type { RequestContext } from '../../context.mts'
+import { AppError } from '../../errors/appError.mts'
 import { orNotFound, readId } from '../../input/id.mts'
 import { requireServers, serversById } from '../server/query.mts'
 import { credentialsOfServices } from '../serviceCredential/query.mts'
@@ -66,10 +67,19 @@ export async function listServices(
   return subdomain.services ?? servicesOfSubdomains(db, [subdomain.id])
 }
 
+/** The subdomains of the LAN websites, still to be narrowed: a service of one has no invoicing (ADR-111). */
+function lanSubdomains(db: Kysely<Database>) {
+  return db
+    .selectFrom('subdomain')
+    .innerJoin('domain', 'domain.id', 'subdomain.idDomain')
+    .select('subdomain.id')
+    .where('domain.kind', '=', 'lan')
+}
+
 /**
  * `Mutation.createService`. The subdomain must exist (`NOT_FOUND`: it is the parent, as for `addClientNote`), and a named server too
  * (`BAD_USER_INPUT`). A name already used in the subdomain, or a server, host and port already taken, is a unique violation:
- * `CONFLICT`. The three billing fields come together or not at all.
+ * `CONFLICT`. The three billing fields come together or not at all, and a LAN website's service takes none (`BAD_USER_INPUT`).
  */
 export async function createService(
   _parent: unknown,
@@ -80,6 +90,13 @@ export async function createService(
   const values = readServiceCreate(args.input)
 
   orNotFound(await db.selectFrom('subdomain').select('id').where('id', '=', idSubdomain).executeTakeFirst())
+
+  if (typeof values.priceCents === 'number') {
+    const lan = await lanSubdomains(db).where('subdomain.id', '=', idSubdomain).executeTakeFirst()
+
+    if (lan !== undefined) throw new AppError('BAD_USER_INPUT')
+  }
+
   await requireServers(db, [values])
 
   const row = await db
@@ -91,7 +108,10 @@ export async function createService(
   return await withServer(db, row)
 }
 
-/** `Mutation.updateService`: sets what the input names. `updated_at` is always set (see `updateRegistrar`). */
+/**
+ * `Mutation.updateService`: sets what the input names; a price on a LAN website's service is `BAD_USER_INPUT`. `updated_at` is
+ * always set (see `updateRegistrar`).
+ */
 export async function updateService(
   _parent: unknown,
   args: { id: string; input: ServiceUpdateInput },
@@ -99,6 +119,15 @@ export async function updateService(
 ): Promise<ServiceView> {
   const id = readId(args.id)
   const values = readServiceUpdate(args.input)
+
+  if (typeof values.priceCents === 'number') {
+    const lan = await lanSubdomains(db)
+      .innerJoin('service', 'service.idSubdomain', 'subdomain.id')
+      .where('service.id', '=', id)
+      .executeTakeFirst()
+
+    if (lan !== undefined) throw new AppError('BAD_USER_INPUT')
+  }
 
   await requireServers(db, [values])
 

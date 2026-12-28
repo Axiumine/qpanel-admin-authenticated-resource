@@ -62,6 +62,8 @@ async function clean() {
       .execute()
   }
 
+  // A LAN website of no client: by its name, which carries the prefix.
+  await db.deleteFrom('domain').where('name', 'like', `${PREFIX}%`).execute()
   await db.deleteFrom('client').where('legalName', 'like', `${PREFIX}%`).execute()
   await db.deleteFrom('registrar').where('name', 'like', `${PREFIX}%`).execute()
 }
@@ -625,5 +627,61 @@ describe('the sort of domains', () => {
     const answer = await gql(service, authorization, LIST, { sort: [key('NAME'), key('NAME', 'DESC')] })
 
     expect(codesOf(answer)).toEqual(['BAD_USER_INPUT'])
+  })
+})
+
+describe('LAN websites', () => {
+  const FIELDS_LAN =
+    'id kind name idRegistrar idClient clientName expiresOn daysToExpiry priceCents invoiceFrequency paymentTermsDays'
+  const CREATE_LAN = `mutation ($input: LanDomainInput!) { createLanDomain(input: $input) { ${FIELDS_LAN} } }`
+  const UPDATE_LAN = `mutation ($id: ID!, $input: LanDomainUpdateInput!) { updateLanDomain(id: $id, input: $input) { ${FIELDS_LAN} } }`
+  const LIST_KIND = `query ($search: String, $kind: DomainKind! = PUBLIC) {
+    domains(search: $search, kind: $kind) { total items { kind name clientName } }
+  }`
+  const name = `${PREFIX}intranet.example.lan`
+
+  it('is made with a name alone, listed apart from the public domains, moved to a client and left again', async () => {
+    const idRegistrar = await newRegistrar()
+    const idClient = await newClient()
+    await newDomain(idRegistrar, idClient, 'public')
+
+    const made = await gql(service, authorization, CREATE_LAN, { input: { name: name.toUpperCase() } })
+    const website = made.data?.['createLanDomain'] as { id: string }
+
+    expect(website).toMatchObject({
+      kind: 'LAN',
+      name,
+      idRegistrar: null,
+      idClient: null,
+      clientName: null,
+      expiresOn: null,
+      daysToExpiry: null,
+      priceCents: null,
+      invoiceFrequency: null,
+      paymentTermsDays: null
+    })
+
+    const lan = await gql(service, authorization, LIST_KIND, { search: PREFIX, kind: 'LAN' })
+    const publicOnes = await gql(service, authorization, LIST_KIND, { search: PREFIX })
+
+    expect(lan.data?.['domains']).toEqual({ total: 1, items: [{ kind: 'LAN', name, clientName: null }] })
+    expect(publicOnes.data?.['domains']).toMatchObject({ total: 1, items: [{ kind: 'PUBLIC' }] })
+
+    const held = await gql(service, authorization, UPDATE_LAN, { id: website.id, input: { idClient } })
+
+    expect(held.data?.['updateLanDomain']).toMatchObject({ idClient, clientName: `${PREFIX}Client` })
+
+    const freed = await gql(service, authorization, UPDATE_LAN, { id: website.id, input: { idClient: null } })
+
+    expect(freed.data?.['updateLanDomain']).toMatchObject({ idClient: null, clientName: null })
+  })
+
+  it('is not changed as a public domain, nor a public domain as a website', async () => {
+    const domainId = await newDomain(await newRegistrar(), await newClient(), 'public')
+    const made = await gql(service, authorization, CREATE_LAN, { input: { name } })
+    const { id } = made.data?.['createLanDomain'] as { id: string }
+
+    expect(codesOf(await gql(service, authorization, UPDATE, { id, input: { priceCents: 1 } }))).toEqual(['NOT_FOUND'])
+    expect(codesOf(await gql(service, authorization, UPDATE_LAN, { id: domainId, input: {} }))).toEqual(['NOT_FOUND'])
   })
 })

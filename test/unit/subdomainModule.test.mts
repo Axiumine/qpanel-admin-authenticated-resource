@@ -88,8 +88,8 @@ function steps(app: TestApp): string[] {
   })
 }
 
-const DOMAIN_JOINED = /inner join "qpanel"."registrar"/u
-const DOMAIN_NAME = /^select "name" from "qpanel"."domain"/u
+const DOMAIN_JOINED = /left join "qpanel"."registrar"/u
+const DOMAIN_NAME = /^select "name", "kind" from "qpanel"."domain"/u
 const CURRENT = /^select "qpanel"."domain"."name" as "domain_name" from "qpanel"."subdomain"/u
 const SUBDOMAINS = /^select \* from "qpanel"."subdomain"/u
 const SERVICES = /^select \* from "qpanel"."service"/u
@@ -270,6 +270,29 @@ describe('Domain.subdomains over a fake PostgreSQL', () => {
 
 describe('Mutation.createSubdomain over a fake PostgreSQL', () => {
   const created = answering([DOMAIN_NAME, [{ name: 'xn--mller-kva.de' }]], [INSERT, [subdomainRow(ID, 'api')]])
+
+  it('refuses a priced service under a LAN website before anything is written, and takes one with no price', async () => {
+    const app = await start({
+      db: { rows: answering([DOMAIN_NAME, [{ name: 'app.example.lan', kind: 'lan' }]], [INSERT, [subdomainRow(ID, 'api')]]) }
+    })
+    const create = `mutation ($input: SubdomainInput!) { createSubdomain(input: $input) { id } }`
+    const billing = { priceCents: 100, invoiceFrequency: 'MONTHLY', paymentTermsDays: 30 }
+    const refused = await app.post({
+      query: create,
+      variables: { input: { idDomain: DOMAIN_ID, label: 'api', services: [{ name: 'free' }, { name: 'paid', ...billing }] } }
+    })
+
+    expect(refused.json()).toMatchObject({ errors: [{ extensions: { code: 'BAD_USER_INPUT' } }] })
+    expect(steps(app)).toEqual(['select domain'])
+
+    const taken = await app.post({
+      query: create,
+      variables: { input: { idDomain: DOMAIN_ID, label: 'api', services: [{ name: 'free' }] } }
+    })
+
+    expect(taken.json()).toEqual({ data: { createSubdomain: { id: ID } } })
+    expect(steps(app)).toContain('insert service')
+  })
 
   it('looks the domain up, checks the label against its name, inserts the A-label and answers the FQDN', async () => {
     const app = await start({ db: { rows: created } })

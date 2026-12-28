@@ -21,7 +21,10 @@ async function start(): Promise<TestApp> {
   return running
 }
 
-/** The `WHERE` of the statement that counts the matches, and its parameters. */
+/** The condition every list of domains carries, last: its kind, public unless the query says otherwise. */
+const KIND = /(?: and )?"qpanel"\."domain"\."kind" = \$\d+$/u
+
+/** The `WHERE` of the statement that counts the matches, and its parameters, without the kind of a list of domains. */
 async function whereOf(app: TestApp, query: string): Promise<{ where: string | undefined; parameters: readonly unknown[] }> {
   const before = app.fakeDb.queries.length
 
@@ -29,7 +32,14 @@ async function whereOf(app: TestApp, query: string): Promise<{ where: string | u
 
   const count = app.fakeDb.queries.slice(before).find(({ sql }) => sql.includes('as "total"'))
 
-  return { where: count && / where (.*)$/u.exec(count.sql)?.[1], parameters: count?.parameters ?? [] }
+  const where = count && / where (.*)$/u.exec(count.sql)?.[1]
+  const parameters = count?.parameters ?? []
+
+  if (where === undefined || !KIND.test(where)) return { where, parameters }
+
+  expect(parameters.at(-1)).toBe('public')
+
+  return { where: where.replace(KIND, '') || undefined, parameters: parameters.slice(0, -1) }
 }
 
 const DOMAIN = '"qpanel"."domain"'
