@@ -766,7 +766,7 @@ The hooks and the tests never ask Infisical: they read the shell and the env fil
 
 ## Development
 
-Node 26.15.0 (`.nvmrc`), Yarn 4.18.1 through corepack. The sources are `.mts` and run as they are (Node strips the types): imports name their files
+Node 26.15.1 (`.nvmrc`), Yarn 4.18.1 through corepack. The sources are `.mts` and run as they are (Node strips the types): imports name their files
 with the `.mts` extension, `tsconfig.json` has `erasableSyntaxOnly`, and there is no build step. Arm the git hooks once per clone with
 `./scripts/bootstrap.sh` from the parent workspace.
 
