@@ -294,6 +294,25 @@ describe('Mutation.createSubdomain over a fake PostgreSQL', () => {
     expect(steps(app)).toContain('insert service')
   })
 
+  it('takes a priced service under a public domain, which has invoicing', async () => {
+    const app = await start({
+      db: { rows: answering([DOMAIN_NAME, [{ name: 'xn--mller-kva.de', kind: 'public' }]], [INSERT, [subdomainRow(ID, 'api')]]) }
+    })
+    const response = await app.post({
+      query: `mutation ($input: SubdomainInput!) { createSubdomain(input: $input) { id } }`,
+      variables: {
+        input: {
+          idDomain: DOMAIN_ID,
+          label: 'api',
+          services: [{ name: 'paid', priceCents: 100, invoiceFrequency: 'MONTHLY', paymentTermsDays: 30 }]
+        }
+      }
+    })
+
+    expect(response.json()).toEqual({ data: { createSubdomain: { id: ID } } })
+    expect(steps(app)).toContain('insert service')
+  })
+
   it('looks the domain up, checks the label against its name, inserts the A-label and answers the FQDN', async () => {
     const app = await start({ db: { rows: created } })
     const response = await app.post({
