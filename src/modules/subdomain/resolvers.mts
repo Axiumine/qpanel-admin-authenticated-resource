@@ -2,6 +2,7 @@ import type { Database } from '@axiumine/qpanel-common/db/schema'
 import { type Kysely, sql } from 'kysely'
 
 import type { RequestContext } from '../../context.mts'
+import { AppError } from '../../errors/appError.mts'
 import { orNotFound, readId } from '../../input/id.mts'
 import { servicesOfSubdomains } from '../service/resolvers.mts'
 import { createContents } from './contents.mts'
@@ -44,11 +45,9 @@ export async function listSubdomains(
   }))
 }
 
-/** The A-label name of a domain, or `NOT_FOUND`: a subdomain cannot be made under a domain that is not there. */
-async function domainNameOf(db: Kysely<Database>, idDomain: string): Promise<string> {
-  const row = await db.selectFrom('domain').select('name').where('id', '=', idDomain).executeTakeFirst()
-
-  return orNotFound(row).name
+/** The A-label name and the kind of a domain, or `NOT_FOUND`: a subdomain cannot be made under a domain that is not there. */
+async function parentDomain(db: Kysely<Database>, idDomain: string) {
+  return orNotFound(await db.selectFrom('domain').select(['name', 'kind']).where('id', '=', idDomain).executeTakeFirst())
 }
 
 /**
@@ -63,9 +62,15 @@ export async function createSubdomain(
   { db, masterKeyRing }: RequestContext
 ): Promise<SubdomainView> {
   const idDomain = readId(args.input.idDomain)
-  const domainName = await domainNameOf(db, idDomain)
+  const { name: domainName, kind } = await parentDomain(db, idDomain)
   const values = readSubdomainCreate(args.input, domainName)
   const contents = readSubdomainContents(args.input)
+
+  // A LAN website has no invoicing, and neither have its services (ADR-111).
+  if (kind === 'lan' && contents.services.some((service) => typeof service.priceCents === 'number')) {
+    throw new AppError('BAD_USER_INPUT')
+  }
+
   const row = await db.transaction().execute(async (trx) => {
     const made = await trx
       .insertInto('subdomain')

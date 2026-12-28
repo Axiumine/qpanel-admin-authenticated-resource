@@ -505,6 +505,29 @@ describe('clientStats', () => {
     })
   })
 
+  it('counts the subdomains and services of a LAN website, and neither bills it nor counts it among the domains or expiries', async () => {
+    const idClient = await client('lan-only')
+    const { id: website } = await db
+      .insertInto('domain')
+      .values({ name: `${F}intranet.example.lan`, kind: 'lan', idClient, invoiceFrequency: null, paymentTermsDays: null })
+      .returning('id')
+      .executeTakeFirstOrThrow()
+
+    // The service refuses a price here; written past it, it is still no money.
+    await priced(await subdomain(website, 'www'), 'app', 500, 'monthly')
+
+    expect(await clientStats(idClient)).toStrictEqual({
+      domains: 0,
+      subdomains: 1,
+      services: 1,
+      notes: 0,
+      appDatabases: expectedGrid({}),
+      yearlyCents: 0,
+      oneOffCents: 0,
+      nextExpiry: null
+    })
+  })
+
   it('bills an archived client like any other', async () => {
     expect(await clientStats(ids['archived'] as string)).toMatchObject({ domains: 1, yearlyCents: 1200, oneOffCents: 0 })
   })

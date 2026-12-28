@@ -58,7 +58,7 @@ async function start(scene: Scene = {}): Promise<TestApp> {
       ...(scene.failsOn === undefined ? {} : { failsOn: scene.failsOn }),
       ...(scene.failure === undefined ? {} : { failure: scene.failure }),
       rows: (sql) => {
-        if (sql.startsWith('select "name" from "qpanel"."domain"')) return [{ name: 'example.com' }]
+        if (sql.startsWith('select "name", "kind" from "qpanel"."domain"')) return [{ name: 'example.com' }]
         if (sql.startsWith('insert into "qpanel"."subdomain" ')) return [SUBDOMAIN_ROW]
         if (sql.startsWith('select "id" from "qpanel"."server"')) return (scene.servers ?? [SERVER]).map((id) => ({ id }))
         if (sql.startsWith('select "id" from "qpanel"."app_database_user"'))

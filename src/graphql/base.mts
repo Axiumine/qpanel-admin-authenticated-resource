@@ -61,6 +61,14 @@ export const BASE_TYPE_DEFS = /* GraphQL */ `
   }
 
   """
+  A public domain, or a LAN website: a name served only on the owner's own network.
+  """
+  enum DomainKind {
+    PUBLIC
+    LAN
+  }
+
+  """
   What a stored secret is: the password of a management account or of a user of an application database; an SSH user's password
   or one-time-code secret; the private key, passphrase or security-key PIN of an SSH key or of a shared SSH identity; the secret
   of a service credential; the password of a datacenter provider.

@@ -12,19 +12,21 @@ import { type Kysely, type RawBuilder, sql } from 'kysely'
  */
 
 /**
- * The rows a priced thing contributes, one per domain and one per service that has a price (a service's price, frequency and terms
+ * The rows a priced thing contributes, one per public domain and one per service of one that has a price (a LAN website bills
+ * nothing, its services neither) (a service's price, frequency and terms
  * are written together or not at all, so a service with a price has a frequency): the client it bills (a service's through its
  * subdomain and domain), the price in cents and how often it is invoiced. A `WITH` item: the statement that uses it starts `with`.
  */
 export const BILLING = sql`billing as (
   select d.id_client, d.price_cents, d.invoice_frequency
   from qpanel.domain d
+  where d.kind = 'public'
   union all
   select d.id_client, s.price_cents, s.invoice_frequency
   from qpanel.service s
   join qpanel.subdomain sd on sd.id = s.id_subdomain
   join qpanel.domain d on d.id = sd.id_domain
-  where s.price_cents is not null
+  where s.price_cents is not null and d.kind = 'public'
 )`
 
 /**

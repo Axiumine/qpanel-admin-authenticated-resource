@@ -83,7 +83,7 @@ export const typeDefs = /* GraphQL */ `
   """
   A new subdomain. label is one or more labels joined by dots (staging, api.staging), or @ for the domain itself; an IDN label is
   accepted and stored as its A-label. The FQDN it makes with the domain's name is at most 253 characters. The domain must exist,
-  else NOT_FOUND. A label already used under the domain is a CONFLICT.
+  else NOT_FOUND. A label already used under the domain is a CONFLICT. A service of a LAN website takes no price (BAD_USER_INPUT).
 
   It can be given everything at once, each list up to 50 entries (left out or null for none): services; idAppDatabaseUsers, existing
   application database users to link (a repeated id counts once); newDatabaseUsers, users to make and link, each with newDatabase

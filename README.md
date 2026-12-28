@@ -105,7 +105,7 @@ Authentication runs before the body is read. A Redis failure is a 500 `INTERNAL_
 | `requestEmailChange(newEmail, currentPassword)` | `account` | below; answers `true` |
 | `registrars`, `registrar`, `createRegistrar`, `updateRegistrar`, `deleteRegistrar` | `registrar` | [Registrars and clients](#registrars-and-clients) |
 | `clients`, `client`, `createClient`, `updateClient`, `archiveClient`, `unarchiveClient`, `deleteClient`, `addClientNote`, `updateClientNote`, `deleteClientNote` | `client` | [Registrars and clients](#registrars-and-clients) |
-| `domains`, `domain`, `createDomain`, `updateDomain`, `deleteDomain`, `Client.domains` | `domain` | [Domains](#domains) |
+| `domains`, `domain`, `createDomain`, `updateDomain`, `createLanDomain`, `updateLanDomain`, `deleteDomain`, `Client.domains` | `domain` | [Domains](#domains) |
 | `createSubdomain`, `updateSubdomain`, `deleteSubdomain`, `Domain.subdomains` | `subdomain` | [Subdomains and services](#subdomains-and-services) |
 | `createService`, `updateService`, `deleteService`, `Subdomain.services` | `service` | [Subdomains and services](#subdomains-and-services) |
 | `createServiceCredential`, `updateServiceCredential`, `deleteServiceCredential`, `Service.credentials` | `serviceCredential` | [Service credentials](#service-credentials) |
@@ -263,7 +263,7 @@ through. A resolver never looks at a driver error, and none of its text reaches 
 ## Domains
 
 The same rules as the registrars and clients above (session, no audit row, lists, patches, trimmed text, the error codes). The SDL: `src/modules/domain/typeDefs.mts`, and the shared enums
-`Environment` and `InvoiceFrequency` in `src/graphql/base.mts`.
+`Environment`, `InvoiceFrequency` and `DomainKind` in `src/graphql/base.mts`.
 
 **Names.** `createDomain` and `updateDomain` take a U-label or an A-label (`müller.de`, `xn--mller-kva.de`). `src/input/dns.mts` stores the **A-label, lower case** (the column is `citext` with a lower-case
 `CHECK`) and the answer carries both: `name` (A-label) and `unicodeName`. What is refused as `BAD_USER_INPUT`: fewer than two labels; a label that is empty, over 63 characters, starts or ends with a hyphen
@@ -278,7 +278,7 @@ a `date` column as `string`; it never becomes a `Date` that a time zone could sh
 no `currency`. A field the column requires takes no `null` (`BAD_USER_INPUT`), `notes` apart; a field left out of an update stays as it is.
 
 **Enums.** GraphQL shows the database enums in upper case (`ONE_OFF`, `STAGING`); resolvers read and answer what the database stores (`one_off`, `staging`). `src/graphql/enums.mts` builds the mapping from
-qpanel-common's `ENVIRONMENTS` and `INVOICE_FREQUENCIES`, and the SDL in `base.mts` lists the same values: the schema refuses a mapping the SDL lacks, and a test compares both.
+qpanel-common's `ENVIRONMENTS`, `INVOICE_FREQUENCIES` and `DOMAIN_KINDS`, and the SDL in `base.mts` lists the same values: the schema refuses a mapping the SDL lacks, and a test compares both.
 
 **Reading.** Every `Domain` carries `registrarName` and `clientName` (a join, so a list needs no second query) and `daysToExpiry`: whole days from today to `expiresOn`, negative once it has expired. ⚠️ **Today
 is the UTC date of the injected clock** (`ctx.now()`): no `current_date` in SQL and no global clock in a resolver (`src/input/date.mts`). `domains(...)` takes the arguments of every list and three filters:
@@ -286,6 +286,13 @@ is the UTC date of the injected clock** (`ctx.now()`): no `current_date` in SQL 
 `EXPIRES_ON ASC` (the soonest first); otherwise the default is `NAME ASC`. Sort fields ([Sorting](#sorting)): `NAME`, `REGISTRAR_NAME`, `CLIENT_NAME` (the row's `registrarName` and `clientName`, the client's legal name), `EXPIRES_ON`, `PRICE_CENTS`, `CREATED_AT`, `UPDATED_AT`. `search` matches the A-label name; a search text with a
 non-ASCII character is converted first when it converts (`müller.de` finds `xn--mller-kva.de`; `müller` finds the label `xn--mller-kva`, which is as far as punycode lets a partial match go). `client(id)`
 gains `domains`: the holder's domains by name, a field resolver, read only when asked for.
+
+**LAN websites** (parent ADR-111). A domain of `kind` `LAN` is a website on the owner's own network. `createLanDomain` and `updateLanDomain` take a `name` (the rules
+above, unique among domains of both kinds), an optional `idClient` (`null` takes it away) and `notes`; it has no registrar, expiry date, price, invoicing or auto renewal, and
+those fields answer `null`. `updateDomain` answers `NOT_FOUND` for it, as `updateLanDomain` does for a public domain; the kind never changes. `domains` answers one kind,
+`PUBLIC` unless `kind: LAN` is asked, so the list, its export and the expiry filter never hold one; `client.domains` holds both. It takes subdomains, services and database
+links like any domain, but a service of one takes **no price** (`BAD_USER_INPUT`). The statistics leave it out of the domain counts, the expiry windows, the next expiry and
+all money, and count its subdomains, services and databases with the others. No reminder is mailed for it.
 
 `deleteDomain` deletes the domain and, by `ON DELETE CASCADE`, its subdomains, their services and their database links: the SPA confirms first. A registrar or a client that a domain still names cannot be deleted
 (`CONFLICT`, Phase 6).
@@ -660,7 +667,7 @@ Three read-only queries (`src/modules/stats/`) answer every figure of the dashbo
   PostgreSQL counted; they are ordered as the enums are declared, shared last. `globalStats.staleCredentials.byPurpose` has its two entries the same way, from qpanel-common's `SECRET_PURPOSES` (a purpose is text, not a database enum).
 - **Money is whole euro cents**, as `Float` in GraphQL (an `Int` is 32 bits and the yearly revenue of one client can pass it; a `Float` holds every integer up to 2^53). A price is widened to `bigint` before it is multiplied, and `sum` answers text,
   which the readers turn into a number. **Yearly** is each price times its invoices a year (MONTHLY 12, QUARTERLY 4, SEMIANNUAL 2, ANNUAL 1); **ONE_OFF** is invoiced once and is **not** part of it: it is `oneOffCents`. The figures
-  come from every domain and from every service that has a price (a service's client is its domain's); archived clients count.
+  come from every public domain and from every service of one that has a price (a service's client is its domain's); archived clients count.
 - **`globalStats`**: `clients { active archived }`, `domains`, `subdomains`, `services`, `datacenters`; `instances` (instances and nodes per engine); `appDatabases` (databases and users per engine and environment); `expiry`; `revenue`; `staleCredentials`.
   - `expiry { expired within30Days within60Days within90Days }` counts from **the UTC date of the injected clock** (`utcDate(ctx.now())`), never the database's. `expired` is the domains whose date is before today; the three windows are
     **cumulative** and run from today to the day 30, 60 and 90 after it, both ends included, and a domain that has expired is in none of them.
@@ -713,7 +720,7 @@ A failure after step 3 closes the datastores first. SIGINT and SIGTERM stop the 
 `node src/cli/domainReminders.mts` mails the admin the domains close to their date, and is run once a day by a timer (systemd).
 It serves no port and needs no Redis and no master key.
 
-- **What is due.** Every domain that expires from today (UTC) to 30 days ahead is reported when 30, 7 and 1 day are left. What was
+- **What is due.** Every public domain that expires from today (UTC) to 30 days ahead is reported when 30, 7 and 1 day are left. What was
   reported is a row of `domain_reminder` per domain, date and threshold, written **only after the mail was accepted**, so a failed
   run is repeated by the next one and a renewed domain starts over. A run that was skipped reports every threshold passed, once. A domain deleted while
   the mail goes out is left out of the record; the others are recorded in the same statement.

@@ -28,6 +28,7 @@ const UPDATED = new Date('2026-11-28T11:30:00.456Z')
 
 const DOMAIN_ROW = {
   id: ID,
+  kind: 'public',
   name: 'xn--mller-kva.de',
   id_registrar: REGISTRAR_ID,
   id_client: CLIENT_ID,
@@ -46,10 +47,11 @@ const DOMAIN_ROW = {
 const CLIENT_ROW = { id: CLIENT_ID, legal_name: 'Acme', archived_at: null, created_at: CREATED, updated_at: UPDATED }
 
 const FIELDS =
-  'id name unicodeName idRegistrar registrarName idClient clientName expiresOn daysToExpiry priceCents invoiceFrequency paymentTermsDays autoRenew notes createdAt updatedAt'
+  'id kind name unicodeName idRegistrar registrarName idClient clientName expiresOn daysToExpiry priceCents invoiceFrequency paymentTermsDays autoRenew notes createdAt updatedAt'
 
 const EXPECTED_DOMAIN = {
   id: ID,
+  kind: 'PUBLIC',
   name: 'xn--mller-kva.de',
   unicodeName: 'müller.de',
   idRegistrar: REGISTRAR_ID,
@@ -67,6 +69,41 @@ const EXPECTED_DOMAIN = {
   updatedAt: '2026-11-28T11:30:00.456Z'
 }
 
+/** A LAN website with no client and no notes, as it is stored and as it is answered. */
+const LAN_ROW = {
+  ...DOMAIN_ROW,
+  kind: 'lan',
+  name: 'app.example.lan',
+  id_registrar: null,
+  id_client: null,
+  expires_on: null,
+  price_cents: null,
+  invoice_frequency: null,
+  payment_terms_days: null,
+  auto_renew: false,
+  notes: null,
+  registrar_name: null,
+  client_name: null
+}
+
+const EXPECTED_LAN = {
+  ...EXPECTED_DOMAIN,
+  kind: 'LAN',
+  name: 'app.example.lan',
+  unicodeName: 'app.example.lan',
+  idRegistrar: null,
+  registrarName: null,
+  idClient: null,
+  clientName: null,
+  expiresOn: null,
+  daysToExpiry: null,
+  priceCents: null,
+  invoiceFrequency: null,
+  paymentTermsDays: null,
+  autoRenew: false,
+  notes: null
+}
+
 /** What the fake PostgreSQL answers: the first entry whose pattern the statement matches, no rows when none does. */
 function answering(...entries: [RegExp, Record<string, unknown>[]][]): (sql: string) => Record<string, unknown>[] {
   return (sql) => entries.find(([pattern]) => pattern.test(sql))?.[1] ?? []
@@ -82,7 +119,7 @@ function steps(app: TestApp): string[] {
 }
 
 const COUNT = /count\(/u
-const JOINED = /inner join/u
+const JOINED = /left join/u
 const REGISTRAR_CHECK = /^select "id" from "qpanel"."registrar"/u
 const CLIENT_CHECK = /^select "archived_at" from "qpanel"."client"/u
 const HOLDER_CHECK = /^select "id_client" from "qpanel"."domain"/u
@@ -103,6 +140,8 @@ const OPERATIONS: [string, string][] = [
     `mutation { createDomain(input: { name: "x.com", idRegistrar: "${ID}", idClient: "${ID}", expiresOn: "2027-01-01", priceCents: 1 }) { id } }`
   ],
   ['updateDomain', `mutation { updateDomain(id: "${ID}", input: {}) { id } }`],
+  ['createLanDomain', 'mutation { createLanDomain(input: { name: "app.example.lan" }) { id } }'],
+  ['updateLanDomain', `mutation { updateLanDomain(id: "${ID}", input: {}) { id } }`],
   ['deleteDomain', `mutation { deleteDomain(id: "${ID}") }`]
 ]
 
@@ -149,7 +188,7 @@ describe('Query.domains over a fake PostgreSQL', () => {
     })
   })
 
-  it('sends no search, no filter and the name order when it is asked for nothing', async () => {
+  it('sends the public kind alone, no search and the name order when it is asked for nothing', async () => {
     const app = await start({ db: { rows: answering([COUNT, [{ total: '0' }]]) } })
 
     await app.post({ query: '{ domains { total } }' })
@@ -157,15 +196,14 @@ describe('Query.domains over a fake PostgreSQL', () => {
     const [items, count] = [...app.fakeDb.queries].sort((a) => (a.sql.includes('count(') ? 1 : -1))
 
     expect(items?.sql).toContain(
-      ' order by lower("qpanel"."domain"."name") asc nulls last, "qpanel"."domain"."id" asc limit $1 offset $2'
+      ' where "qpanel"."domain"."kind" = $1 order by lower("qpanel"."domain"."name") asc nulls last, "qpanel"."domain"."id" asc limit $2 offset $3'
     )
-    expect(items?.sql).not.toContain(' where ')
     expect(items?.sql).toContain(
-      'select "qpanel"."domain".*, "qpanel"."registrar"."name" as "registrar_name", "qpanel"."client"."legal_name" as "client_name" from "qpanel"."domain" inner join "qpanel"."registrar" on "qpanel"."registrar"."id" = "qpanel"."domain"."id_registrar" inner join "qpanel"."client" on "qpanel"."client"."id" = "qpanel"."domain"."id_client" order by'
+      'select "qpanel"."domain".*, "qpanel"."registrar"."name" as "registrar_name", "qpanel"."client"."legal_name" as "client_name" from "qpanel"."domain" left join "qpanel"."registrar" on "qpanel"."registrar"."id" = "qpanel"."domain"."id_registrar" left join "qpanel"."client" on "qpanel"."client"."id" = "qpanel"."domain"."id_client" where'
     )
-    expect(items?.parameters).toEqual([25, 0])
-    expect(count?.sql).not.toContain(' where ')
-    expect(count?.parameters).toEqual([])
+    expect(items?.parameters).toEqual(['public', 25, 0])
+    expect(count?.sql).toContain(' where "qpanel"."domain"."kind" = $1')
+    expect(count?.parameters).toEqual(['public'])
   })
 
   it.each([
@@ -177,7 +215,7 @@ describe('Query.domains over a fake PostgreSQL', () => {
 
     await app.post({ query: `{ domains(search: ${search}) { total } }` })
 
-    expect(app.fakeDb.statements.every((sql) => !sql.includes(' where '))).toBe(true)
+    expect(app.fakeDb.statements.every((sql) => !sql.includes(' ilike '))).toBe(true)
   })
 
   it('searches the name with one escaped parameter, in the A-label form when the text has non-ASCII characters', async () => {
@@ -188,9 +226,9 @@ describe('Query.domains over a fake PostgreSQL', () => {
 
     const [plain, unicode] = app.fakeDb.queries.filter((query) => query.sql.includes(' limit '))
 
-    expect(plain?.sql).toContain(' where "qpanel"."domain"."name" ilike $1 order by ')
-    expect(plain?.parameters).toEqual(['%100\\%\\_x\\\\%', 10, 20])
-    expect(unicode?.parameters).toEqual(['%xn--mller-kva.de%', 25, 0])
+    expect(plain?.sql).toContain(' where "qpanel"."domain"."name" ilike $1 and "qpanel"."domain"."kind" = $2 order by ')
+    expect(plain?.parameters).toEqual(['%100\\%\\_x\\\\%', 'public', 10, 20])
+    expect(unicode?.parameters).toEqual(['%xn--mller-kva.de%', 'public', 25, 0])
   })
 
   it('narrows to a client, a registrar, and the domains that expire within n days, expired ones included', async () => {
@@ -202,14 +240,14 @@ describe('Query.domains over a fake PostgreSQL', () => {
 
     const [items, count] = [...app.fakeDb.queries].sort((a) => (a.sql.includes('count(') ? 1 : -1))
     const where =
-      ' where "qpanel"."domain"."id_client" = $1 and "qpanel"."domain"."id_registrar" = $2 and "qpanel"."domain"."expires_on" <= $3'
+      ' where "qpanel"."domain"."id_client" = $1 and "qpanel"."domain"."id_registrar" = $2 and "qpanel"."domain"."expires_on" <= $3 and "qpanel"."domain"."kind" = $4'
 
     expect(items?.sql).toContain(
-      `${where} order by "qpanel"."domain"."expires_on" asc nulls last, "qpanel"."domain"."id" asc limit $4`
+      `${where} order by "qpanel"."domain"."expires_on" asc nulls last, "qpanel"."domain"."id" asc limit $5`
     )
-    expect(items?.parameters).toEqual([CLIENT_ID, REGISTRAR_ID, '2026-12-27', 25, 0])
+    expect(items?.parameters).toEqual([CLIENT_ID, REGISTRAR_ID, '2026-12-27', 'public', 25, 0])
     expect(count?.sql).toContain(where)
-    expect(count?.parameters).toEqual([CLIENT_ID, REGISTRAR_ID, '2026-12-27'])
+    expect(count?.parameters).toEqual([CLIENT_ID, REGISTRAR_ID, '2026-12-27', 'public'])
   })
 
   it.each([
@@ -222,7 +260,7 @@ describe('Query.domains over a fake PostgreSQL', () => {
 
     await app.post({ query: `{ domains(expiringWithinDays: ${days}) { total } }` })
 
-    expect(app.fakeDb.queries[0]?.parameters).toEqual([date, 25, 0])
+    expect(app.fakeDb.queries[0]?.parameters).toEqual([date, 'public', 25, 0])
   })
 
   it('treats a null for each filter as no filter', async () => {
@@ -230,7 +268,7 @@ describe('Query.domains over a fake PostgreSQL', () => {
 
     await app.post({ query: '{ domains(idClient: null, idRegistrar: null, expiringWithinDays: null) { total } }' })
 
-    expect(app.fakeDb.statements.every((sql) => !sql.includes(' where '))).toBe(true)
+    expect(app.fakeDb.statements.every((sql) => / where "qpanel"\."domain"\."kind" = \$1(?: order by |$)/u.test(sql))).toBe(true)
     expect(app.fakeDb.statements.find((sql) => sql.includes(' order by '))).toContain('order by lower(')
   })
 
@@ -306,6 +344,27 @@ describe('Query.domains over a fake PostgreSQL', () => {
 
     expect(app.fakeDb.statements).toEqual([])
     expect(app.reported).toEqual([])
+  })
+})
+
+describe('Query.domains of the LAN websites over a fake PostgreSQL', () => {
+  it('asks for the kind it is told, and answers a website with none of the billing, the expiry and the names', async () => {
+    const app = await start({ db: { rows: answering([COUNT, [{ total: '1' }]], [JOINED, [LAN_ROW]]) } })
+    const response = await app.post({ query: `{ domains(kind: LAN) { total items { ${FIELDS} } } }` })
+
+    expect(response.json()).toEqual({ data: { domains: { total: 1, items: [EXPECTED_LAN] } } })
+    expect(app.fakeDb.queries.map((query) => query.parameters)).toContainEqual(['lan'])
+    expect(app.fakeDb.queries.map((query) => query.parameters)).toContainEqual(['lan', 25, 0])
+  })
+
+  it('takes no null and no other word for a kind', async () => {
+    const app = await start()
+
+    for (const kind of ['null', 'PRIVATE', '"lan"']) {
+      expect((await app.post({ query: `{ domains(kind: ${kind}) { total } }` })).json()).toHaveProperty('errors')
+    }
+
+    expect(app.fakeDb.statements).toEqual([])
   })
 })
 
@@ -495,9 +554,9 @@ describe('Mutation.updateDomain over a fake PostgreSQL', () => {
     expect(response.json()).toEqual({ data: { updateDomain: EXPECTED_DOMAIN } })
     expect(app.fakeDb.queries).toHaveLength(2)
     expect(app.fakeDb.queries[0]?.sql).toBe(
-      'update "qpanel"."domain" set "name" = $1, "expires_on" = $2, "price_cents" = $3, "invoice_frequency" = $4, "notes" = $5, "updated_at" = now() where "id" = $6 returning "id"'
+      'update "qpanel"."domain" set "name" = $1, "expires_on" = $2, "price_cents" = $3, "invoice_frequency" = $4, "notes" = $5, "updated_at" = now() where "id" = $6 and "kind" = $7 returning "id"'
     )
-    expect(app.fakeDb.queries[0]?.parameters).toEqual(['xn--mller-kva.de', '2027-02-01', 0, 'semiannual', null, ID])
+    expect(app.fakeDb.queries[0]?.parameters).toEqual(['xn--mller-kva.de', '2027-02-01', 0, 'semiannual', null, ID, 'public'])
     expect(app.fakeDb.queries[1]?.parameters).toEqual([ID])
   })
 
@@ -506,7 +565,9 @@ describe('Mutation.updateDomain over a fake PostgreSQL', () => {
 
     await app.post({ query: UPDATE_MUTATION, variables: { id: ID, input: {} } })
 
-    expect(app.fakeDb.queries[0]?.sql).toBe('update "qpanel"."domain" set "updated_at" = now() where "id" = $1 returning "id"')
+    expect(app.fakeDb.queries[0]?.sql).toBe(
+      'update "qpanel"."domain" set "updated_at" = now() where "id" = $1 and "kind" = $2 returning "id"'
+    )
   })
 
   it('checks a named registrar, and refuses one that does not exist', async () => {
@@ -535,7 +596,7 @@ describe('Mutation.updateDomain over a fake PostgreSQL', () => {
     await app.post({ query: UPDATE_MUTATION, variables: { id: ID, input: { idClient: CLIENT_ID } } })
 
     expect(steps(app)).toEqual(['select domain', 'update domain', 'select domain'])
-    expect(app.fakeDb.queries[0]?.parameters).toEqual([ID])
+    expect(app.fakeDb.queries[0]?.parameters).toEqual([ID, 'public'])
   })
 
   it('moves the domain to another client that is not archived', async () => {
@@ -614,6 +675,150 @@ describe('Mutation.updateDomain over a fake PostgreSQL', () => {
 
     expect(response.json()).toMatchObject({ errors: [{ extensions: { code: 'CONFLICT' } }] })
     expect(app.reported).toEqual([])
+  })
+})
+
+const CREATE_LAN = `mutation ($input: LanDomainInput!) { createLanDomain(input: $input) { ${FIELDS} } }`
+const UPDATE_LAN = `mutation ($id: ID!, $input: LanDomainUpdateInput!) { updateLanDomain(id: $id, input: $input) { ${FIELDS} } }`
+
+describe('Mutation.createLanDomain over a fake PostgreSQL', () => {
+  const created = answering([CLIENT_CHECK, [{ archived_at: null }]], [INSERT, [{ id: ID }]], [JOINED, [LAN_ROW]])
+
+  it('inserts a website of the lan kind from its name alone, with no invoicing and no client to check', async () => {
+    const app = await start({ db: { rows: created } })
+    const response = await app.post({ query: CREATE_LAN, variables: { input: { name: ' App.Example.LAN ' } } })
+
+    expect(response.json()).toEqual({ data: { createLanDomain: EXPECTED_LAN } })
+    expect(steps(app)).toEqual(['insert domain', 'select domain'])
+    expect(app.fakeDb.queries[0]?.sql).toBe(
+      'insert into "qpanel"."domain" ("name", "kind", "invoice_frequency", "payment_terms_days") values ($1, $2, $3, $4) returning "id"'
+    )
+    expect(app.fakeDb.queries[0]?.parameters).toEqual(['app.example.lan', 'lan', null, null])
+    expect(app.fakeDb.queries[1]?.parameters).toEqual([ID])
+  })
+
+  it('checks a named client and writes it with the notes', async () => {
+    const app = await start({ db: { rows: created } })
+
+    await app.post({ query: CREATE_LAN, variables: { input: { name: 'app.example.lan', idClient: CLIENT_ID, notes: ' n ' } } })
+
+    expect(steps(app)).toEqual(['select client', 'insert domain', 'select domain'])
+    expect(app.fakeDb.queries[0]?.parameters).toEqual([CLIENT_ID])
+    expect(app.fakeDb.queries[1]?.parameters).toEqual(['app.example.lan', CLIENT_ID, 'n', 'lan', null, null])
+  })
+
+  it('takes a null client for none', async () => {
+    const app = await start({ db: { rows: created } })
+
+    await app.post({ query: CREATE_LAN, variables: { input: { name: 'app.example.lan', idClient: null } } })
+
+    expect(steps(app)).toEqual(['insert domain', 'select domain'])
+    expect(app.fakeDb.queries[0]?.parameters).toEqual(['app.example.lan', null, 'lan', null, null])
+  })
+
+  it('refuses an archived client, and inserts nothing', async () => {
+    const app = await start({ db: { rows: answering([CLIENT_CHECK, [{ archived_at: new Date('2026-01-01T00:00:00Z') }]]) } })
+    const response = await app.post({
+      query: CREATE_LAN,
+      variables: { input: { name: 'app.example.lan', idClient: CLIENT_ID } }
+    })
+
+    expect(response.json()).toMatchObject({ errors: [{ extensions: { code: 'BAD_USER_INPUT' } }] })
+    expect(app.fakeDb.statements).toHaveLength(1)
+  })
+
+  it('asks for nothing from PostgreSQL when a check fails first', async () => {
+    const app = await start()
+
+    for (const input of [
+      { name: '  ' },
+      { name: 'localhost' },
+      { name: 'app.example.lan', idClient: 'nope' },
+      { name: 'app.example.lan', priceCents: 1 }
+    ]) {
+      expect((await app.post({ query: CREATE_LAN, variables: { input } })).json()).toHaveProperty('errors')
+    }
+
+    expect(app.fakeDb.statements).toEqual([])
+  })
+
+  it('answers CONFLICT for a name that is taken', async () => {
+    const app = await start({
+      db: { rows: created, failsOn: INSERT, failure: Object.assign(new Error('duplicate key'), { code: '23505' }) }
+    })
+    const response = await app.post({ query: CREATE_LAN, variables: { input: { name: 'taken.example.lan' } } })
+
+    expect(response.json()).toMatchObject({ errors: [{ extensions: { code: 'CONFLICT' } }] })
+  })
+})
+
+describe('Mutation.updateLanDomain over a fake PostgreSQL', () => {
+  const updated = answering([UPDATE, [{ id: ID }]], [JOINED, [LAN_ROW]])
+
+  it('sets what the input names on a row of the lan kind, a null client and null notes included', async () => {
+    const app = await start({ db: { rows: updated } })
+    const response = await app.post({
+      query: UPDATE_LAN,
+      variables: { id: ID, input: { name: 'APP.example.lan', idClient: null, notes: null } }
+    })
+
+    expect(response.json()).toEqual({ data: { updateLanDomain: EXPECTED_LAN } })
+    expect(steps(app)).toEqual(['update domain', 'select domain'])
+    expect(app.fakeDb.queries[0]?.sql).toBe(
+      'update "qpanel"."domain" set "name" = $1, "id_client" = $2, "notes" = $3, "updated_at" = now() where "id" = $4 and "kind" = $5 returning "id"'
+    )
+    expect(app.fakeDb.queries[0]?.parameters).toEqual(['app.example.lan', null, null, ID, 'lan'])
+  })
+
+  it.each([
+    ['the client it has', CLIENT_ID, ['select domain', 'update domain', 'select domain']],
+    [
+      'another client',
+      '0190aaaa-bbbb-7ccc-8ddd-eeeeffff0003',
+      ['select domain', 'select client', 'update domain', 'select domain']
+    ]
+  ])('asks whether the client is archived only when it is a move: %s', async (_label, idClient, sent) => {
+    const app = await start({
+      db: {
+        rows: answering(
+          [HOLDER_CHECK, [{ id_client: CLIENT_ID }]],
+          [CLIENT_CHECK, [{ archived_at: null }]],
+          [UPDATE, [{ id: ID }]],
+          [JOINED, [LAN_ROW]]
+        )
+      }
+    })
+
+    await app.post({ query: UPDATE_LAN, variables: { id: ID, input: { idClient } } })
+
+    expect(steps(app)).toEqual(sent)
+    expect(app.fakeDb.queries[0]?.parameters).toEqual([ID, 'lan'])
+  })
+
+  it('answers NOT_FOUND for what is not a LAN website, whichever way it finds out', async () => {
+    const app = await start()
+
+    for (const [id, input] of [
+      [ID, {}],
+      [ID, { idClient: CLIENT_ID }],
+      ['nope', {}]
+    ] as const) {
+      expect((await app.post({ query: UPDATE_LAN, variables: { id, input } })).json()).toMatchObject({
+        errors: [{ extensions: { code: 'NOT_FOUND' } }]
+      })
+    }
+  })
+
+  it('refuses a bad input without asking PostgreSQL', async () => {
+    const app = await start()
+
+    for (const input of [{ name: null }, { name: 'a b' }, { idClient: 'nope' }]) {
+      expect((await app.post({ query: UPDATE_LAN, variables: { id: ID, input } })).json()).toMatchObject({
+        errors: [{ extensions: { code: 'BAD_USER_INPUT' } }]
+      })
+    }
+
+    expect(app.fakeDb.statements).toEqual([])
   })
 })
 

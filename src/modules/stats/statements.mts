@@ -75,12 +75,12 @@ export interface VersionRow {
   readonly instances: string
 }
 
-/** What the agency keeps, counted: the archived clients apart from the others. */
+/** What the agency keeps, counted: the archived clients apart from the others, the domains without the LAN websites. */
 export function globalCounts() {
   return sql<GlobalCountsRow>`select
   (select count(*) from qpanel.client where archived_at is null) as active_clients,
   (select count(*) from qpanel.client where archived_at is not null) as archived_clients,
-  (select count(*) from qpanel.domain) as domains,
+  (select count(*) from qpanel.domain where kind = 'public') as domains,
   (select count(*) from qpanel.subdomain) as subdomains,
   (select count(*) from qpanel.service) as services,
   (select count(*) from qpanel.datacenter) as datacenters`
@@ -168,10 +168,13 @@ order by t.yearly_cents desc, t.id asc
 limit ${TOP_CLIENTS}`
 }
 
-/** One row for the client `id`, none when there is no such client: the domains, subdomains, services and notes it has. */
+/**
+ * One row for the client `id`, none when there is no such client: the public domains, subdomains, services and notes it has.
+ * The subdomains and services of its LAN websites are counted with the others.
+ */
 export function clientCounts(id: string) {
   return sql<ClientCountsRow>`select
-  (select count(*) from qpanel.domain where id_client = c.id) as domains,
+  (select count(*) from qpanel.domain where id_client = c.id and kind = 'public') as domains,
   (select count(*)
     from qpanel.subdomain sd
     join qpanel.domain d on d.id = sd.id_domain

@@ -1103,7 +1103,7 @@ describe('the lists', () => {
       running = await startTestApp({
         db: {
           rows: (sql) => {
-            if (/inner join "qpanel"."registrar"/u.test(sql)) return [DOMAIN_ROW]
+            if (/left join "qpanel"."registrar"/u.test(sql)) return [DOMAIN_ROW]
             if (/^select \* from "qpanel"."subdomain"/u.test(sql)) return [subdomainRow]
             if (/"subdomain_app_database"/u.test(sql))
               return [userRow({ username: 'one' }), userRow({ id: MISSING, username: 'two' })]

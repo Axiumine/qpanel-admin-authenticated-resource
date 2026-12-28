@@ -76,6 +76,12 @@ function answering(...entries: [RegExp, Record<string, unknown>[]][]): (sql: str
 }
 
 const PARENT = /^select "id" from "qpanel"."subdomain"/u
+/** The reads that ask whether a price is written under a LAN website: by the subdomain for a new service, by the service after. */
+const LAN_SUBDOMAIN =
+  'select "qpanel"."subdomain"."id" from "qpanel"."subdomain" inner join "qpanel"."domain" on "qpanel"."domain"."id" = "qpanel"."subdomain"."id_domain" where "qpanel"."domain"."kind" = $1 and "qpanel"."subdomain"."id" = $2'
+const LAN_SERVICE =
+  'select "qpanel"."subdomain"."id" from "qpanel"."subdomain" inner join "qpanel"."domain" on "qpanel"."domain"."id" = "qpanel"."subdomain"."id_domain" inner join "qpanel"."service" on "qpanel"."service"."id_subdomain" = "qpanel"."subdomain"."id" where "qpanel"."domain"."kind" = $1 and "qpanel"."service"."id" = $2'
+const LAN = /"qpanel"\."domain"\."kind" = \$1/u
 const KNOWN_SERVERS = /^select "id" from "qpanel"."server"/u
 const SERVERS = /^select "qpanel"."server"\.\*/u
 const INSERT = /^insert into "qpanel"."service"/u
@@ -119,11 +125,24 @@ describe('Mutation.createService over a fake PostgreSQL', () => {
     expect(response.json()).toEqual({ data: { createService: EXPECTED } })
     expect(app.fakeDb.queries).toEqual([
       { sql: 'select "id" from "qpanel"."subdomain" where "id" = $1', parameters: [SUBDOMAIN_ID] },
+      { sql: LAN_SUBDOMAIN, parameters: ['lan', SUBDOMAIN_ID] },
       {
         sql: 'insert into "qpanel"."service" ("price_cents", "invoice_frequency", "payment_terms_days", "port", "notes", "name", "id_subdomain") values ($1, $2, $3, $4, $5, $6, $7) returning *',
         parameters: [1000, 'monthly', 30, 443, 'edge', 'nginx', SUBDOMAIN_ID]
       }
     ])
+  })
+
+  it('refuses a price on a service of a LAN website, and inserts nothing', async () => {
+    const app = await start({
+      db: {
+        rows: answering([PARENT, [{ id: SUBDOMAIN_ID }]], [LAN, [{ id: SUBDOMAIN_ID }]])
+      }
+    })
+    const response = await app.post({ query: CREATE, variables: { input: { ...REQUIRED, ...BILLING } } })
+
+    expect(response.json()).toMatchObject({ errors: [{ extensions: { code: 'BAD_USER_INPUT' } }] })
+    expect(app.fakeDb.statements).toHaveLength(2)
   })
 
   it('inserts the name and the subdomain alone for a service with no port, no price and no notes', async () => {
@@ -232,11 +251,20 @@ describe('Mutation.updateService over a fake PostgreSQL', () => {
 
     expect(response.json()).toEqual({ data: { updateService: EXPECTED } })
     expect(app.fakeDb.queries).toEqual([
+      { sql: LAN_SERVICE, parameters: ['lan', ID] },
       {
         sql: 'update "qpanel"."service" set "price_cents" = $1, "invoice_frequency" = $2, "payment_terms_days" = $3, "port" = $4, "notes" = $5, "name" = $6, "updated_at" = now() where "id" = $7 returning *',
         parameters: [1000, 'monthly', 30, null, null, 'nginx', ID]
       }
     ])
+  })
+
+  it('refuses a price on a service of a LAN website, and updates nothing', async () => {
+    const app = await start({ db: { rows: answering([LAN, [{ id: SUBDOMAIN_ID }]]) } })
+    const response = await app.post({ query: UPDATE_MUTATION, variables: { id: ID, input: BILLING } })
+
+    expect(response.json()).toMatchObject({ errors: [{ extensions: { code: 'BAD_USER_INPUT' } }] })
+    expect(app.fakeDb.statements).toEqual([LAN_SERVICE])
   })
 
   it('touches updated_at for an input that names nothing', async () => {

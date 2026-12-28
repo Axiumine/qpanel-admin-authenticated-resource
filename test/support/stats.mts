@@ -5,7 +5,7 @@
 export const flat = (sql: string): string => sql.replace(/\s+/gu, ' ').trim()
 
 export const BILLING_SQL =
-  'billing as ( select d.id_client, d.price_cents, d.invoice_frequency from qpanel.domain d union all select d.id_client, s.price_cents, s.invoice_frequency from qpanel.service s join qpanel.subdomain sd on sd.id = s.id_subdomain join qpanel.domain d on d.id = sd.id_domain where s.price_cents is not null )'
+  "billing as ( select d.id_client, d.price_cents, d.invoice_frequency from qpanel.domain d where d.kind = 'public' union all select d.id_client, s.price_cents, s.invoice_frequency from qpanel.service s join qpanel.subdomain sd on sd.id = s.id_subdomain join qpanel.domain d on d.id = sd.id_domain where s.price_cents is not null and d.kind = 'public' )"
 
 export const YEARLY_SQL =
   "coalesce(sum(b.price_cents::bigint * case b.invoice_frequency when 'monthly' then 12 when 'quarterly' then 4 when 'semiannual' then 2 when 'annual' then 1 else 0 end), 0)"
@@ -23,7 +23,7 @@ const appDatabasesSql = (engines: string): string =>
 
 /** Every statement `globalStats` sends, and the parameters it sends with it, for a clock of 2026-11-27 at noon (UTC). */
 export const GLOBAL_STATEMENTS: Record<string, readonly unknown[]> = {
-  'select (select count(*) from qpanel.client where archived_at is null) as active_clients, (select count(*) from qpanel.client where archived_at is not null) as archived_clients, (select count(*) from qpanel.domain) as domains, (select count(*) from qpanel.subdomain) as subdomains, (select count(*) from qpanel.service) as services, (select count(*) from qpanel.datacenter) as datacenters':
+  "select (select count(*) from qpanel.client where archived_at is null) as active_clients, (select count(*) from qpanel.client where archived_at is not null) as archived_clients, (select count(*) from qpanel.domain where kind = 'public') as domains, (select count(*) from qpanel.subdomain) as subdomains, (select count(*) from qpanel.service) as services, (select count(*) from qpanel.datacenter) as datacenters":
     [],
   [`select e.engine, count(distinct i.id) as instances, count(n.id) as nodes from ${EVERY_ENGINE_SQL} left join qpanel.db_instance i on i.engine = e.engine left join qpanel.db_instance_node n on n.id_db_instance = i.id group by e.engine order by e.engine`]:
     [],
@@ -61,16 +61,14 @@ export const CLIENT_ID = '0192e8a0-0000-7000-8000-0000000000c1'
 
 /** The statements of `clientStats(CLIENT_ID)`, with their parameters (the lookup of the next expiry is the query builder's). */
 export const CLIENT_STATEMENTS: Record<string, readonly unknown[]> = {
-  'select (select count(*) from qpanel.domain where id_client = c.id) as domains, (select count(*) from qpanel.subdomain sd join qpanel.domain d on d.id = sd.id_domain where d.id_client = c.id) as subdomains, (select count(*) from qpanel.service s join qpanel.subdomain sd on sd.id = s.id_subdomain join qpanel.domain d on d.id = sd.id_domain where d.id_client = c.id) as services, (select count(*) from qpanel.client_note where id_client = c.id) as notes from qpanel.client c where c.id = $1':
+  "select (select count(*) from qpanel.domain where id_client = c.id and kind = 'public') as domains, (select count(*) from qpanel.subdomain sd join qpanel.domain d on d.id = sd.id_domain where d.id_client = c.id) as subdomains, (select count(*) from qpanel.service s join qpanel.subdomain sd on sd.id = s.id_subdomain join qpanel.domain d on d.id = sd.id_domain where d.id_client = c.id) as services, (select count(*) from qpanel.client_note where id_client = c.id) as notes from qpanel.client c where c.id = $1":
     [CLIENT_ID],
   [`with ${BILLING_SQL} select ${YEARLY_SQL} as yearly_cents, ${ONE_OFF_SQL} as one_off_cents from billing b where b.id_client = $1`]:
     [CLIENT_ID],
   [`with reached as ( select i.engine, ${GRID_ENVIRONMENT_SQL} as environment, d.id as id_app_database, u.id as id_app_database_user from qpanel.domain dm join qpanel.subdomain sd on sd.id_domain = dm.id join qpanel.subdomain_app_database l on l.id_subdomain = sd.id join qpanel.app_database_user u on u.id = l.id_app_database_user join qpanel.app_database d on d.id = u.id_app_database join qpanel.db_instance i on i.id = d.id_db_instance where dm.id_client = $1 ) select e.engine, v.environment, count(distinct r.id_app_database) as databases, count(distinct r.id_app_database_user) as users from ${EVERY_ENGINE_SQL} cross join ${EVERY_ENVIRONMENT_SQL} left join reached r on r.engine = e.engine and r.environment is not distinct from v.environment group by e.engine, v.environment order by e.engine, v.environment`]:
     [CLIENT_ID],
-  'select "id", "name", "expires_on" from "qpanel"."domain" where "id_client" = $1 order by "expires_on", "id" limit $2': [
-    CLIENT_ID,
-    1
-  ]
+  'select "id", "name", "expires_on" from "qpanel"."domain" where "id_client" = $1 and "kind" = $2 order by "expires_on", "id" limit $3':
+    [CLIENT_ID, 'public', 1]
 }
 
 /** The statements of `engineStats(POSTGRES)`. */

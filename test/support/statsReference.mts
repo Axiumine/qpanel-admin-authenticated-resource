@@ -1,4 +1,4 @@
-import type { Database, DbEngine, Environment, InvoiceFrequency } from '@axiumine/qpanel-common/db/schema'
+import type { Database, DbEngine, DomainKind, Environment, InvoiceFrequency } from '@axiumine/qpanel-common/db/schema'
 import { DB_ENGINES, ENVIRONMENTS } from '@axiumine/qpanel-common/db/schema'
 import { SECRET_PURPOSES } from '@axiumine/qpanel-common/encryption/secretCipher'
 import type { Kysely } from 'kysely'
@@ -18,11 +18,12 @@ export interface Snapshot {
   readonly registrars: { id: string; name: string }[]
   readonly domains: {
     id: string
-    idClient: string
-    idRegistrar: string
-    priceCents: number
-    invoiceFrequency: InvoiceFrequency
-    expiresOn: string
+    kind: DomainKind
+    idClient: string | null
+    idRegistrar: string | null
+    priceCents: number | null
+    invoiceFrequency: InvoiceFrequency | null
+    expiresOn: string | null
   }[]
   readonly subdomains: { id: string; idDomain: string }[]
   readonly services: { idSubdomain: string; priceCents: number | null; invoiceFrequency: InvoiceFrequency | null }[]
@@ -43,7 +44,7 @@ export async function readSnapshot(trx: Kysely<Database>): Promise<Snapshot> {
     registrars: await trx.selectFrom('registrar').select(['id', 'name']).execute(),
     domains: await trx
       .selectFrom('domain')
-      .select(['id', 'idClient', 'idRegistrar', 'priceCents', 'invoiceFrequency', 'expiresOn'])
+      .select(['id', 'kind', 'idClient', 'idRegistrar', 'priceCents', 'invoiceFrequency', 'expiresOn'])
       .execute(),
     subdomains: await trx.selectFrom('subdomain').select(['id', 'idDomain']).execute(),
     services: await trx.selectFrom('service').select(['idSubdomain', 'priceCents', 'invoiceFrequency']).execute(),
@@ -70,16 +71,34 @@ interface Priced {
   readonly invoiceFrequency: InvoiceFrequency
 }
 
-/** Every priced domain, and every service with a price, as the client it bills. */
+/** A public domain has everything a LAN website lacks. */
+type PublicDomain = Snapshot['domains'][number] & {
+  idClient: string
+  idRegistrar: string
+  priceCents: number
+  invoiceFrequency: InvoiceFrequency
+  expiresOn: string
+}
+
+const publicDomains = (snapshot: Snapshot): PublicDomain[] =>
+  snapshot.domains.filter((domain): domain is PublicDomain => domain.kind === 'public')
+
+/** Every priced public domain, and every service of one with a price, as the client it bills. */
 function priced(snapshot: Snapshot): Priced[] {
-  const domainOf = new Map(snapshot.domains.map((domain) => [domain.id, domain]))
+  const domains = publicDomains(snapshot)
+  const domainOf = new Map(domains.map((domain) => [domain.id, domain]))
+  const lan = new Set(snapshot.domains.filter((domain) => domain.kind === 'lan').map((domain) => domain.id))
   const subdomainOf = new Map(snapshot.subdomains.map((subdomain) => [subdomain.id, subdomain]))
-  const rows: Priced[] = snapshot.domains.map((domain) => ({ ...domain }))
+  const rows: Priced[] = domains.map((domain) => ({ ...domain }))
 
   for (const service of snapshot.services) {
     if (service.priceCents === null || service.invoiceFrequency === null) continue
 
-    const domain = domainOf.get(subdomainOf.get(service.idSubdomain)?.idDomain ?? '')
+    const idDomain = subdomainOf.get(service.idSubdomain)?.idDomain ?? ''
+
+    if (lan.has(idDomain)) continue
+
+    const domain = domainOf.get(idDomain)
 
     if (domain === undefined) throw new Error('A service whose domain is not in the snapshot.')
 
@@ -108,7 +127,9 @@ export function totalRevenue(snapshot: Snapshot): Money {
 /** One entry per registrar (the ones with no domain too), unordered. */
 export function registrarRevenue(snapshot: Snapshot) {
   return snapshot.registrars.map((registrar) => {
-    const rows = snapshot.domains.filter((domain) => domain.idRegistrar === registrar.id).map((domain) => ({ ...domain }))
+    const rows = publicDomains(snapshot)
+      .filter((domain) => domain.idRegistrar === registrar.id)
+      .map((domain) => ({ ...domain }))
 
     return { id: registrar.id, name: registrar.name, domains: rows.length, ...money(rows) }
   })
@@ -133,7 +154,7 @@ export function counts(snapshot: Snapshot) {
   return {
     activeClients: snapshot.clients.filter((client) => client.archivedAt === null).length,
     archivedClients: snapshot.clients.filter((client) => client.archivedAt !== null).length,
-    domains: snapshot.domains.length,
+    domains: publicDomains(snapshot).length,
     subdomains: snapshot.subdomains.length,
     services: snapshot.services.length,
     datacenters: snapshot.datacenters.length
@@ -142,10 +163,10 @@ export function counts(snapshot: Snapshot) {
 
 export function expiry(snapshot: Snapshot, today: string, in30: string, in60: string, in90: string) {
   const within = (end: string) =>
-    snapshot.domains.filter((domain) => domain.expiresOn >= today && domain.expiresOn <= end).length
+    publicDomains(snapshot).filter((domain) => domain.expiresOn >= today && domain.expiresOn <= end).length
 
   return {
-    expired: snapshot.domains.filter((domain) => domain.expiresOn < today).length,
+    expired: publicDomains(snapshot).filter((domain) => domain.expiresOn < today).length,
     within30Days: within(in30),
     within60Days: within(in60),
     within90Days: within(in90)
@@ -205,7 +226,9 @@ export function engineFigures(snapshot: Snapshot, engine: DbEngine) {
     nodes: nodes.length,
     datacenters: new Set(nodes.map((node) => node.idDatacenter)).size,
     accounts: snapshot.accounts.filter((account) => ids.has(account.idDbInstance)).length,
-    clients: new Set(snapshot.domains.filter((domain) => domainIds.has(domain.id)).map((domain) => domain.idClient)).size
+    clients: new Set(
+      snapshot.domains.flatMap((domain) => (domainIds.has(domain.id) && domain.idClient !== null ? [domain.idClient] : []))
+    ).size
   }
 }
 

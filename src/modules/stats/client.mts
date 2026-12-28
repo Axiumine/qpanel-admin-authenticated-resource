@@ -1,5 +1,5 @@
 import type { Database } from '@axiumine/qpanel-common/db/schema'
-import type { Kysely } from 'kysely'
+import type { Kysely, NotNull } from 'kysely'
 
 import { daysUntil } from '../../input/date.mts'
 import { orNotFound } from '../../input/id.mts'
@@ -28,7 +28,7 @@ export interface ClientStatsView {
  * client row itself, so it answers nothing for a missing one). The statements are sent at once: for a missing client the others
  * answer empty, and nothing but the `NOT_FOUND` is read from them.
  *
- * The next expiry is the earliest `expires_on` of the client's domains, **an expired one included** (a domain that has already
+ * The next expiry is the earliest `expires_on` of the client's public domains (a LAN website has none), **an expired one included** (a domain that has already
  * lapsed is the most urgent one): its `daysToExpiry` is negative then. Ties go to the lowest id.
  */
 export async function readClientStats(db: Kysely<Database>, now: number, id: string): Promise<ClientStatsView> {
@@ -40,6 +40,8 @@ export async function readClientStats(db: Kysely<Database>, now: number, id: str
       .selectFrom('domain')
       .select(['id', 'name', 'expiresOn'])
       .where('idClient', '=', id)
+      .where('kind', '=', 'public')
+      .$narrowType<{ expiresOn: NotNull }>()
       .orderBy('expiresOn')
       .orderBy('id')
       .limit(1)

@@ -90,3 +90,36 @@ export function readDomainFields(input: DomainFieldsInput): DomainValues {
 export function readDomainCreate(input: DomainCreateInput): DomainInsertValues {
   return readDomainFields(input) as DomainInsertValues
 }
+
+/** The fields of a LAN website as an operation receives them: a name, the client it may belong to and notes. */
+export interface LanDomainFieldsInput {
+  readonly name?: string | null
+  readonly idClient?: string | null
+  readonly notes?: string | null
+}
+
+/** What `createLanDomain` receives: the schema makes the name required. */
+export type LanDomainCreateInput = LanDomainFieldsInput & { readonly name: string }
+
+/** The columns a LAN website's operation writes, validated. A column that is absent here is not written. */
+export interface LanDomainValues {
+  name?: string
+  idClient?: string | null
+  notes?: string | null
+}
+
+/** The columns the input names, each validated with the rules of a domain's. `idClient: null` is no client. */
+export function readLanDomainFields(input: LanDomainFieldsInput): LanDomainValues {
+  const values: LanDomainValues = {}
+
+  if (input.name !== undefined) values.name = readDomainName(input.name)
+  if (input.idClient !== undefined) values.idClient = input.idClient === null ? null : readReferenceId(input.idClient)
+  if (input.notes !== undefined) values.notes = readNotes(input.notes)
+
+  return values
+}
+
+/** The columns `createLanDomain` inserts from what was typed: the name is always there. */
+export function readLanDomainCreate(input: LanDomainCreateInput): LanDomainValues & { name: string } {
+  return readLanDomainFields(input) as LanDomainValues & { name: string }
+}
