@@ -263,7 +263,7 @@ through. A resolver never looks at a driver error, and none of its text reaches 
 ## Domains
 
 The same rules as the registrars and clients above (session, no audit row, lists, patches, trimmed text, the error codes). The SDL: `src/modules/domain/typeDefs.mts`, and the shared enums
-`Environment` and `InvoiceFrequency` in `src/graphql/base.mts`.
+`Environment`, `InvoiceFrequency` and `DomainKind` in `src/graphql/base.mts`.
 
 **Names.** `createDomain` and `updateDomain` take a U-label or an A-label (`müller.de`, `xn--mller-kva.de`). `src/input/dns.mts` stores the **A-label, lower case** (the column is `citext` with a lower-case
 `CHECK`) and the answer carries both: `name` (A-label) and `unicodeName`. What is refused as `BAD_USER_INPUT`: fewer than two labels; a label that is empty, over 63 characters, starts or ends with a hyphen
@@ -278,7 +278,7 @@ a `date` column as `string`; it never becomes a `Date` that a time zone could sh
 no `currency`. A field the column requires takes no `null` (`BAD_USER_INPUT`), `notes` apart; a field left out of an update stays as it is.
 
 **Enums.** GraphQL shows the database enums in upper case (`ONE_OFF`, `STAGING`); resolvers read and answer what the database stores (`one_off`, `staging`). `src/graphql/enums.mts` builds the mapping from
-qpanel-common's `ENVIRONMENTS` and `INVOICE_FREQUENCIES`, and the SDL in `base.mts` lists the same values: the schema refuses a mapping the SDL lacks, and a test compares both.
+qpanel-common's `ENVIRONMENTS`, `INVOICE_FREQUENCIES` and `DOMAIN_KINDS`, and the SDL in `base.mts` lists the same values: the schema refuses a mapping the SDL lacks, and a test compares both.
 
 **Reading.** Every `Domain` carries `registrarName` and `clientName` (a join, so a list needs no second query) and `daysToExpiry`: whole days from today to `expiresOn`, negative once it has expired. ⚠️ **Today
 is the UTC date of the injected clock** (`ctx.now()`): no `current_date` in SQL and no global clock in a resolver (`src/input/date.mts`). `domains(...)` takes the arguments of every list and three filters:

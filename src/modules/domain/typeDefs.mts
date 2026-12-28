@@ -1,13 +1,5 @@
 export const typeDefs = /* GraphQL */ `
   """
-  A public domain, or a LAN website: a name served only on the owner's own network.
-  """
-  enum DomainKind {
-    PUBLIC
-    LAN
-  }
-
-  """
   A domain name the agency manages for a client: who holds it, where it is registered, when it expires and what it costs. A LAN
   website (kind LAN) has no registrar, expiry date, price or invoicing: idRegistrar, registrarName, expiresOn, daysToExpiry,
   priceCents, invoiceFrequency and paymentTermsDays are null for it and never for a public domain, autoRenew is false, and
