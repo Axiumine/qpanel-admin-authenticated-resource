@@ -766,7 +766,7 @@ The hooks and the tests never ask Infisical: they read the shell and the env fil
 
 ## Development
 
-Node 26.13.1 (`.nvmrc`), Yarn 4.18.1 through corepack. The sources are `.mts` and run as they are (Node strips the types): imports name their files
+Node 26.15.0 (`.nvmrc`), Yarn 4.18.1 through corepack. The sources are `.mts` and run as they are (Node strips the types): imports name their files
 with the `.mts` extension, `tsconfig.json` has `erasableSyntaxOnly`, and there is no build step. Arm the git hooks once per clone with
 `./scripts/bootstrap.sh` from the parent workspace.
 
@@ -860,7 +860,7 @@ lint and types on every pull request, on main and on a tag; `yarn test:cov` (uni
 
 - **Redis**: a throwaway three-master Redis 8.10.3 cluster in one Docker container (ports published on 127.0.0.1, derived from the run id, the next block if one does not bind), with the `qpanel_dev` ACL user
   created as qpanel-db-setup's `redis/bootstrap-acl.sh` does, and checked with `ACL DRYRUN` (prefix allowed, another key refused, `SCAN` refused).
-- **PostgreSQL**: a 18.7 `docker run` container pinned by digest, started again if its host port does not bind (parent ADR-099). The real schema is built from the public package
+- **PostgreSQL**: a 19.0 `docker run` container pinned by digest, started again if its host port does not bind (parent ADR-099). The real schema is built from the public package
   `@axiumine/qpanel-db-setup` (a devDependency, `^0.11.0`; no token is needed): its
   `sql/bootstrap.sql -v env=test` runs through `docker exec` as the container's superuser with throwaway passwords, then `yarn qpanel-db-setup migrate up --test`
   applies every migration as `qpanel_test_migrator`. The tests connect as `qpanel_test_app`. There is no hand copy of a table or a role here, and the tests that
