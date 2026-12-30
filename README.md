@@ -385,16 +385,16 @@ datacenter's coordinates change.
 given. Each is one host, but for `publicIpv6`, whose entries may carry a prefix length (`2001:db8::/64`, a /128 stored as the
 address alone); a list in a patch replaces the whole list, and `null` or `[]` empties it. The datacenter of a new
 server must exist (`NOT_FOUND`: it is the parent) and a server does not move to another one. `createdOn` (`YYYY-MM-DD`, optional on
-both) is the day the server was created: `createdAt` falls on it, UTC, at the time of day it had (now, for a new one); left out or
+both) is the day the server was bought: `createdAt` falls on it, UTC, at the time of day it had (now, for a new one); left out or
 `null` changes nothing. `servers` is a datacenter's list (`idDatacenter`), a provider's list across its datacenters (`idDatacenterProvider`) and the picker of a service (with neither); an id that names nothing
 answers an empty page. `search` matches the server's name and the datacenter's; the sort fields are `NAME`, `DATACENTER_NAME`, `ISO_IMAGE`, `CPU_COUNT`, `RAM_GB`, `DISK_GB`, `CREATED_AT`, `UPDATED_AT`, and the default is `DATACENTER_NAME ASC`, `NAME ASC`. A server a
 service or a database node still runs on cannot be deleted, nor one that another server is reached through: `CONFLICT`. Its SSH data ([SSH access](#ssh-access)) and its system users ([System users](#system-users)) go with it. The SDL: `src/modules/server/typeDefs.mts`.
 
 **Hardware, price and ISO image of a server.** All optional, on `createServer` and `updateServer`: `cpuCount` and `ramGb` (at least 1), `disks`
 (up to 64 `{ sizeGb, technology: HDD | SATA | NVME }`, in order), `monthlyPriceCents` (at least 0, in hundredths of `monthlyPriceCurrency`: `EUR`,
-the default, `USD`, `GBP` or `CHF`), `renewalMonths` (1, 2, 4, 6, 12, 24, 36 or 48), `renewalDate` (`YYYY-MM-DD`, a day it renews) and `idIsoImage`.
-`Server.nextRenewalOn` is the first renewal from today (UTC), counted in whole periods from `renewalDate`, on the last day of a month that has no such
-day; `null` until both are known. On an update a field left out is unchanged and `null` clears it; `disks`, when given, replaces the whole list, in
+the default, `USD`, `GBP` or `CHF`), `renewalMonths` (1, 2, 4, 6, 12, 24, 36 or 48) and `idIsoImage`.
+`Server.nextRenewalOn` is the first renewal from today (UTC), a whole number of periods (at least one) after the day of purchase (`createdAt`), on the
+last day of a month that has no such day; `null` until `renewalMonths` is known. On an update a field left out is unchanged and `null` clears it; `disks`, when given, replaces the whole list, in
 one transaction with the server. An `idIsoImage` that names no image is `BAD_USER_INPUT`. `gpus` (up to 16 `{ idGpu, quantity }`, in order)
 follows the rules of `disks`: a model named twice, a quantity outside 1 to 64 or an `idGpu` that names no model is `BAD_USER_INPUT`. It is answered as
 `{ idGpu, name, quantity }`. `Server.disks`, `Server.raidGroups`, `Server.gpus` and `Server.isoImage` are read only when they are asked for.

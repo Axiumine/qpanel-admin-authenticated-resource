@@ -636,7 +636,6 @@ describe('the server schema', () => {
       monthlyPriceCents: 'Int',
       monthlyPriceCurrency: 'Currency!',
       renewalMonths: 'Int',
-      renewalDate: 'String',
       nextRenewalOn: 'String',
       isoImage: 'IsoImage',
       createdAt: 'String!',
@@ -665,7 +664,6 @@ describe('the server schema', () => {
       monthlyPriceCents: 'Int',
       monthlyPriceCurrency: 'Currency',
       renewalMonths: 'Int',
-      renewalDate: 'String',
       idIsoImage: 'ID',
       createdOn: 'String'
     })
@@ -686,7 +684,6 @@ describe('the server schema', () => {
       monthlyPriceCents: 'Int',
       monthlyPriceCurrency: 'Currency',
       renewalMonths: 'Int',
-      renewalDate: 'String',
       idIsoImage: 'ID',
       createdOn: 'String'
     })

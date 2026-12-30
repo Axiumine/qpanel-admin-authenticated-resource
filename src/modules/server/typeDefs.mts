@@ -72,13 +72,9 @@ export const typeDefs = /* GraphQL */ `
     renewalMonths: Int
 
     """
-    A day the server renews, YYYY-MM-DD: renewalMonths count from it.
-    """
-    renewalDate: String
-
-    """
-    The first renewal, today (UTC) or later, YYYY-MM-DD: renewalDate or a whole number of renewalMonths after it, each counted
-    from renewalDate, on the last day of a month that has no such day. Null until both are known.
+    The first renewal, today (UTC) or later, YYYY-MM-DD: a whole number of renewalMonths (at least one) after the day the server
+    was bought (createdAt, UTC), each counted from that day, on the last day of a month that has no such day. Null until
+    renewalMonths is known.
     """
     nextRenewalOn: String
 
@@ -187,13 +183,13 @@ export const typeDefs = /* GraphQL */ `
   same, of either family; left out or null for none.
   cpuCount and ramGb are at least 1, monthlyPriceCents at least 0 and in hundredths of monthlyPriceCurrency (EUR when left
   out or null), renewalMonths 1, 2, 4, 6, 12, 24, 36 or 48; disks, those in no RAID group, takes up to 64, each of at least
-  1 GB; renewalDate is a YYYY-MM-DD date that exists; idIsoImage names an ISO image (else BAD_USER_INPUT). raidGroups takes
+  1 GB; idIsoImage names an ISO image (else BAD_USER_INPUT). raidGroups takes
   up to 16, with up to 64 disks among them, each group with at least the disks of its level: 2 for RAID0 and RAID1, 3 for
   RAID5, 4 for RAID6 and RAID10, 6 for RAID50, 8 for RAID60; gpus takes up to 16 models, none twice, each with a quantity of
   1 to 64 and an idGpu that names a GPU model (else BAD_USER_INPUT). Each is left out or null for none.
   publicReverseDns takes the reverse DNS names, one per address at most, each address one of publicIpv4 or publicIpv6 of the
   server and each name a domain name, else BAD_USER_INPUT. A name goes with its address when the address leaves its list.
-  createdOn is the day the server was created, a YYYY-MM-DD date that exists (else BAD_USER_INPUT): createdAt is on that day,
+  createdOn is the day the server was bought, a YYYY-MM-DD date that exists (else BAD_USER_INPUT): createdAt is on that day,
   UTC, and keeps its time of day; left out or null for today.
   """
   input ServerInput {
@@ -214,7 +210,6 @@ export const typeDefs = /* GraphQL */ `
     monthlyPriceCents: Int
     monthlyPriceCurrency: Currency
     renewalMonths: Int
-    renewalDate: String
     idIsoImage: ID
     createdOn: String
   }
@@ -243,7 +238,6 @@ export const typeDefs = /* GraphQL */ `
     monthlyPriceCents: Int
     monthlyPriceCurrency: Currency
     renewalMonths: Int
-    renewalDate: String
     idIsoImage: ID
     createdOn: String
   }

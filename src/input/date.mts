@@ -74,17 +74,17 @@ function addMonths(date: string, months: number): string {
 }
 
 /**
- * The first day, `today` or later, that is `first` or a whole number of periods of `months` after it. Each one is counted from
- * `first`, not from the one before: a monthly renewal of a 31 January falls on 28 February and then on 31 March, and a yearly one
- * of a 29 February comes back to the 29th in a leap year.
+ * The first day, `today` or later, that is a whole number of periods of `months`, at least one, after `bought`: the day of the
+ * purchase is not a renewal. Each one is counted from `bought`, not from the one before: a monthly renewal of a 31 January falls
+ * on 28 February and then on 31 March, and a yearly one of a 29 February comes back to the 29th in a leap year.
  */
-export function nextRenewal(first: string, months: number, today: string): string {
-  const start = new Date(Date.parse(first))
+export function nextRenewal(bought: string, months: number, today: string): string {
+  const start = new Date(Date.parse(bought))
   const now = new Date(Date.parse(today))
   const between = (now.getUTCFullYear() - start.getUTCFullYear()) * 12 + now.getUTCMonth() - start.getUTCMonth()
-  // The whole periods between the two months, none while `first` is to come. The day may still put the last one before today.
-  const periods = Math.max(0, Math.floor(between / months))
-  const day = addMonths(first, periods * months)
+  // The whole periods between the two months, one at least. The day may still put the last one before today.
+  const periods = Math.max(1, Math.floor(between / months))
+  const day = addMonths(bought, periods * months)
 
-  return day >= today ? day : addMonths(first, (periods + 1) * months)
+  return day >= today ? day : addMonths(bought, (periods + 1) * months)
 }

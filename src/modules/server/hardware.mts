@@ -11,9 +11,8 @@ import type { Kysely } from 'kysely'
 import type { RequestContext } from '../../context.mts'
 import { AppError } from '../../errors/appError.mts'
 import { readPriceCents } from '../../input/billing.mts'
-import { nextRenewal, readCalendarDate, utcDate } from '../../input/date.mts'
+import { nextRenewal, utcDate } from '../../input/date.mts'
 import { readId, readReferenceId } from '../../input/id.mts'
-import { orInvalid } from '../../input/text.mts'
 import { type IsoImageView, toIsoImage } from '../isoImage/model.mts'
 
 // What is known of a server's machine and of what it costs, every item optional.
@@ -72,7 +71,6 @@ export interface HardwareFieldsInput {
   readonly monthlyPriceCents?: number | null
   readonly monthlyPriceCurrency?: Currency | null
   readonly renewalMonths?: number | null
-  readonly renewalDate?: string | null
   readonly idIsoImage?: string | null
   readonly disks?: readonly Disk[] | null
   readonly raidGroups?: readonly RaidGroup[] | null
@@ -86,7 +84,6 @@ export interface HardwareValues {
   monthlyPriceCents?: number | null
   monthlyPriceCurrency?: Currency
   renewalMonths?: number | null
-  renewalDate?: string | null
   idIsoImage?: string | null
 }
 
@@ -104,11 +101,6 @@ function readRenewalMonths(raw: number): number {
   return raw
 }
 
-/** The day a server renews: a calendar date that exists, `YYYY-MM-DD`. */
-function readRenewalDate(raw: string): string {
-  return orInvalid(readCalendarDate(raw))
-}
-
 /** `null` stays `null` (the column is cleared); anything else is what `read` makes of it. */
 function orCleared<In, Out>(raw: In | null, read: (value: In) => Out): Out | null {
   return raw === null ? null : read(raw)
@@ -124,7 +116,6 @@ export function readHardware(input: HardwareFieldsInput): HardwareValues {
   // The column always holds one: a `null` is the default, euro.
   if (input.monthlyPriceCurrency !== undefined) values.monthlyPriceCurrency = input.monthlyPriceCurrency ?? 'eur'
   if (input.renewalMonths !== undefined) values.renewalMonths = orCleared(input.renewalMonths, readRenewalMonths)
-  if (input.renewalDate !== undefined) values.renewalDate = orCleared(input.renewalDate, readRenewalDate)
   if (input.idIsoImage !== undefined) values.idIsoImage = orCleared(input.idIsoImage, readId)
 
   return values
@@ -260,15 +251,16 @@ export async function disksOfServer(server: { id: string }, _args: unknown, { db
     .execute()
 }
 
-/** `Server.nextRenewalOn`, by today's date (UTC): `null` until both the day and the period are known. */
+/** `Server.nextRenewalOn`, counted from the day of purchase (`createdAt`), by today's date (UTC): `null` until the period is known. */
 export function nextRenewalOfServer(
-  { renewalDate, renewalMonths }: { renewalDate: string | null; renewalMonths: number | null },
+  { createdAt, renewalMonths }: { createdAt: string; renewalMonths: number | null },
   _args: unknown,
   { now }: RequestContext
 ): string | null {
-  if (renewalDate === null || renewalMonths === null) return null
+  if (renewalMonths === null) return null
 
-  return nextRenewal(renewalDate, renewalMonths, utcDate(now()))
+  // `createdAt` is an ISO instant in UTC: its first ten characters are the day.
+  return nextRenewal(createdAt.slice(0, 10), renewalMonths, utcDate(now()))
 }
 
 /** `Server.raidGroups`, in one statement: a row for each disk, gathered by the place of its group. */
