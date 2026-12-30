@@ -136,9 +136,10 @@ describe('utcYearBefore', () => {
 
 describe('nextRenewal', () => {
   it.each([
-    ['a day still to come', '2027-03-15', 1, '2026-12-26', '2027-03-15'],
-    ['a day a year and more to come, with no step back', '2029-01-05', 12, '2026-12-26', '2029-01-05'],
-    ['today itself', '2026-12-26', 1, '2026-12-26', '2026-12-26'],
+    ['one period after a purchase still to come', '2027-03-15', 1, '2026-12-26', '2027-04-15'],
+    ['a purchase a year and more to come, with no step back', '2029-01-05', 12, '2026-12-26', '2030-01-05'],
+    ['a month after a purchase made today', '2026-12-26', 1, '2026-12-26', '2027-01-26'],
+    ['today, when it is the day of a renewal', '2026-11-26', 1, '2026-12-26', '2026-12-26'],
     ['a monthly renewal later in the month', '2026-01-28', 1, '2026-12-26', '2026-12-28'],
     ['a monthly renewal already past this month, over the year', '2026-01-05', 1, '2026-12-26', '2027-01-05'],
     ['a monthly 31st in February: its last day', '2026-01-31', 1, '2026-02-01', '2026-02-28'],

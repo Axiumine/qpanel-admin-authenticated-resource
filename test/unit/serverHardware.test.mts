@@ -48,7 +48,6 @@ const ROW = {
   monthly_price_cents: 4950,
   monthly_price_currency: 'usd',
   renewal_months: 12,
-  renewal_date: '2026-01-31',
   id_iso_image: ISO_ID,
   created_at: AT,
   updated_at: AT,
@@ -95,14 +94,13 @@ const GPUS = [
 ]
 
 const HARDWARE =
-  'cpuCount ramGb monthlyPriceCents monthlyPriceCurrency renewalMonths renewalDate disks { sizeGb technology } gpus { idGpu name quantity } isoImage { id name }'
+  'cpuCount ramGb monthlyPriceCents monthlyPriceCurrency renewalMonths disks { sizeGb technology } gpus { idGpu name quantity } isoImage { id name }'
 const INPUT = {
   cpuCount: 8,
   ramGb: 32,
   monthlyPriceCents: 4950,
   monthlyPriceCurrency: 'USD',
   renewalMonths: 12,
-  renewalDate: '2026-01-31',
   idIsoImage: ISO_ID,
   disks: [
     { sizeGb: 512, technology: 'NVME' },
@@ -166,7 +164,6 @@ describe('readHardware', () => {
       ramGb: null,
       monthlyPriceCents: null,
       renewalMonths: null,
-      renewalDate: null,
       idIsoImage: null
     }
 
@@ -206,15 +203,7 @@ describe('readHardware', () => {
   })
 })
 
-describe('the day a server renews', () => {
-  it('is a calendar date that exists', () => {
-    expect(readHardware({ renewalDate: '2028-02-29' })).toEqual({ renewalDate: '2028-02-29' })
-  })
-
-  it.each(['', '2027-02-29', '2027-13-01', '31/01/2027', '2027-01-31T00:00:00Z'])('refuses %o as bad input', (renewalDate) => {
-    expect(() => readHardware({ renewalDate })).toThrow(expect.objectContaining({ code: 'BAD_USER_INPUT' }))
-  })
-
+describe('the next renewal of a server', () => {
   const next = async (row: Record<string, unknown>) => {
     const app = await start({ db: { rows: () => [{ ...ROW, ...row }] } })
 
@@ -222,14 +211,14 @@ describe('the day a server renews', () => {
   }
 
   // The clock of the test app stands at 27 November 2026.
-  it('gives the next renewal from today, once the day and the period are both known', async () => {
-    expect(await next({ renewal_date: '2026-01-31', renewal_months: 1 })).toEqual({
+  it('is counted from the day of purchase, from today on', async () => {
+    expect(await next({ created_at: new Date('2026-01-31T23:00:00Z'), renewal_months: 1 })).toEqual({
       data: { server: { nextRenewalOn: '2026-11-30' } }
     })
   })
 
-  it.each([{ renewal_date: null }, { renewal_months: null }])('gives none with %o', async (row) => {
-    expect(await next(row)).toEqual({ data: { server: { nextRenewalOn: null } } })
+  it('is none until the period is known', async () => {
+    expect(await next({ renewal_months: null })).toEqual({ data: { server: { nextRenewalOn: null } } })
   })
 })
 
@@ -342,7 +331,6 @@ describe('Server.disks, Server.gpus and Server.isoImage', () => {
           monthlyPriceCents: 4950,
           monthlyPriceCurrency: 'USD',
           renewalMonths: 12,
-          renewalDate: '2026-01-31',
           disks: INPUT.disks,
           gpus: [
             { idGpu: GPU_ID, name: 'RTX 4090', quantity: 2 },

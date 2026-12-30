@@ -51,7 +51,7 @@ async function clean() {
 }
 
 const FIELDS =
-  'id cpuCount ramGb monthlyPriceCents monthlyPriceCurrency renewalMonths renewalDate disks { sizeGb technology } isoImage { id name }'
+  'id cpuCount ramGb monthlyPriceCents monthlyPriceCurrency renewalMonths disks { sizeGb technology } isoImage { id name }'
 const CREATE_SERVER = `mutation ($input: ServerInput!) { createServer(input: $input) { ${FIELDS} } }`
 const UPDATE_SERVER = `mutation ($id: ID!, $input: ServerUpdateInput!) { updateServer(id: $id, input: $input) { ${FIELDS} } }`
 const CREATE_ISO = 'mutation ($input: IsoImageInput!) { createIsoImage(input: $input) { id name } }'
@@ -144,8 +144,7 @@ describe('the hardware of a server, for real', () => {
       ramGb: 32,
       monthlyPriceCents: 4950,
       monthlyPriceCurrency: 'USD',
-      renewalMonths: 48,
-      renewalDate: '2028-02-29'
+      renewalMonths: 48
     }
 
     const created = await run(CREATE_SERVER, {
@@ -161,7 +160,7 @@ describe('the hardware of a server, for real', () => {
 
     expect(replaced.data).toEqual({ updateServer: { id, ...hardware, disks: [disks[2]], isoImage: image } })
 
-    const cleared = { cpuCount: null, ramGb: null, monthlyPriceCents: null, renewalMonths: null, renewalDate: null }
+    const cleared = { cpuCount: null, ramGb: null, monthlyPriceCents: null, renewalMonths: null }
     const emptied = await run(UPDATE_SERVER, { id, input: { ...cleared, idIsoImage: null, disks: [] } })
 
     expect(emptied.data).toEqual({ updateServer: { id, ...cleared, monthlyPriceCurrency: 'USD', disks: [], isoImage: null } })

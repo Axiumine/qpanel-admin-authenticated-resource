@@ -18,8 +18,6 @@ export interface ServerView {
   readonly monthlyPriceCents: number | null
   readonly monthlyPriceCurrency: Currency
   readonly renewalMonths: number | null
-  /** `YYYY-MM-DD`: `renewalMonths` count from it. */
-  readonly renewalDate: string | null
   /** For `Server.isoImage`; no field of the SDL. */
   readonly idIsoImage: string | null
   readonly createdAt: string
@@ -45,7 +43,6 @@ export function toServer(row: ServerRow): ServerView {
     monthlyPriceCents: row.monthlyPriceCents,
     monthlyPriceCurrency: row.monthlyPriceCurrency,
     renewalMonths: row.renewalMonths,
-    renewalDate: row.renewalDate,
     idIsoImage: row.idIsoImage,
     createdAt: row.createdAt.toISOString(),
     updatedAt: row.updatedAt.toISOString()
