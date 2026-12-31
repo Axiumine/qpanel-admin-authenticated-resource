@@ -339,9 +339,9 @@ __metadata:
   languageName: node
   linkType: hard
 
-"@axiumine/qpanel-db-setup@npm:^0.33.0":
-  version: 0.33.0
-  resolution: "@axiumine/qpanel-db-setup@npm:0.33.0"
+"@axiumine/qpanel-db-setup@npm:^0.34.0":
+  version: 0.34.0
+  resolution: "@axiumine/qpanel-db-setup@npm:0.34.0"
   dependencies:
     "@axiumine/qpanel-common": "npm:^0.24.0"
     "@node-rs/bcrypt": "npm:^2.0.0"
@@ -350,7 +350,7 @@ __metadata:
     redis: "npm:^6"
   bin:
     qpanel-db-setup: dist/src/bin.mjs
-  checksum: 10c0/0c2d81f3f223222ca18b92ad937739d397b102e2dfb1427fb75a14b02fb4f5dbd8ac9df856cd2e97a3dd9dc325230b8a0499d03ddc528c11c7c084a25baca8e5
+  checksum: 10c0/22ccd13a1259a0ec4e50a1828cee51d956d6d81b47668da860cf9343697affc822cf3656588e64f576b3c349690a96b6d9eb81b8ebf243885f18990b5a3ad95e
   languageName: node
   linkType: hard
 
@@ -5117,7 +5117,7 @@ __metadata:
     "@axiumine/eslint-config-be": "npm:^2.0.2"
     "@axiumine/koa-utils": "npm:^12.0.0"
     "@axiumine/qpanel-common": "npm:^0.39.1"
-    "@axiumine/qpanel-db-setup": "npm:^0.33.0"
+    "@axiumine/qpanel-db-setup": "npm:^0.34.0"
     "@eslint/eslintrc": "npm:^3.3.6"
     "@eslint/js": "npm:^10.0.1"
     "@graphql-tools/schema": "npm:^11.0.11"
