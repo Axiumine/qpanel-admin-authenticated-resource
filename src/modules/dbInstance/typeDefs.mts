@@ -245,7 +245,8 @@ export const typeDefs = /* GraphQL */ `
     """
     A page of database instances. search matches the name, the version, the replica set name, the SRV host and, of any node, a host
     written for it and its server's name and addresses, anywhere in them, ignoring case (% and _ match themselves). engine keeps exactly that engine; environment keeps every instance
-    that serves that environment, alone or among others; idDatacenter keeps the instances that have a node in that datacenter. sort
+    that serves that environment, alone or among others; idDatacenter keeps the instances that have a node in that datacenter; idDatacenterProvider keeps those that have a node in any datacenter
+    of that provider. sort
     defaults to NAME ASC; limit is 1 to 100; ties are broken by id, so pages are stable. Errors: BAD_USER_INPUT.
     """
     dbInstances(
@@ -257,6 +258,7 @@ export const typeDefs = /* GraphQL */ `
       engine: DbEngine
       environment: Environment
       idDatacenter: ID
+      idDatacenterProvider: ID
     ): DbInstancePage!
 
     """

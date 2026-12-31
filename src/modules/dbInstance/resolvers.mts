@@ -57,6 +57,7 @@ export interface DbInstancesArgs extends PagingArgs {
   readonly engine?: DbEngine | null
   readonly environment?: Environment | null
   readonly idDatacenter?: string | null
+  readonly idDatacenterProvider?: string | null
 }
 
 /**
@@ -146,15 +147,16 @@ interface Filters {
   readonly engine: DbEngine | undefined
   readonly environment: Environment | undefined
   readonly idDatacenter: string | undefined
+  readonly idDatacenterProvider: string | undefined
 }
 
 /**
  * The instances the filters and the search keep (all of them without any), still to be counted or selected. The search matches the
  * name, the version, the replica set name, the SRV host and, of any node, a host written for it and its server's name and addresses. `idDatacenter` keeps the instances that have a
- * node in that datacenter. `environment` keeps every instance that serves that environment, alone or among others.
+ * node in that datacenter, and `idDatacenterProvider` those with a node in any datacenter of that provider. `environment` keeps every instance that serves that environment, alone or among others.
  */
 function matching(db: Kysely<Database>, filters: Filters) {
-  const { pattern, engine, environment, idDatacenter } = filters
+  const { pattern, engine, environment, idDatacenter, idDatacenterProvider } = filters
   let instances = db.selectFrom('dbInstance')
 
   if (pattern !== undefined) {
@@ -198,6 +200,19 @@ function matching(db: Kysely<Database>, filters: Filters) {
           .select('dbInstanceNode.id')
           .whereRef('dbInstanceNode.idDbInstance', '=', 'dbInstance.id')
           .where('dbInstanceNode.idDatacenter', '=', idDatacenter)
+      )
+    )
+  }
+
+  if (idDatacenterProvider !== undefined) {
+    instances = instances.where((eb) =>
+      eb.exists(
+        eb
+          .selectFrom('dbInstanceNode')
+          .innerJoin('datacenter', 'datacenter.id', 'dbInstanceNode.idDatacenter')
+          .select('dbInstanceNode.id')
+          .whereRef('dbInstanceNode.idDbInstance', '=', 'dbInstance.id')
+          .where('datacenter.idDatacenterProvider', '=', idDatacenterProvider)
       )
     )
   }
@@ -257,7 +272,8 @@ export async function listDbInstances(
     pattern: readSearchPattern(args.search),
     engine: args.engine ?? undefined,
     environment: args.environment ?? undefined,
-    idDatacenter: ifGiven(args.idDatacenter, readReferenceId)
+    idDatacenter: ifGiven(args.idDatacenter, readReferenceId),
+    idDatacenterProvider: ifGiven(args.idDatacenterProvider, readReferenceId)
   })
   const matches = narrowByFilter(searched, args.filter, FILTERS)
   const sort = readSort(args.sort, DEFAULT_SORT)

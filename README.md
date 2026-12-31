@@ -416,7 +416,7 @@ icon ([Registrars and clients](#registrars-and-clients)) and is answered as `ima
 **GPU models.** The list of the settings: `gpus(search, sort, limit, offset)`, `createGpu(input: { name })`, `updateGpu(id, input: { name })`,
 `deleteGpu(id)`. `name` is 1 to 100 characters, unique ignoring case (`CONFLICT`). A model a server has cannot be deleted (`CONFLICT`).
 
-**Database instances.** `dbInstances(search, sort, limit, offset, engine, environment, idDatacenter)`, `dbInstance(id)`, `createDbInstance(input)`, `updateDbInstance(id, input)`, `deleteDbInstance(id)`.
+**Database instances.** `dbInstances(search, sort, limit, offset, engine, environment, idDatacenter, idDatacenterProvider)`, `dbInstance(id)`, `createDbInstance(input)`, `updateDbInstance(id, input)`, `deleteDbInstance(id)`.
 An instance is the row (`engine`, `name` unique, `version`, `topology`, `replicaSetName`, `environments`, `tls`, `srvHost`, `params`, `notes`) and its **nodes**: `nodes: [{ idServer, addresses: [{ host, port }], nodeRole }]`,
 answered with `datacenterName` and `serverName` joined in and in the order the admin wrote them (`position`, the index in the list).
 
@@ -443,7 +443,7 @@ answered with `datacenterName` and `serverName` joined in and in the order the a
   numbers or booleans, at most 4096 bytes as JSON text; a string with a NUL or a lone surrogate is refused (`jsonb` would). `params` is stored and answered as it is: never put a password or a key in it, those are the management accounts' and are encrypted. `null`, an array or a nested value is `BAD_USER_INPUT`. An update **replaces** the object (`{}` clears it).
   `tls` and `params` take no `null`; `version` (50), `replicaSetName` (100), `srvHost` (a host) and `notes` clear with `null` or a blank text.
 - **Lists** search the name, the version, the replica set name, the SRV host and, of any node, **a host written for it and its server's name and addresses**. `engine` keeps exactly that engine, `environment` every instance that **serves** that environment, alone or among
-  others, and `idDatacenter` the instances with a node in that datacenter; all of them narrow the page and the total. Each page reads its nodes,
+  others, `idDatacenter` the instances with a node in that datacenter, and `idDatacenterProvider` those with a node in any datacenter of that provider; all of them narrow the page and the total. Each page reads its nodes,
   their addresses and their servers with **one statement each** for all of its instances, so a list costs five statements however many instances it has.
 - **Sort fields** ([Sorting](#sorting); default `NAME ASC`): `NAME`; `ENGINE`, alphabetical by the engine's name; `TOPOLOGY`, in the order the database enum declares; `DATACENTERS`, the
   list's own text (the datacenter names, each once, in the order of the first node in each, joined by `, `) in lower case; `ENVIRONMENTS`, the lists compared element by element in the
