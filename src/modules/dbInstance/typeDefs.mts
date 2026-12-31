@@ -161,7 +161,8 @@ export const typeDefs = /* GraphQL */ `
 
   """
   A new instance. The topology must be one the engine has (MONGODB: STANDALONE, REPLICA_SET, SHARDED; REDIS: STANDALONE,
-  REPLICA_SET, CLUSTER, SENTINEL; POSTGRES and MYSQL: STANDALONE, REPLICA_SET, CLUSTER). replicaSetName goes with a MONGODB
+  REPLICA_SET, CLUSTER, SENTINEL; POSTGRES and MYSQL: STANDALONE, REPLICA_SET, CLUSTER; NEO4J and QDRANT: STANDALONE, CLUSTER).
+  replicaSetName goes with a MONGODB
   REPLICA_SET (the set's name) or a REDIS SENTINEL (the master's name) and with nothing else. srvHost goes with MONGODB and with
   no other engine. nodes has 1 to 50 entries, and exactly 1 when the topology is STANDALONE, whatever the engine. params is a flat object: keys a letter followed by up to 63 letters, digits or
   underscores, values strings, numbers or booleans, 4096 bytes of JSON at most. environments has at least one entry and names none

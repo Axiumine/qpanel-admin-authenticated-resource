@@ -80,7 +80,7 @@ export const ENGINE_STATEMENTS: Record<string, readonly unknown[]> = {
   [appDatabasesSql('(select $1::qpanel.db_engine as engine) as e')]: ['postgres']
 }
 
-const ENGINES = ['MONGODB', 'REDIS', 'POSTGRES', 'MYSQL']
+const ENGINES = ['MONGODB', 'REDIS', 'POSTGRES', 'MYSQL', 'NEO4J', 'QDRANT']
 const ENVIRONMENTS = ['DEVELOPMENT', 'TESTING', 'STAGING', 'PRODUCTION', null]
 
 /**

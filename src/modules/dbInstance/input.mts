@@ -30,7 +30,9 @@ export const TOPOLOGIES: Readonly<Record<DbEngine, readonly DbTopology[]>> = {
   mongodb: ['standalone', 'replica_set', 'sharded'],
   redis: ['standalone', 'replica_set', 'cluster', 'sentinel'],
   postgres: ['standalone', 'replica_set', 'cluster'],
-  mysql: ['standalone', 'replica_set', 'cluster']
+  mysql: ['standalone', 'replica_set', 'cluster'],
+  neo4j: ['standalone', 'cluster'],
+  qdrant: ['standalone', 'cluster']
 }
 
 /**

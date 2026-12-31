@@ -286,6 +286,8 @@ describe('readCredentialUpdate', () => {
 })
 
 describe('applyEngineRules', () => {
+  const NOT_MONGODB = ['redis', 'postgres', 'mysql', 'neo4j', 'qdrant'] as const
+  const NOT_MYSQL = ['redis', 'postgres', 'mongodb', 'neo4j', 'qdrant'] as const
   const create = (engine: Parameters<typeof applyEngineRules>[0], values = {}) => applyEngineRules(engine, values, true)
   const update = (engine: Parameters<typeof applyEngineRules>[0], values = {}) => applyEngineRules(engine, values, false)
 
@@ -296,28 +298,25 @@ describe('applyEngineRules', () => {
     expect(() => update('mongodb', { hostPattern: '%' })).toThrow(BAD_USER_INPUT)
   })
 
-  it.each(['redis', 'postgres', 'mysql'] as const)('refuses an authDatabase on %s, on a create and on an update', (engine) => {
+  it.each(NOT_MONGODB)('refuses an authDatabase on %s, on a create and on an update', (engine) => {
     expect(() => create(engine, { authDatabase: 'admin' })).toThrow(BAD_USER_INPUT)
     expect(() => update(engine, { authDatabase: 'admin' })).toThrow(BAD_USER_INPUT)
   })
 
-  it.each(['redis', 'postgres', 'mongodb'] as const)('refuses a hostPattern on %s, on a create and on an update', (engine) => {
+  it.each(NOT_MYSQL)('refuses a hostPattern on %s, on a create and on an update', (engine) => {
     expect(() => create(engine, { hostPattern: '%' })).toThrow(BAD_USER_INPUT)
     expect(() => update(engine, { hostPattern: '%' })).toThrow(BAD_USER_INPUT)
   })
 
-  it.each(['redis', 'postgres', 'mongodb'] as const)('accepts a null authDatabase and hostPattern on %s', (engine) => {
+  it.each(NOT_MYSQL)('accepts a null authDatabase and hostPattern on %s', (engine) => {
     expect(update(engine, { hostPattern: null })).toStrictEqual({ hostPattern: null })
     expect(update(engine, { authDatabase: null })).toStrictEqual({ authDatabase: null })
   })
 
-  it.each(['redis', 'postgres', 'mongodb'] as const)(
-    'writes a null hostPattern on a create for %s, and nothing on an update',
-    (engine) => {
-      expect(create(engine, { username: 'a' })).toStrictEqual({ username: 'a', hostPattern: null })
-      expect(update(engine, { username: 'a' })).toStrictEqual({ username: 'a' })
-    }
-  )
+  it.each(NOT_MYSQL)('writes a null hostPattern on a create for %s, and nothing on an update', (engine) => {
+    expect(create(engine, { username: 'a' })).toStrictEqual({ username: 'a', hostPattern: null })
+    expect(update(engine, { username: 'a' })).toStrictEqual({ username: 'a' })
+  })
 
   it('gives a MySQL account the % host when none is named on a create', () => {
     expect(create('mysql', { username: 'a' })).toStrictEqual({ username: 'a', hostPattern: '%' })

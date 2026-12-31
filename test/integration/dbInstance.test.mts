@@ -301,7 +301,9 @@ describe('createDbInstance, dbInstance', () => {
       MONGODB: ['STANDALONE', 'REPLICA_SET', 'SHARDED'],
       REDIS: ['STANDALONE', 'REPLICA_SET', 'CLUSTER', 'SENTINEL'],
       POSTGRES: ['STANDALONE', 'REPLICA_SET', 'CLUSTER'],
-      MYSQL: ['STANDALONE', 'REPLICA_SET', 'CLUSTER']
+      MYSQL: ['STANDALONE', 'REPLICA_SET', 'CLUSTER'],
+      NEO4J: ['STANDALONE', 'CLUSTER'],
+      QDRANT: ['STANDALONE', 'CLUSTER']
     }
     let counter = 0
 
@@ -324,11 +326,11 @@ describe('createDbInstance, dbInstance', () => {
       }
     }
 
-    expect((await names({})).total).toBe(13)
+    expect((await names({})).total).toBe(17)
   })
 
   it('refuses a standalone instance with two nodes for every engine, and stores nothing', async () => {
-    for (const engine of ['MONGODB', 'REDIS', 'POSTGRES', 'MYSQL']) {
+    for (const engine of ['MONGODB', 'REDIS', 'POSTGRES', 'MYSQL', 'NEO4J', 'QDRANT']) {
       const answer = await gql(service, authorization, CREATE, {
         input: {
           engine,

@@ -568,7 +568,14 @@ describe('globalStats', () => {
   it('answers every engine and every environment, in the order of the enums, whatever the tables hold', async () => {
     const stats = await globalStats()
 
-    expect(stats.instances.map((entry) => entry.engine)).toStrictEqual(['MONGODB', 'REDIS', 'POSTGRES', 'MYSQL'])
+    expect(stats.instances.map((entry) => entry.engine)).toStrictEqual([
+      'MONGODB',
+      'REDIS',
+      'POSTGRES',
+      'MYSQL',
+      'NEO4J',
+      'QDRANT'
+    ])
     expect(stats.appDatabases.map(({ engine, environment }) => ({ engine, environment }))).toStrictEqual(
       expectedGrid({}).map(({ engine, environment }) => ({ engine, environment }))
     )
@@ -761,7 +768,9 @@ describe('engineStats', () => {
   })
 
   it('answers every engine, and an unknown one is refused by the schema', async () => {
-    for (const engine of ['MONGODB', 'REDIS', 'POSTGRES', 'MYSQL']) expect((await engineStats(engine)).engine).toBe(engine)
+    for (const engine of ['MONGODB', 'REDIS', 'POSTGRES', 'MYSQL', 'NEO4J', 'QDRANT']) {
+      expect((await engineStats(engine)).engine).toBe(engine)
+    }
 
     const response = await fetch(`${service.url}/admin-authenticated-resource`, {
       method: 'POST',
@@ -772,7 +781,7 @@ describe('engineStats', () => {
     expect(response.status).toBe(400)
   })
 
-  it.each(['mongodb', 'redis', 'postgres', 'mysql'] as DbEngine[])(
+  it.each(['mongodb', 'redis', 'postgres', 'mysql', 'neo4j', 'qdrant'] as DbEngine[])(
     'agrees, statement by statement, with an independent count of the same snapshot, for %s',
     async (engine) => {
       await db

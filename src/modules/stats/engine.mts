@@ -17,7 +17,7 @@ export interface EngineStatsView {
 }
 
 /**
- * The figures of one engine. `engine` is a value of the GraphQL enum, so it is one of the four and names a figure of 0 when nothing
+ * The figures of one engine. `engine` is a value of the GraphQL enum, so it is one of the six and names a figure of 0 when nothing
  * runs on it: the page of an engine nobody uses answers zeros, not `NOT_FOUND`.
  *
  * - `datacenters` is how many distinct datacenters hold at least one node of the engine.

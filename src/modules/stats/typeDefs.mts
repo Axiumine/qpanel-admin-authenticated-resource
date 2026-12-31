@@ -98,7 +98,7 @@ export const typeDefs = /* GraphQL */ `
   }
 
   """
-  The dashboard: everything the agency keeps, counted. instances has one entry for each of the four engines, appDatabases one for
+  The dashboard: everything the agency keeps, counted. instances has one entry for each of the six engines, appDatabases one for
   each engine and each environment (and shared), 0 where there is none.
   """
   type GlobalStats {
