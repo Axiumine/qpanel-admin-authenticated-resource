@@ -389,6 +389,9 @@ both) is the day the server was bought: `createdAt` falls on it, UTC, at the tim
 `null` changes nothing. `servers` is a datacenter's list (`idDatacenter`), a provider's list across its datacenters (`idDatacenterProvider`) and the picker of a service (with neither); an id that names nothing
 answers an empty page. `search` matches the server's name and the datacenter's; the sort fields are `NAME`, `DATACENTER_NAME`, `ISO_IMAGE`, `CPU_COUNT`, `RAM_GB`, `DISK_GB`, `CREATED_AT`, `UPDATED_AT`, and the default is `DATACENTER_NAME ASC`, `NAME ASC`. A server a
 service or a database node still runs on cannot be deleted, nor one that another server is reached through: `CONFLICT`. Its SSH data ([SSH access](#ssh-access)) and its system users ([System users](#system-users)) go with it. The SDL: `src/modules/server/typeDefs.mts`.
+A server also takes its `model`, its CPU (`cpuKind` `VIRTUAL` or `PHYSICAL`, `cpuModel`, `cpuCount`, and for a physical one `cpuCores`
+and `cpuThreads` of each socket), its disks' `model`, `nvmeGen` (NVMe only) and `sataSpeedMbps` (SATA only), and `networkCards`
+(`ports`, `speedMbps`, `model`).
 
 **Hardware, price and ISO image of a server.** All optional, on `createServer` and `updateServer`: `cpuCount` and `ramGb` (at least 1), `disks`
 (up to 64 `{ sizeGb, technology: HDD | SATA | NVME }`, in order), `monthlyPriceCents` (at least 0, in hundredths of `monthlyPriceCurrency`: `EUR`,

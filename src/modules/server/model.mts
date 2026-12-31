@@ -1,4 +1,4 @@
-import type { Currency, ServerTable } from '@axiumine/qpanel-common/db/schema'
+import type { CpuKind, Currency, ServerTable } from '@axiumine/qpanel-common/db/schema'
 import type { Selectable } from 'kysely'
 
 /** The server as GraphQL answers it, with the name of its datacenter joined in. */
@@ -13,7 +13,12 @@ export interface ServerView {
   readonly privateIpv4: string[]
   readonly privateIpv6: string[]
   readonly floatingIps: string[]
+  readonly model: string | null
+  readonly cpuKind: CpuKind | null
+  readonly cpuModel: string | null
   readonly cpuCount: number | null
+  readonly cpuCores: number | null
+  readonly cpuThreads: number | null
   readonly ramGb: number | null
   readonly monthlyPriceCents: number | null
   readonly monthlyPriceCurrency: Currency
@@ -38,7 +43,12 @@ export function toServer(row: ServerRow): ServerView {
     privateIpv4: row.privateIpv4,
     privateIpv6: row.privateIpv6,
     floatingIps: row.floatingIps,
+    model: row.model,
+    cpuKind: row.cpuKind,
+    cpuModel: row.cpuModel,
     cpuCount: row.cpuCount,
+    cpuCores: row.cpuCores,
+    cpuThreads: row.cpuThreads,
     ramGb: row.ramGb,
     monthlyPriceCents: row.monthlyPriceCents,
     monthlyPriceCurrency: row.monthlyPriceCurrency,

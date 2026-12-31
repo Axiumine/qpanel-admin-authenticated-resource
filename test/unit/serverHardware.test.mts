@@ -5,6 +5,7 @@ import {
   readDisks,
   readGpus,
   readHardware,
+  readNetworkCards,
   readRaidGroups,
   SERVER_DISKS_MAX,
   SERVER_GPU_MODELS_MAX,
@@ -125,9 +126,10 @@ const UPDATE = `mutation ($input: ServerUpdateInput!) { updateServer(id: "${ID}"
 const BAD = { errors: [{ extensions: { code: 'BAD_USER_INPUT' } }] }
 
 const ISO_CHECK = { sql: 'select "id" from "qpanel"."iso_image" where "id" = $1', parameters: [ISO_ID] }
+const BARE = { model: null, nvmeGen: null, sataSpeedMbps: null }
 const INSERT_DISKS = {
-  sql: 'insert into "qpanel"."server_disk" ("size_gb", "technology", "id_server", "position") values ($1, $2, $3, $4), ($5, $6, $7, $8)',
-  parameters: [512, 'nvme', ID, 0, 4000, 'hdd', ID, 1]
+  sql: 'insert into "qpanel"."server_disk" ("size_gb", "technology", "model", "nvme_gen", "sata_speed_mbps", "id_server", "position") values ($1, $2, $3, $4, $5, $6, $7), ($8, $9, $10, $11, $12, $13, $14)',
+  parameters: [512, 'nvme', null, null, null, ID, 0, 4000, 'hdd', null, null, null, ID, 1]
 }
 const DELETE_DISKS = {
   sql: 'delete from "qpanel"."server_disk" where "id_server" = $1 and "id_raid_group" is null',
@@ -139,8 +141,8 @@ const insertGroup = (position: number, kind: string, level: string) => ({
   parameters: [ID, position, kind, level]
 })
 const insertGroupDisks = (first: [number, string], second: [number, string]) => ({
-  sql: 'insert into "qpanel"."server_disk" ("size_gb", "technology", "id_server", "id_raid_group", "position") values ($1, $2, $3, $4, $5), ($6, $7, $8, $9, $10)',
-  parameters: [...first, ID, GROUP_ID, 0, ...second, ID, GROUP_ID, 1]
+  sql: 'insert into "qpanel"."server_disk" ("size_gb", "technology", "model", "nvme_gen", "sata_speed_mbps", "id_server", "id_raid_group", "position") values ($1, $2, $3, $4, $5, $6, $7, $8), ($9, $10, $11, $12, $13, $14, $15, $16)',
+  parameters: [...first, null, null, null, ID, GROUP_ID, 0, ...second, null, null, null, ID, GROUP_ID, 1]
 })
 const INSERT_GROUPS = [
   insertGroup(0, 'software', 'raid1'),
@@ -223,11 +225,11 @@ describe('the next renewal of a server', () => {
 })
 
 describe('readDisks', () => {
-  const disk = { sizeGb: 1, technology: 'sata' } as const
+  const disk = { sizeGb: 1, technology: 'sata', model: null, nvmeGen: null, sataSpeedMbps: null } as const
 
   it('reads the list in its order, a null as no disk', () => {
     expect(readDisks(null)).toEqual([])
-    expect(readDisks([disk, { sizeGb: 2, technology: 'hdd' }])).toEqual([disk, { sizeGb: 2, technology: 'hdd' }])
+    expect(readDisks([disk, { sizeGb: 2, technology: 'hdd' }])).toEqual([disk, { sizeGb: 2, technology: 'hdd', ...BARE }])
     expect(SERVER_DISKS_MAX).toBe(64)
     expect(readDisks(Array.from({ length: 64 }, () => disk))).toHaveLength(64)
   })
@@ -238,8 +240,105 @@ describe('readDisks', () => {
   })
 })
 
+describe('the model, generation and speed of a disk', () => {
+  const bad = expect.objectContaining({ code: 'BAD_USER_INPUT' })
+
+  it('takes a model, trimmed and blank as none, a generation on NVMe and a speed on SATA', () => {
+    expect(readDisks([{ sizeGb: 1, technology: 'nvme', model: ' PM9A3 ', nvmeGen: 4 }])).toEqual([
+      { sizeGb: 1, technology: 'nvme', model: 'PM9A3', nvmeGen: 4, sataSpeedMbps: null }
+    ])
+    expect(readDisks([{ sizeGb: 1, technology: 'sata', model: '  ', sataSpeedMbps: 6000 }])).toEqual([
+      { sizeGb: 1, technology: 'sata', model: null, nvmeGen: null, sataSpeedMbps: 6000 }
+    ])
+  })
+
+  it.each([
+    ['a generation on a SATA disk', { sizeGb: 1, technology: 'sata', nvmeGen: 4 }],
+    ['a speed on an NVMe disk', { sizeGb: 1, technology: 'nvme', sataSpeedMbps: 6000 }],
+    ['a generation of 0', { sizeGb: 1, technology: 'nvme', nvmeGen: 0 }],
+    ['a generation of 8', { sizeGb: 1, technology: 'nvme', nvmeGen: 8 }],
+    ['a speed of 0', { sizeGb: 1, technology: 'sata', sataSpeedMbps: 0 }],
+    ['a model of 101 characters', { sizeGb: 1, technology: 'hdd', model: 'x'.repeat(101) }]
+  ] as const)('refuses %s', (_what, disk) => {
+    expect(() => readDisks([disk])).toThrow(bad)
+  })
+})
+
+describe('readNetworkCards', () => {
+  const card = { ports: 2, speedMbps: 25_000, model: 'ConnectX-5' }
+  const bad = expect.objectContaining({ code: 'BAD_USER_INPUT' })
+
+  it('reads the list in its order, a null as no card', () => {
+    expect(readNetworkCards(null)).toEqual([])
+    expect(readNetworkCards([card, { ports: 1, speedMbps: 1000 }])).toEqual([card, { ports: 1, speedMbps: 1000, model: null }])
+    expect(readNetworkCards(Array.from({ length: 16 }, () => card))).toHaveLength(16)
+    expect(readNetworkCards([{ ...card, ports: 128 }])).toHaveLength(1)
+  })
+
+  it.each([
+    ['a 17th card', Array.from({ length: 17 }, () => card)],
+    ['no port', [{ ...card, ports: 0 }]],
+    ['129 ports', [{ ...card, ports: 129 }]],
+    ['a speed of 0', [{ ...card, speedMbps: 0 }]],
+    ['a model of 101 characters', [{ ...card, model: 'x'.repeat(101) }]]
+  ])('refuses %s', (_what, cards) => {
+    expect(() => readNetworkCards(cards)).toThrow(bad)
+  })
+})
+
+describe('the writes of the network cards of a server', () => {
+  const cards = [{ ports: 2, speedMbps: 25_000 }]
+
+  it('replaces them in one transaction, and reads them back in their order', async () => {
+    const app = await start({ db: { rows: answering } })
+
+    await app.post({ query: UPDATE, variables: { input: { networkCards: cards } } })
+
+    expect(app.fakeDb.queries.slice(1, 3)).toEqual([
+      { sql: 'delete from "qpanel"."server_network_card" where "id_server" = $1', parameters: [ID] },
+      {
+        sql: 'insert into "qpanel"."server_network_card" ("ports", "speed_mbps", "model", "id_server", "position") values ($1, $2, $3, $4, $5)',
+        parameters: [2, 25_000, null, ID, 0]
+      }
+    ])
+    expect(app.fakeDb.transactions).toEqual(['begin', 'commit'])
+
+    await app.post({ query: `{ server(id: "${ID}") { networkCards { ports speedMbps model } } }` })
+
+    expect(app.fakeDb.statements.at(-1)).toBe(
+      'select "ports", "speed_mbps", "model" from "qpanel"."server_network_card" where "id_server" = $1 order by "position"'
+    )
+  })
+
+  it('creates them with the server', async () => {
+    const app = await start({ db: { rows: answering } })
+
+    await app.post({ query: CREATE, variables: { input: { idDatacenter: DATACENTER_ID, name: 'web1', networkCards: cards } } })
+
+    expect(app.fakeDb.statements.some((sql) => sql.startsWith('insert into "qpanel"."server_network_card"'))).toBe(true)
+    expect(app.fakeDb.transactions).toEqual(['begin', 'commit'])
+  })
+})
+
+describe('the CPU and the model of a server', () => {
+  it('takes what the input names, and clears with a null', () => {
+    const named = { model: ' R640 ', cpuKind: 'physical', cpuModel: 'EPYC', cpuCount: 2, cpuCores: 16, cpuThreads: 32 } as const
+
+    expect(readHardware(named)).toEqual({ ...named, model: 'R640' })
+    const cleared = { model: null, cpuKind: null, cpuModel: null, cpuCores: null, cpuThreads: null }
+    expect(readHardware(cleared)).toEqual(cleared)
+  })
+
+  it.each([{ cpuCores: 0 }, { cpuThreads: 0 }, { model: 'x'.repeat(101) }, { cpuModel: 'x'.repeat(101) }])(
+    'refuses %o',
+    (input) => {
+      expect(() => readHardware(input)).toThrow(expect.objectContaining({ code: 'BAD_USER_INPUT' }))
+    }
+  )
+})
+
 describe('readRaidGroups', () => {
-  const disk = { sizeGb: 1, technology: 'sata' } as const
+  const disk = { sizeGb: 1, technology: 'sata', model: null, nvmeGen: null, sataSpeedMbps: null } as const
   const group = (level: keyof typeof RAID_MIN_DISKS, count: number) => ({
     kind: 'hardware' as const,
     level,
@@ -343,7 +442,7 @@ describe('Server.disks, Server.gpus and Server.isoImage', () => {
     expect(app.fakeDb.queries.slice(1)).toEqual(
       expect.arrayContaining([
         {
-          sql: 'select "size_gb", "technology" from "qpanel"."server_disk" where "id_server" = $1 and "id_raid_group" is null order by "position"',
+          sql: 'select "size_gb", "technology", "model", "nvme_gen", "sata_speed_mbps" from "qpanel"."server_disk" where "id_server" = $1 and "id_raid_group" is null order by "position"',
           parameters: [ID]
         },
         {

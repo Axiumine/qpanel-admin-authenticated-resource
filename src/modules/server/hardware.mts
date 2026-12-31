@@ -1,4 +1,5 @@
 import {
+  type CpuKind,
   type Currency,
   type Database,
   type DiskTechnology,
@@ -13,6 +14,7 @@ import { AppError } from '../../errors/appError.mts'
 import { readPriceCents } from '../../input/billing.mts'
 import { nextRenewal, utcDate } from '../../input/date.mts'
 import { readId, readReferenceId } from '../../input/id.mts'
+import { readOptionalText } from '../../input/text.mts'
 import { type IsoImageView, toIsoImage } from '../isoImage/model.mts'
 
 // What is known of a server's machine and of what it costs, every item optional.
@@ -40,6 +42,23 @@ export const SERVER_GPU_MODELS_MAX = 16
 /** The most GPUs of one model in a server. */
 export const SERVER_GPU_QUANTITY_MAX = 64
 
+/** The most characters of the model of a server, of its CPU, of a disk or of a network card (the database's checks). */
+export const HARDWARE_MODEL_MAX = 100
+
+/** The highest PCIe generation an NVMe disk can say. */
+export const NVME_GEN_MAX = 7
+
+/** The most network cards of one server, and the most ports of one card. */
+export const SERVER_NETWORK_CARDS_MAX = 16
+export const SERVER_NETWORK_PORTS_MAX = 128
+
+/** One network card of a server, as it is received and as it is answered: ports of one speed, in megabits a second. */
+export interface NetworkCard {
+  readonly ports: number
+  readonly speedMbps: number
+  readonly model?: string | null
+}
+
 /** The GPUs of one model in a server, as they are received. */
 export interface Gpu {
   readonly idGpu: string
@@ -55,6 +74,11 @@ export interface GpuView extends Gpu {
 export interface Disk {
   readonly sizeGb: number
   readonly technology: DiskTechnology
+  readonly model?: string | null
+  /** The PCIe generation of an NVMe disk; no other disk has one. */
+  readonly nvmeGen?: number | null
+  /** The link speed of a SATA disk, in megabits a second; no other disk has one. */
+  readonly sataSpeedMbps?: number | null
 }
 
 /** One RAID group with its disks, as it is received and as it is answered. */
@@ -66,7 +90,12 @@ export interface RaidGroup {
 
 /** The fields of the hardware as an operation receives them: every one may be absent, and `null` clears it. */
 export interface HardwareFieldsInput {
+  readonly model?: string | null
+  readonly cpuKind?: CpuKind | null
+  readonly cpuModel?: string | null
   readonly cpuCount?: number | null
+  readonly cpuCores?: number | null
+  readonly cpuThreads?: number | null
   readonly ramGb?: number | null
   readonly monthlyPriceCents?: number | null
   readonly monthlyPriceCurrency?: Currency | null
@@ -75,11 +104,17 @@ export interface HardwareFieldsInput {
   readonly disks?: readonly Disk[] | null
   readonly raidGroups?: readonly RaidGroup[] | null
   readonly gpus?: readonly Gpu[] | null
+  readonly networkCards?: readonly NetworkCard[] | null
 }
 
-/** The columns of `server` among them, validated. The disks, RAID groups and GPUs are rows of their own (`readDisks`, `readRaidGroups`, `readGpus`). */
+/** The columns of `server` among them, validated. The disks, RAID groups, GPUs and network cards are rows of their own (`readDisks`, `readRaidGroups`, `readGpus`, `readNetworkCards`). */
 export interface HardwareValues {
+  model?: string | null
+  cpuKind?: CpuKind | null
+  cpuModel?: string | null
   cpuCount?: number | null
+  cpuCores?: number | null
+  cpuThreads?: number | null
   ramGb?: number | null
   monthlyPriceCents?: number | null
   monthlyPriceCurrency?: Currency
@@ -106,11 +141,24 @@ function orCleared<In, Out>(raw: In | null, read: (value: In) => Out): Out | nul
   return raw === null ? null : read(raw)
 }
 
-/** The hardware columns an operation writes: only what the input names. */
+/** A model name, trimmed, `HARDWARE_MODEL_MAX` characters at most; a blank one, or none, is `null`. */
+function readModel(raw: string | null | undefined): string | null {
+  return raw == null ? null : readOptionalText(raw, HARDWARE_MODEL_MAX)
+}
+
+/**
+ * The hardware columns an operation writes: only what the input names. That a physical CPU has its sockets, cores and threads, and
+ * that no other has cores or threads, is the database's check (`BAD_USER_INPUT`): an update may name only some of them.
+ */
 export function readHardware(input: HardwareFieldsInput): HardwareValues {
   const values: HardwareValues = {}
 
+  if (input.model !== undefined) values.model = readModel(input.model)
+  if (input.cpuKind !== undefined) values.cpuKind = input.cpuKind
+  if (input.cpuModel !== undefined) values.cpuModel = readModel(input.cpuModel)
   if (input.cpuCount !== undefined) values.cpuCount = orCleared(input.cpuCount, readAmount)
+  if (input.cpuCores !== undefined) values.cpuCores = orCleared(input.cpuCores, readAmount)
+  if (input.cpuThreads !== undefined) values.cpuThreads = orCleared(input.cpuThreads, readAmount)
   if (input.ramGb !== undefined) values.ramGb = orCleared(input.ramGb, readAmount)
   if (input.monthlyPriceCents !== undefined) values.monthlyPriceCents = orCleared(input.monthlyPriceCents, readPriceCents)
   // The column always holds one: a `null` is the default, euro.
@@ -121,13 +169,48 @@ export function readHardware(input: HardwareFieldsInput): HardwareValues {
   return values
 }
 
+/** A PCIe generation: 1 to `NVME_GEN_MAX`. */
+function readNvmeGen(raw: number): number {
+  if (raw > NVME_GEN_MAX) throw new AppError('BAD_USER_INPUT')
+
+  return readAmount(raw)
+}
+
+/** One disk: a generation on an NVMe disk alone, a link speed on a SATA one alone. */
+function readDisk({ sizeGb, technology, model, nvmeGen = null, sataSpeedMbps = null }: Disk): Disk {
+  if ((nvmeGen !== null && technology !== 'nvme') || (sataSpeedMbps !== null && technology !== 'sata')) {
+    throw new AppError('BAD_USER_INPUT')
+  }
+
+  return {
+    sizeGb: readAmount(sizeGb),
+    technology,
+    model: readModel(model),
+    nvmeGen: orCleared(nvmeGen, readNvmeGen),
+    sataSpeedMbps: orCleared(sataSpeedMbps, readAmount)
+  }
+}
+
 /** The disks of a server in their order, `SERVER_DISKS_MAX` at most, each of at least 1 GB. A `null` is no disk. */
 export function readDisks(raw: readonly Disk[] | null): Disk[] {
   const disks = raw ?? []
 
   if (disks.length > SERVER_DISKS_MAX) throw new AppError('BAD_USER_INPUT')
 
-  return disks.map(({ sizeGb, technology }) => ({ sizeGb: readAmount(sizeGb), technology }))
+  return disks.map(readDisk)
+}
+
+/** The network cards of a server in their order, `SERVER_NETWORK_CARDS_MAX` at most. A `null` is no card. */
+export function readNetworkCards(raw: readonly NetworkCard[] | null): NetworkCard[] {
+  const cards = raw ?? []
+
+  if (cards.length > SERVER_NETWORK_CARDS_MAX) throw new AppError('BAD_USER_INPUT')
+
+  return cards.map(({ ports, speedMbps, model }) => {
+    if (ports > SERVER_NETWORK_PORTS_MAX) throw new AppError('BAD_USER_INPUT')
+
+    return { ports: readAmount(ports), speedMbps: readAmount(speedMbps), model: readModel(model) }
+  })
 }
 
 /** How many GPUs of a model: 1 to `SERVER_GPU_QUANTITY_MAX`. */
@@ -244,7 +327,7 @@ export async function replaceRaidGroups(db: Kysely<Database>, idServer: string, 
 export async function disksOfServer(server: { id: string }, _args: unknown, { db }: RequestContext): Promise<Disk[]> {
   return await db
     .selectFrom('serverDisk')
-    .select(['sizeGb', 'technology'])
+    .select(['sizeGb', 'technology', 'model', 'nvmeGen', 'sataSpeedMbps'])
     .where('idServer', '=', server.id)
     .where('idRaidGroup', 'is', null)
     .orderBy('position')
@@ -268,17 +351,26 @@ export async function raidGroupsOfServer(server: { id: string }, _args: unknown,
   const rows = await db
     .selectFrom('serverRaidGroup')
     .innerJoin('serverDisk', 'serverDisk.idRaidGroup', 'serverRaidGroup.id')
-    .select(['serverRaidGroup.position as groupPosition', 'kind', 'level', 'sizeGb', 'technology'])
+    .select([
+      'serverRaidGroup.position as groupPosition',
+      'kind',
+      'level',
+      'sizeGb',
+      'technology',
+      'model',
+      'nvmeGen',
+      'sataSpeedMbps'
+    ])
     .where('serverRaidGroup.idServer', '=', server.id)
     .orderBy('serverRaidGroup.position')
     .orderBy('serverDisk.position')
     .execute()
   const groups = new Map<number, RaidGroup & { disks: Disk[] }>()
 
-  for (const { groupPosition, kind, level, sizeGb, technology } of rows) {
+  for (const { groupPosition, kind, level, ...disk } of rows) {
     const group = groups.get(groupPosition) ?? { kind, level, disks: [] }
 
-    group.disks.push({ sizeGb, technology })
+    group.disks.push(disk)
     groups.set(groupPosition, group)
   }
 
@@ -309,6 +401,36 @@ export async function gpusOfServer(server: { id: string }, _args: unknown, { db 
     .select(['serverGpu.idGpu', 'gpu.name', 'serverGpu.quantity'])
     .where('serverGpu.idServer', '=', server.id)
     .orderBy('serverGpu.position')
+    .execute()
+}
+
+/** Writes the network cards of a server, numbered from 0. No statement for no card. */
+export async function insertNetworkCards(db: Kysely<Database>, idServer: string, cards: readonly NetworkCard[]): Promise<void> {
+  if (cards.length === 0) return
+
+  await db
+    .insertInto('serverNetworkCard')
+    .values(cards.map((card, position) => ({ ...card, idServer, position })))
+    .execute()
+}
+
+/** Replaces the whole list of a server's network cards. */
+export async function replaceNetworkCards(db: Kysely<Database>, idServer: string, cards: readonly NetworkCard[]): Promise<void> {
+  await db.deleteFrom('serverNetworkCard').where('idServer', '=', idServer).execute()
+  await insertNetworkCards(db, idServer, cards)
+}
+
+/** `Server.networkCards`. */
+export async function networkCardsOfServer(
+  server: { id: string },
+  _args: unknown,
+  { db }: RequestContext
+): Promise<NetworkCard[]> {
+  return await db
+    .selectFrom('serverNetworkCard')
+    .select(['ports', 'speedMbps', 'model'])
+    .where('idServer', '=', server.id)
+    .orderBy('position')
     .execute()
 }
 
