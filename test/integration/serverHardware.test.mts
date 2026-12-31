@@ -199,6 +199,35 @@ describe('the hardware of a server, for real', () => {
     ])
   })
 
+  it('keeps the model, the CPU, the disk details and the network cards, and holds a physical CPU to its counts', async () => {
+    const fields =
+      'id model cpuKind cpuModel cpuCount cpuCores cpuThreads disks { model nvmeGen sataSpeedMbps } networkCards { ports speedMbps model }'
+    const update = `mutation ($id: ID!, $input: ServerUpdateInput!) { updateServer(id: $id, input: $input) { ${fields} } }`
+    const cpu = { cpuKind: 'PHYSICAL', cpuModel: 'EPYC', cpuCount: 2, cpuCores: 16, cpuThreads: 32 }
+    const cards = [{ ports: 2, speedMbps: 25_000, model: 'ConnectX-5' }]
+    const nvme = { sizeGb: 960, technology: 'NVME', model: 'PM9A3', nvmeGen: 4 }
+    const created = await run(CREATE_SERVER, {
+      input: { idDatacenter: await datacenter(), name: 'cpu1', model: 'R640', ...cpu, disks: [nvme], networkCards: cards }
+    })
+    const { id } = created.data!['createServer'] as { id: string }
+
+    expect((await run(`query ($id: ID!) { server(id: $id) { ${fields} } }`, { id })).data).toEqual({
+      server: {
+        id,
+        model: 'R640',
+        ...cpu,
+        disks: [{ model: 'PM9A3', nvmeGen: 4, sataSpeedMbps: null }],
+        networkCards: cards
+      }
+    })
+    expect(codesOf(await run(update, { id, input: { cpuCores: null } }))).toEqual(['BAD_USER_INPUT'])
+    expect(codesOf(await run(update, { id, input: { cpuKind: 'VIRTUAL' } }))).toEqual(['BAD_USER_INPUT'])
+
+    const virtual = { cpuKind: 'VIRTUAL', cpuCores: null, cpuThreads: null, networkCards: [] }
+
+    expect((await run(update, { id, input: virtual })).data).toMatchObject({ updateServer: { id, ...virtual } })
+  })
+
   it('refuses a name of an ISO image already taken, whatever its case', async () => {
     await isoImage()
 
