@@ -112,6 +112,14 @@ export const BASE_TYPE_DEFS = /* GraphQL */ `
   }
 
   """
+  Whether the CPUs of a server are virtual or physical.
+  """
+  enum CpuKind {
+    VIRTUAL
+    PHYSICAL
+  }
+
+  """
   What a disk of a server is.
   """
   enum DiskTechnology {

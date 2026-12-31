@@ -27,15 +27,19 @@ import {
   gpusOfServer,
   insertDisks,
   insertGpus,
+  insertNetworkCards,
   insertRaidGroups,
   isoImageOfServer,
+  networkCardsOfServer,
   nextRenewalOfServer,
   raidGroupsOfServer,
   readDisks,
   readGpus,
+  readNetworkCards,
   readRaidGroups,
   replaceDisks,
   replaceGpus,
+  replaceNetworkCards,
   replaceRaidGroups,
   requireGpus,
   requireIsoImage
@@ -159,6 +163,7 @@ export async function createServer(
   const disks = readDisks(args.input.disks ?? null)
   const raidGroups = readRaidGroups(args.input.raidGroups ?? null)
   const gpus = readGpus(args.input.gpus ?? null)
+  const networkCards = readNetworkCards(args.input.networkCards ?? null)
   const reverseDns = readReverseDns(args.input.publicReverseDns ?? null)
   requireHeld(reverseDns, values.publicIpv4, values.publicIpv6)
   const datacenter = orNotFound(
@@ -177,13 +182,14 @@ export async function createServer(
     await insertDisks(executor, created.id, disks)
     await insertRaidGroups(executor, created.id, raidGroups)
     await insertGpus(executor, created.id, gpus)
+    await insertNetworkCards(executor, created.id, networkCards)
     await insertReverseDns(executor, created.id, reverseDns)
 
     return created
   }
-  // A server and its rows (disks, RAID groups, GPUs, reverse DNS names) are written together; alone, it is one statement with no
-  // transaction.
-  const alone = disks.length === 0 && raidGroups.length === 0 && gpus.length === 0 && reverseDns.length === 0
+  // A server and its rows (disks, RAID groups, GPUs, network cards, reverse DNS names) are written together; alone, it is one
+  // statement with no transaction.
+  const alone = [disks, raidGroups, gpus, networkCards, reverseDns].every((rows) => rows.length === 0)
   const row = alone ? await insert(db) : await db.transaction().execute(insert)
 
   return toServer({ ...row, datacenterName: datacenter.name })
@@ -202,6 +208,7 @@ export async function updateServer(
   const disks = args.input.disks === undefined ? undefined : readDisks(args.input.disks)
   const raidGroups = args.input.raidGroups === undefined ? undefined : readRaidGroups(args.input.raidGroups)
   const gpus = args.input.gpus === undefined ? undefined : readGpus(args.input.gpus)
+  const networkCards = args.input.networkCards === undefined ? undefined : readNetworkCards(args.input.networkCards)
   const reverseDns = args.input.publicReverseDns === undefined ? undefined : readReverseDns(args.input.publicReverseDns)
 
   await requireIsoImage(db, values.idIsoImage)
@@ -226,10 +233,11 @@ export async function updateServer(
     if (disks !== undefined) await replaceDisks(executor, id, disks)
     if (raidGroups !== undefined) await replaceRaidGroups(executor, id, raidGroups)
     if (gpus !== undefined) await replaceGpus(executor, id, gpus)
+    if (networkCards !== undefined) await replaceNetworkCards(executor, id, networkCards)
     if (reverseDns !== undefined) await replaceReverseDns(executor, id, reverseDns)
   }
 
-  if (disks === undefined && raidGroups === undefined && gpus === undefined && reverseDns === undefined) await write(db)
+  if ([disks, raidGroups, gpus, networkCards, reverseDns].every((rows) => rows === undefined)) await write(db)
   else await db.transaction().execute(write)
 
   return await loadServer(db, id)
@@ -255,6 +263,7 @@ export const resolvers = {
     disks: disksOfServer,
     raidGroups: raidGroupsOfServer,
     gpus: gpusOfServer,
+    networkCards: networkCardsOfServer,
     isoImage: isoImageOfServer,
     nextRenewalOn: nextRenewalOfServer,
     publicReverseDns: reverseDnsOfServer

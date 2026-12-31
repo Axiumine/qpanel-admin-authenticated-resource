@@ -36,10 +36,36 @@ export const typeDefs = /* GraphQL */ `
     floatingIps: [String!]!
 
     """
-    At least 1, or null when not known, like ramGb.
+    The model of the machine, 1 to 100 characters.
+    """
+    model: String
+
+    """
+    Whether the CPUs are virtual or physical, when known.
+    """
+    cpuKind: CpuKind
+
+    """
+    The one CPU model of the machine, 1 to 100 characters.
+    """
+    cpuModel: String
+
+    """
+    The virtual CPUs of a virtual one, the sockets of a physical one. At least 1, or null when not known, like ramGb.
     """
     cpuCount: Int
+
+    """
+    The cores and the threads of each socket of a physical CPU; null for any other.
+    """
+    cpuCores: Int
+    cpuThreads: Int
     ramGb: Int
+
+    """
+    The network cards, in the order they were given. Empty for none.
+    """
+    networkCards: [ServerNetworkCard!]!
 
     """
     The disks that are in no RAID group, in the order they were given. Empty for none.
@@ -111,14 +137,38 @@ export const typeDefs = /* GraphQL */ `
     name: String!
   }
 
+  """
+  nvmeGen is the PCIe generation of an NVMe disk, sataSpeedMbps the link speed of a SATA one in megabits a second.
+  """
   type ServerDisk {
     sizeGb: Int!
     technology: DiskTechnology!
+    model: String
+    nvmeGen: Int
+    sataSpeedMbps: Int
   }
 
   input ServerDiskInput {
     sizeGb: Int!
     technology: DiskTechnology!
+    model: String
+    nvmeGen: Int
+    sataSpeedMbps: Int
+  }
+
+  """
+  A network card: how many ports it has, the speed of each in megabits a second, and its model.
+  """
+  type ServerNetworkCard {
+    ports: Int!
+    speedMbps: Int!
+    model: String
+  }
+
+  input ServerNetworkCardInput {
+    ports: Int!
+    speedMbps: Int!
+    model: String
   }
 
   type ServerRaidGroup {
@@ -187,6 +237,10 @@ export const typeDefs = /* GraphQL */ `
   up to 16, with up to 64 disks among them, each group with at least the disks of its level: 2 for RAID0 and RAID1, 3 for
   RAID5, 4 for RAID6 and RAID10, 6 for RAID50, 8 for RAID60; gpus takes up to 16 models, none twice, each with a quantity of
   1 to 64 and an idGpu that names a GPU model (else BAD_USER_INPUT). Each is left out or null for none.
+  model and cpuModel are up to 100 characters, blank or null for none. cpuKind PHYSICAL takes cpuCount (the sockets), cpuCores
+  and cpuThreads (of each socket), all three; cpuCores and cpuThreads go with no other kind (else BAD_USER_INPUT). A disk takes a
+  model of up to 100 characters, nvmeGen (1 to 7) on NVME alone and sataSpeedMbps (at least 1) on SATA alone. networkCards takes
+  up to 16, each with 1 to 128 ports, a speedMbps of at least 1 and a model of up to 100 characters.
   publicReverseDns takes the reverse DNS names, one per address at most, each address one of publicIpv4 or publicIpv6 of the
   server and each name a domain name, else BAD_USER_INPUT. A name goes with its address when the address leaves its list.
   createdOn is the day the server was bought, a YYYY-MM-DD date that exists (else BAD_USER_INPUT): createdAt is on that day,
@@ -202,8 +256,14 @@ export const typeDefs = /* GraphQL */ `
     privateIpv4: [String!]
     privateIpv6: [String!]
     floatingIps: [String!]
+    model: String
+    cpuKind: CpuKind
+    cpuModel: String
     cpuCount: Int
+    cpuCores: Int
+    cpuThreads: Int
     ramGb: Int
+    networkCards: [ServerNetworkCardInput!]
     disks: [ServerDiskInput!]
     raidGroups: [ServerRaidGroupInput!]
     gpus: [ServerGpuInput!]
@@ -217,7 +277,7 @@ export const typeDefs = /* GraphQL */ `
   """
   A patch: a field left out is unchanged; notes takes null (or a blank text), which clears it, and so does null for a field of
   the hardware, the price or the ISO image; null puts monthlyPriceCurrency back to EUR. An address list, publicReverseDns,
-  disks, raidGroups or gpus, when given, replaces the whole list; null or [] empties it. disks and raidGroups are replaced
+  disks, raidGroups, gpus or networkCards, when given, replaces the whole list; null or [] empties it. disks and raidGroups are replaced
   apart: one leaves the disks of the other as they are. A server does not move to another datacenter.
   createdOn moves createdAt to that day at the same time of day; null, like a field left out, keeps it.
   """
@@ -230,8 +290,14 @@ export const typeDefs = /* GraphQL */ `
     privateIpv4: [String!]
     privateIpv6: [String!]
     floatingIps: [String!]
+    model: String
+    cpuKind: CpuKind
+    cpuModel: String
     cpuCount: Int
+    cpuCores: Int
+    cpuThreads: Int
     ramGb: Int
+    networkCards: [ServerNetworkCardInput!]
     disks: [ServerDiskInput!]
     raidGroups: [ServerRaidGroupInput!]
     gpus: [ServerGpuInput!]

@@ -628,8 +628,14 @@ describe('the server schema', () => {
       privateIpv4: '[String!]!',
       privateIpv6: '[String!]!',
       floatingIps: '[String!]!',
+      model: 'String',
+      cpuKind: 'CpuKind',
+      cpuModel: 'String',
       cpuCount: 'Int',
+      cpuCores: 'Int',
+      cpuThreads: 'Int',
       ramGb: 'Int',
+      networkCards: '[ServerNetworkCard!]!',
       disks: '[ServerDisk!]!',
       raidGroups: '[ServerRaidGroup!]!',
       gpus: '[ServerGpu!]!',
@@ -656,8 +662,14 @@ describe('the server schema', () => {
       privateIpv4: '[String!]',
       privateIpv6: '[String!]',
       floatingIps: '[String!]',
+      model: 'String',
+      cpuKind: 'CpuKind',
+      cpuModel: 'String',
       cpuCount: 'Int',
+      cpuCores: 'Int',
+      cpuThreads: 'Int',
       ramGb: 'Int',
+      networkCards: '[ServerNetworkCardInput!]',
       disks: '[ServerDiskInput!]',
       raidGroups: '[ServerRaidGroupInput!]',
       gpus: '[ServerGpuInput!]',
@@ -676,8 +688,14 @@ describe('the server schema', () => {
       privateIpv4: '[String!]',
       privateIpv6: '[String!]',
       floatingIps: '[String!]',
+      model: 'String',
+      cpuKind: 'CpuKind',
+      cpuModel: 'String',
       cpuCount: 'Int',
+      cpuCores: 'Int',
+      cpuThreads: 'Int',
       ramGb: 'Int',
+      networkCards: '[ServerNetworkCardInput!]',
       disks: '[ServerDiskInput!]',
       raidGroups: '[ServerRaidGroupInput!]',
       gpus: '[ServerGpuInput!]',
@@ -690,6 +708,12 @@ describe('the server schema', () => {
     expect(typesOf('ServerRaidGroup')).toEqual({ kind: 'RaidKind!', level: 'RaidLevel!', disks: '[ServerDisk!]!' })
     expect(typesOf('ServerRaidGroupInput')).toEqual({ kind: 'RaidKind!', level: 'RaidLevel!', disks: '[ServerDiskInput!]!' })
     expect(typesOf('ServerPage')).toEqual({ items: '[Server!]!', total: 'Int!' })
+    const disk = { sizeGb: 'Int!', technology: 'DiskTechnology!', model: 'String', nvmeGen: 'Int', sataSpeedMbps: 'Int' }
+    expect(typesOf('ServerDisk')).toEqual(disk)
+    expect(typesOf('ServerDiskInput')).toEqual(disk)
+    const card = { ports: 'Int!', speedMbps: 'Int!', model: 'String' }
+    expect(typesOf('ServerNetworkCard')).toEqual(card)
+    expect(typesOf('ServerNetworkCardInput')).toEqual(card)
   })
 
   it('lists with the arguments every list has, the datacenter and the provider to narrow it and the sort of its own', () => {
