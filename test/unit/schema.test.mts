@@ -1076,7 +1076,7 @@ describe('the database instance schema', () => {
     expect(typesOf('DbInstanceNodeAddressInput')).toEqual({ host: 'String', port: 'Int' })
   })
 
-  it('lists with the arguments every list has and the three filters', () => {
+  it('lists with the arguments every list has and the four filters', () => {
     const args = Object.fromEntries(
       (schema.getQueryType()?.getFields()['dbInstances']?.args ?? []).map((argument) => [
         argument.name,
@@ -1092,7 +1092,8 @@ describe('the database instance schema', () => {
       offset: { type: 'Int', default: 0 },
       engine: { type: 'DbEngine', default: undefined },
       environment: { type: 'Environment', default: undefined },
-      idDatacenter: { type: 'ID', default: undefined }
+      idDatacenter: { type: 'ID', default: undefined },
+      idDatacenterProvider: { type: 'ID', default: undefined }
     })
     expect(typesOf('DbInstanceSort')).toEqual({ field: 'DbInstanceSortField!', direction: 'SortDirection!' })
     expect(typesOf('DbInstancePage')).toEqual({ items: '[DbInstance!]!', total: 'Int!' })
