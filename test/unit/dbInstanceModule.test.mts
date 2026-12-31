@@ -342,7 +342,18 @@ describe('dbInstances over a fake PostgreSQL', () => {
       'where $1 = any("qpanel"."db_instance"."environments") order',
       ['production']
     ],
-    ['null filters', '{ dbInstances(engine: null, environment: null, idDatacenter: null) { total } }', 'db_instance" order', []]
+    [
+      'a provider alone',
+      `{ dbInstances(idDatacenterProvider: "${DC}") { total } }`,
+      'where exists (select "qpanel"."db_instance_node"."id" from "qpanel"."db_instance_node" inner join "qpanel"."datacenter" on "qpanel"."datacenter"."id" = "qpanel"."db_instance_node"."id_datacenter" where "qpanel"."db_instance_node"."id_db_instance" = "qpanel"."db_instance"."id" and "qpanel"."datacenter"."id_datacenter_provider" = $1) order',
+      [DC]
+    ],
+    [
+      'null filters',
+      '{ dbInstances(engine: null, environment: null, idDatacenter: null, idDatacenterProvider: null) { total } }',
+      'db_instance" order',
+      []
+    ]
   ])('narrows by %s and by nothing else', async (_label, query, fragment, parameters) => {
     const app = await start({ db: { rows: (sql) => (sql.includes('count(') ? [{ total: '0' }] : []) } })
 
@@ -379,6 +390,7 @@ describe('dbInstances over a fake PostgreSQL', () => {
       ['a limit of 101', '{ dbInstances(limit: 101) { total } }'],
       ['a negative offset', '{ dbInstances(offset: -1) { total } }'],
       ['a datacenter filter that is no UUID', '{ dbInstances(idDatacenter: "nope") { total } }'],
+      ['a provider filter that is no UUID', '{ dbInstances(idDatacenterProvider: "nope") { total } }'],
       ['a search over 200 characters', `{ dbInstances(search: "${'x'.repeat(201)}") { total } }`]
     ]
 

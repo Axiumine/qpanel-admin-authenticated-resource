@@ -63,12 +63,13 @@ afterEach(async () => {
   await db.deleteFrom('dbInstance').where('name', 'like', `${PREFIX}%`).execute()
 })
 
-/** Deletes what this file made: the application databases and the instances (their nodes go with them), then the servers and the datacenters they restrict. */
+/** Deletes what this file made: the application databases and the instances (their nodes go with them), then the servers, the datacenters they restrict and the provider of those. */
 async function clean() {
   await db.deleteFrom('appDatabase').where('name', 'like', `${PREFIX}%`).execute()
   await db.deleteFrom('dbInstance').where('name', 'like', `${PREFIX}%`).execute()
   await db.deleteFrom('server').where('name', 'like', `${PREFIX}%`).execute()
   await db.deleteFrom('datacenter').where('name', 'like', `${PREFIX}%`).execute()
+  await db.deleteFrom('datacenterProvider').where('name', 'like', `${PREFIX}%`).execute()
 }
 
 const FIELDS = `id engine name version topology replicaSetName environments tls srvHost params notes createdAt updatedAt
@@ -77,8 +78,8 @@ const CREATE = `mutation ($input: DbInstanceInput!) { createDbInstance(input: $i
 const UPDATE = `mutation ($id: ID!, $input: DbInstanceUpdateInput!) { updateDbInstance(id: $id, input: $input) { ${FIELDS} } }`
 const DELETE = 'mutation ($id: ID!) { deleteDbInstance(id: $id) }'
 const GET = `query ($id: ID!) { dbInstance(id: $id) { ${FIELDS} } }`
-const LIST = `query ($search: String, $sort: [DbInstanceSort!], $limit: Int, $offset: Int, $engine: DbEngine, $environment: Environment, $idDatacenter: ID) {
-  dbInstances(search: $search, sort: $sort, limit: $limit, offset: $offset, engine: $engine, environment: $environment, idDatacenter: $idDatacenter) {
+const LIST = `query ($search: String, $sort: [DbInstanceSort!], $limit: Int, $offset: Int, $engine: DbEngine, $environment: Environment, $idDatacenter: ID, $idDatacenterProvider: ID) {
+  dbInstances(search: $search, sort: $sort, limit: $limit, offset: $offset, engine: $engine, environment: $environment, idDatacenter: $idDatacenter, idDatacenterProvider: $idDatacenterProvider) {
     total items { id name engine nodes { host } }
   }
 }`
@@ -1001,6 +1002,15 @@ describe('dbInstances', () => {
     expect(await names({ environment: 'DEVELOPMENT' })).toEqual({ names: ['redis-shared'], total: 1 })
     expect(await names({ idDatacenter: datacenters.cloud })).toEqual({ names: ['multi', 'pg-stage', 'redis-stage'], total: 3 })
     expect(await names({ idDatacenter: datacenters.home })).toEqual({ names: ['multi', 'pg-prod', 'redis-shared'], total: 3 })
+
+    const provider = await db
+      .insertInto('datacenterProvider')
+      .values({ name: `${PREFIX}provider` })
+      .returning('id')
+      .executeTakeFirstOrThrow()
+    await db.updateTable('datacenter').set({ idDatacenterProvider: provider.id }).where('id', '=', datacenters.cloud).execute()
+
+    expect(await names({ idDatacenterProvider: provider.id })).toEqual({ names: ['multi', 'pg-stage', 'redis-stage'], total: 3 })
     expect(await names({ engine: 'REDIS', environment: 'STAGING', idDatacenter: datacenters.cloud })).toEqual({
       names: ['redis-stage'],
       total: 1
