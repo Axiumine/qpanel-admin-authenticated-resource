@@ -91,7 +91,7 @@ const LINK = 'mutation ($s: ID!, $u: ID!) { linkSubdomainDatabaseUser(idSubdomai
 const UNLINK = 'mutation ($s: ID!, $u: ID!) { unlinkSubdomainDatabaseUser(idSubdomain: $s, idAppDatabaseUser: $u) }'
 const REVEAL = 'mutation ($id: ID!) { revealSecret(id: $id) }'
 
-type Engine = 'mongodb' | 'redis' | 'postgres' | 'mysql'
+type Engine = 'mongodb' | 'redis' | 'postgres' | 'mysql' | 'neo4j' | 'qdrant'
 
 async function instance(name: string, engine: Engine = 'postgres', topology: 'standalone' | 'cluster' = 'standalone') {
   const row = await db
@@ -225,7 +225,11 @@ describe('createAppDatabase', () => {
     const redis = await instance('redis', 'redis')
     const mysql = await instance('mysql', 'mysql')
     const postgres = await instance('postgres', 'postgres')
+    const neo4j = await instance('neo4j', 'neo4j')
+    const qdrant = await instance('qdrant', 'qdrant')
 
+    expect((await createDatabase(neo4j, 'My.App-1')).name).toBe('my.app-1')
+    expect((await createDatabase(qdrant, 'a'.repeat(255))).name).toHaveLength(255)
     expect((await createDatabase(mongo, 'my-app_1')).name).toBe('my-app_1')
     expect((await createDatabase(redis, '15')).name).toBe('15')
     expect((await createDatabase(mysql, 'a'.repeat(64))).name).toHaveLength(64)
@@ -238,7 +242,11 @@ describe('createAppDatabase', () => {
       [redis, 'cache'],
       [mysql, 'a'.repeat(65)],
       [postgres, 'a'.repeat(64)],
-      [postgres, '   ']
+      [postgres, '   '],
+      [neo4j, 'my_app'],
+      [neo4j, 'system'],
+      [qdrant, 'a/b'],
+      [qdrant, 'a'.repeat(256)]
     ]
 
     for (const [idDbInstance, name] of refused) {

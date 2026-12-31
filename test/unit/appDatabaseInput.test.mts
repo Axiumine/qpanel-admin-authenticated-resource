@@ -11,7 +11,7 @@ const on = (engine: DbEngine, topology: DbTopology = 'standalone') => ({ engine,
 
 describe('the name limits', () => {
   it('are the ones of the brief', () => {
-    expect(APP_DATABASE_NAME_MAX).toStrictEqual({ postgres: 63, mysql: 64, mongodb: 63 })
+    expect(APP_DATABASE_NAME_MAX).toStrictEqual({ postgres: 63, mysql: 64, mongodb: 63, neo4j: 63, qdrant: 255 })
   })
 })
 
@@ -138,6 +138,68 @@ describe('readAppDatabaseName for Redis', () => {
     ['a long number', '100']
   ])('refuses %s', (_label, raw) => {
     expect(() => readAppDatabaseName(on('redis'), raw)).toThrow(BAD_USER_INPUT)
+  })
+})
+
+describe('readAppDatabaseName for Neo4j', () => {
+  it('trims, and answers the name in lower case, as it is stored', () => {
+    expect(readAppDatabaseName(on('neo4j'), '  My-App.DB1 ')).toBe('my-app.db1')
+    expect(readAppDatabaseName(on('neo4j', 'cluster'), 'ABC')).toBe('abc')
+  })
+
+  it('takes 3 to 63 characters', () => {
+    expect(readAppDatabaseName(on('neo4j'), 'abc')).toBe('abc')
+    expect(readAppDatabaseName(on('neo4j'), 'a'.repeat(63))).toHaveLength(63)
+    expect(() => readAppDatabaseName(on('neo4j'), 'ab')).toThrow(BAD_USER_INPUT)
+    expect(() => readAppDatabaseName(on('neo4j'), 'a'.repeat(64))).toThrow(BAD_USER_INPUT)
+  })
+
+  it.each(['neo4j', 'sys', 'mysystem', 'a-system'])('takes %j, which only holds or starts to spell the prefix', (raw) => {
+    expect(readAppDatabaseName(on('neo4j'), raw)).toBe(raw)
+  })
+
+  it.each([
+    ['empty', ''],
+    ['blank', '   '],
+    ['one that starts with a digit', '1abc'],
+    ['one that starts with a dot', '.abc'],
+    ['one that starts with a hyphen', '-abc'],
+    ['one with an underscore', 'my_app'],
+    ['one with a space', 'my app'],
+    ['one with an accented letter', 'caffè'],
+    ['one with the Kelvin sign, which lower-cases to a k', '\u212Aelvin'],
+    ['one with a NUL', 'abc\u0000'],
+    ['system', 'system'],
+    ['a name with the prefix system', 'systemdb'],
+    ['the prefix system in another case', 'SysTem-1']
+  ])('refuses %s', (_label, raw) => {
+    expect(() => readAppDatabaseName(on('neo4j'), raw)).toThrow(BAD_USER_INPUT)
+  })
+})
+
+describe('readAppDatabaseName for Qdrant', () => {
+  it('trims, and keeps case, spaces inside and other punctuation', () => {
+    expect(readAppDatabaseName(on('qdrant'), '  My Docs_v1.2-$é ')).toBe('My Docs_v1.2-$é')
+  })
+
+  it('takes 1 to 255 characters, counting characters and not bytes', () => {
+    expect(readAppDatabaseName(on('qdrant'), 'a')).toBe('a')
+    expect(readAppDatabaseName(on('qdrant'), 'é'.repeat(255))).toHaveLength(255)
+    expect(() => readAppDatabaseName(on('qdrant'), 'a'.repeat(256))).toThrow(BAD_USER_INPUT)
+  })
+
+  it.each(['<', '>', ':', '"', '/', '\\', '|', '?', '*', '\u0000', '\u0001', '\t', '\n', '\u001F', '\u007F', '\u0085'])(
+    'refuses %j anywhere in the name',
+    (char) => {
+      expect(() => readAppDatabaseName(on('qdrant'), `a${char}b`)).toThrow(BAD_USER_INPUT)
+    }
+  )
+
+  it.each([
+    ['empty', ''],
+    ['blank', '  ']
+  ])('refuses %s', (_label, raw) => {
+    expect(() => readAppDatabaseName(on('qdrant'), raw)).toThrow(BAD_USER_INPUT)
   })
 })
 

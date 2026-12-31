@@ -460,7 +460,9 @@ describe('the domain schema', () => {
       ['MONGODB', 'mongodb'],
       ['REDIS', 'redis'],
       ['POSTGRES', 'postgres'],
-      ['MYSQL', 'mysql']
+      ['MYSQL', 'mysql'],
+      ['NEO4J', 'neo4j'],
+      ['QDRANT', 'qdrant']
     ])
     expect(values('DbTopology').map((value) => [value.name, value.value])).toEqual([
       ['STANDALONE', 'standalone'],

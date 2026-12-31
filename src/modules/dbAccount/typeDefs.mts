@@ -1,7 +1,7 @@
 export const typeDefs = /* GraphQL */ `
   """
   A management account of a database instance (root, postgres, userAdminAnyDatabase...): the credentials the agency itself uses to
-  administer it. ⚠️ No operation answers its password: hasPassword says whether one is stored, and secretId is what revealSecret takes.
+  administer it. Qdrant has no users: an account of a QDRANT instance is one API key, username its name and password the key. ⚠️ No operation answers its password: hasPassword says whether one is stored, and secretId is what revealSecret takes.
   """
   type DbAccount {
     id: ID!
@@ -19,7 +19,8 @@ export const typeDefs = /* GraphQL */ `
     hostPattern: String
 
     """
-    As written: engine-specific grants (MongoDB roles or role@db, PostgreSQL attributes and memberships, MySQL privileges, a Redis ACL rule).
+    As written: engine-specific grants (MongoDB roles or role@db, PostgreSQL attributes and memberships, MySQL privileges, a Redis ACL rule, Neo4j roles,
+    a Qdrant key's access).
     """
     roles: [String!]!
     hasPassword: Boolean!

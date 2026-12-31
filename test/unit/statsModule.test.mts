@@ -189,7 +189,9 @@ describe('globalStats', () => {
             { engine: 'MONGODB', instances: 1, nodes: 3 },
             { engine: 'REDIS', instances: 0, nodes: 0 },
             { engine: 'POSTGRES', instances: 2, nodes: 5 },
-            { engine: 'MYSQL', instances: 0, nodes: 0 }
+            { engine: 'MYSQL', instances: 0, nodes: 0 },
+            { engine: 'NEO4J', instances: 0, nodes: 0 },
+            { engine: 'QDRANT', instances: 0, nodes: 0 }
           ],
           appDatabases: expectedGrid({
             'POSTGRES/PRODUCTION': [2, 5],
@@ -235,7 +237,9 @@ describe('globalStats', () => {
             { engine: 'MONGODB', instances: 0, nodes: 0 },
             { engine: 'REDIS', instances: 0, nodes: 0 },
             { engine: 'POSTGRES', instances: 0, nodes: 0 },
-            { engine: 'MYSQL', instances: 0, nodes: 0 }
+            { engine: 'MYSQL', instances: 0, nodes: 0 },
+            { engine: 'NEO4J', instances: 0, nodes: 0 },
+            { engine: 'QDRANT', instances: 0, nodes: 0 }
           ],
           appDatabases: expectedGrid({}),
           expiry: { expired: 0, within30Days: 0, within60Days: 0, within90Days: 0 },
@@ -530,7 +534,9 @@ describe('engineStats', () => {
     ['MONGODB', 'mongodb'],
     ['REDIS', 'redis'],
     ['POSTGRES', 'postgres'],
-    ['MYSQL', 'mysql']
+    ['MYSQL', 'mysql'],
+    ['NEO4J', 'neo4j'],
+    ['QDRANT', 'qdrant']
   ])('maps the engine %s to %s, in the answer and in the parameters', async (name, stored) => {
     const app = await start(engine({ appDatabases: gridRows({}, [name]) }))
     const response = await app.post({ query: `{ engineStats(engine: ${name}) { engine appDatabases { engine } } }` })

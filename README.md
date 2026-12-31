@@ -425,7 +425,7 @@ answered with `datacenterName` and `serverName` joined in and in the order the a
 
 - **The engine does not change.** `DbInstanceUpdateInput` has no `engine`: an instance keeps it, because its accounts (a MongoDB `authDatabase`, a MySQL `hostPattern`) and its topology depend on it. A wrong engine is a delete and a create.
 - **Engine and topology must make sense** (`TOPOLOGIES` in `src/modules/dbInstance/input.mts`): MongoDB `STANDALONE`, `REPLICA_SET`, `SHARDED`; Redis `STANDALONE`, `REPLICA_SET`, `CLUSTER`, `SENTINEL`; PostgreSQL and MySQL
-  `STANDALONE`, `REPLICA_SET`, `CLUSTER`. `replicaSetName` goes with a MongoDB `REPLICA_SET` (the set's name) or a Redis `SENTINEL` (the master's name) and with nothing else; `srvHost` goes with MongoDB and with no other
+  `STANDALONE`, `REPLICA_SET`, `CLUSTER`; Neo4j and Qdrant `STANDALONE`, `CLUSTER`. `replicaSetName` goes with a MongoDB `REPLICA_SET` (the set's name) or a Redis `SENTINEL` (the master's name) and with nothing else; `srvHost` goes with MongoDB and with no other
   engine. All three rules are `BAD_USER_INPUT`, and on an update they are checked against the instance **as it would be after the update** (the stored engine, and the new or the stored topology, replica set name and SRV
   host): moving a MongoDB replica set or a Redis Sentinel setup to another topology takes `replicaSetName: null` in the same call, and an instance of another engine that still has an SRV host stored takes `srvHost: null`.
 - **A `STANDALONE` instance has exactly one node**, for every engine (`assertNodeCount`): any other number is `BAD_USER_INPUT`, on create and, judged on the instance as it would be after the update, on update. A change of
@@ -473,6 +473,7 @@ and a password that is **write-only**.
   instance of a create is read first: `NOT_FOUND` when it does not exist or its id is no UUID; on an update the account and its engine are read in one statement inside the transaction). An account stays on its instance.
 - **Roles** are up to 100 entries of 1 to 500 characters, trimmed, kept in order, free entries allowed: `knownRoles` and `unknownRoles` split them by the instance engine's catalogue (qpanel-common `checkRoles`), so the SPA can
   warn about an entry the catalogue does not know without refusing it. `roles` takes no `null` (an empty list clears them); on a create, absent is an empty list.
+- **Qdrant has no users**: an account, or a user of a collection, is one API key, `username` its name and `password` the key, stored and revealed as any password. Neo4j and Qdrant have no `authDatabase` and no `hostPattern`.
 - `username` takes no `null` or blank text; `authDatabase`, `hostPattern` and `notes` clear with `null` or a blank text. There is no uniqueness rule on `username` (the table has none: the same user may exist for two hosts).
 
 ## Page notes
@@ -565,7 +566,8 @@ Phase 9. The databases and users an application connects with (`app_database`, `
 instance. Everything is in `src/modules/appDatabase/`; the password of a user goes through the same `src/modules/secret/` functions as an account's (purpose `app_database_user.password`), and `revealSecret` serves both.
 
 - **Databases.** `createAppDatabase(input: { idDbInstance, name })`, `updateAppDatabase(id, input: { name })` (a rename; a database never moves to another instance) and `deleteAppDatabase(id)`. The `name` is checked against the
-  **engine of its instance**: PostgreSQL 1 to 63 bytes; MySQL 1 to 64 characters; MongoDB 1 to 63 bytes with none of `/ \ . " $ * < > : | ?` and no space; Redis a database index `0` to `15` written as text (no sign, no leading zero;
+  **engine of its instance**: PostgreSQL 1 to 63 bytes; MySQL 1 to 64 characters; MongoDB 1 to 63 bytes with none of `/ \ . " $ * < > : | ?` and no space; Neo4j 3 to 63 characters, an ASCII letter and then ASCII letters,
+  digits, `.` and `-`, not starting with `system` in any case, stored in lower case; Qdrant (a **collection**) 1 to 255 characters with none of `< > : " / \ | ? *` and no control character; Redis a database index `0` to `15` written as text (no sign, no leading zero;
   the instance's `params` may allow more one day), and `0` alone on an instance with the `CLUSTER` topology, since a Redis Cluster has database 0 only. Trimmed, no NUL; anything else is `BAD_USER_INPUT`. A change of an
   instance's topology does not look at the databases it already has: one moved to `CLUSTER` keeps a database `3` until it is renamed (to `0`) or deleted. PostgreSQL and MySQL take other punctuation as typed: qpanel-common's connection builders escape it. A name is unique
   per instance: `CONFLICT`. An instance that still holds a database cannot be deleted (`CONFLICT`, `ON DELETE RESTRICT`); a database's delete takes its users, their secrets and their links with it.
@@ -665,8 +667,8 @@ Three read-only queries (`src/modules/stats/`) answer every figure of the dashbo
 
 - **One statement per group of figures, aggregated in PostgreSQL** (`count(*) FILTER`, `GROUP BY`, `sum`), never rows pulled into Node and counted there. The statements are the functions of `src/modules/stats/statements.mts`, raw `sql` (so every
   table is written `qpanel.<table>`: `WithSchemaPlugin` does not reach raw SQL), and every value that is not a constant is a parameter. The statements of one query are sent at once; the figures of one query are not one snapshot.
-- **Zeros are answered, not omitted**: `globalStats.instances` has an entry for each of the four engines, `appDatabases` one for each engine and each of the four environments **and shared** (`environment: null`, the instances that serve
-  more than one environment), twenty in all, and `engineStats.appDatabases` its five. An instance that serves exactly one environment is counted under it, one that serves several under shared and nowhere else: nothing is counted twice. The rows come from the database's own enums (`unnest(enum_range(…))`, with `null` appended for shared) joined to the tables from the left, so an entry with nothing is a 0
+- **Zeros are answered, not omitted**: `globalStats.instances` has an entry for each of the six engines, `appDatabases` one for each engine and each of the four environments **and shared** (`environment: null`, the instances that serve
+  more than one environment), thirty in all, and `engineStats.appDatabases` its five. An instance that serves exactly one environment is counted under it, one that serves several under shared and nowhere else: nothing is counted twice. The rows come from the database's own enums (`unnest(enum_range(…))`, with `null` appended for shared) joined to the tables from the left, so an entry with nothing is a 0
   PostgreSQL counted; they are ordered as the enums are declared, shared last. `globalStats.staleCredentials.byPurpose` has its two entries the same way, from qpanel-common's `SECRET_PURPOSES` (a purpose is text, not a database enum).
 - **Money is whole euro cents**, as `Float` in GraphQL (an `Int` is 32 bits and the yearly revenue of one client can pass it; a `Float` holds every integer up to 2^53). A price is widened to `bigint` before it is multiplied, and `sum` answers text,
   which the readers turn into a number. **Yearly** is each price times its invoices a year (MONTHLY 12, QUARTERLY 4, SEMIANNUAL 2, ANNUAL 1); **ONE_OFF** is invoiced once and is **not** part of it: it is `oneOffCents`. The figures

@@ -23,6 +23,8 @@ describe('toDbInstanceNode', () => {
     expect(toDbInstanceNode('postgres', row).addresses).toStrictEqual([
       { host: '', port: 5432, customHost: null, customPort: null }
     ])
+    expect(toDbInstanceNode('neo4j', row).port).toBe(7687)
+    expect(toDbInstanceNode('qdrant', row).port).toBe(6333)
   })
 })
 

@@ -41,13 +41,15 @@ describe('the topologies of each engine', () => {
       mongodb: ['standalone', 'replica_set', 'sharded'],
       redis: ['standalone', 'replica_set', 'cluster', 'sentinel'],
       postgres: ['standalone', 'replica_set', 'cluster'],
-      mysql: ['standalone', 'replica_set', 'cluster']
+      mysql: ['standalone', 'replica_set', 'cluster'],
+      neo4j: ['standalone', 'cluster'],
+      qdrant: ['standalone', 'cluster']
     })
   })
 })
 
 describe('assertCoherent', () => {
-  const engines: DbEngine[] = ['mongodb', 'redis', 'postgres', 'mysql']
+  const engines: DbEngine[] = ['mongodb', 'redis', 'postgres', 'mysql', 'neo4j', 'qdrant']
   const topologies: DbTopology[] = ['standalone', 'replica_set', 'sharded', 'cluster', 'sentinel']
   const combinations = engines.flatMap((engine) => topologies.map((topology) => [engine, topology] as const))
 
@@ -355,6 +357,16 @@ describe('readDbInstanceCreate', () => {
 
       expect(() => readDbInstanceCreate(two)).toThrow(BAD_USER_INPUT)
       expect(readDbInstanceCreate({ ...two, topology: 'replica_set' }).nodes).toHaveLength(2)
+    }
+  )
+
+  it.each(['neo4j', 'qdrant'] as const)(
+    'refuses a standalone %s instance with two nodes, and takes two on a cluster',
+    (engine) => {
+      const two = { ...MINIMAL, engine, nodes: [NODE, NODE] }
+
+      expect(() => readDbInstanceCreate(two)).toThrow(BAD_USER_INPUT)
+      expect(readDbInstanceCreate({ ...two, topology: 'cluster' }).nodes).toHaveLength(2)
     }
   )
 
