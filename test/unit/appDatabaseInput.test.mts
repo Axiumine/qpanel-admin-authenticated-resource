@@ -53,6 +53,10 @@ describe('readAppDatabaseName for MySQL', () => {
     expect(readAppDatabaseName(on('mysql'), ' my app.$1 ')).toBe('my app.$1')
   })
 
+  it('keeps what Qdrant alone refuses in a collection name', () => {
+    expect(readAppDatabaseName(on('mysql'), 'a<b>c:d"e/f|g?h*i')).toBe('a<b>c:d"e/f|g?h*i')
+  })
+
   it.each([
     ['empty', ''],
     ['blank', '  '],

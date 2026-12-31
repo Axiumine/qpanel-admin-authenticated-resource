@@ -251,7 +251,7 @@ describe('globalStats', () => {
         }
       }
     })
-    expect(expectedGrid({})).toHaveLength(20)
+    expect(expectedGrid({})).toHaveLength(30)
   })
 
   it('sends one statement per figure group, eight in all, as these texts and with these parameters', async () => {
